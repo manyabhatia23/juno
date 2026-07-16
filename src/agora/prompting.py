@@ -1,0 +1,62 @@
+"""Prompt template loading and rendering.
+
+Templates live as markdown files in ``agora.prompts`` (package data) and use
+``{{variable}}`` placeholders. Plain ``{`` and ``}`` are literal, so JSON
+examples inside templates need no escaping.
+"""
+
+from __future__ import annotations
+
+import re
+from functools import cache
+from importlib import resources
+
+_PLACEHOLDER_RE = re.compile(r"\{\{(\w+)\}\}")
+
+
+@cache
+def load_prompt(name: str) -> str:
+    """Return the raw template text for ``prompts/<name>.md``.
+
+    Parameters
+    ----------
+    name : str
+        Template basename without extension, e.g. ``"persona_synthesis"``.
+
+    Returns
+    -------
+    str
+        Template file contents.
+    """
+    return resources.files("agora.prompts").joinpath(f"{name}.md").read_text(encoding="utf-8")
+
+
+def render_prompt(name: str, **variables: str) -> str:
+    """Render a template, substituting every ``{{key}}`` placeholder.
+
+    Parameters
+    ----------
+    name : str
+        Template basename without extension.
+    **variables : str
+        Values for each placeholder; all placeholders must be provided.
+
+    Returns
+    -------
+    str
+        Rendered prompt text.
+
+    Raises
+    ------
+    KeyError
+        If the template references a placeholder not in ``variables``.
+    """
+    template = load_prompt(name)
+
+    def _sub(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in variables:
+            raise KeyError(f"prompt {name!r} missing variable {key!r}")
+        return str(variables[key])
+
+    return _PLACEHOLDER_RE.sub(_sub, template)
