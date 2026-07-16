@@ -15,6 +15,7 @@ agora = "agora.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.4"]
+validation = ["scipy>=1.11"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agora"]
