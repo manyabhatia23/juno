@@ -13,6 +13,8 @@ import sqlite3
 import sys
 import types
 
+import pytest
+
 from agora.llm.base import FakeLLM
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.types import Persona, Study, Transcript, new_id
@@ -84,6 +86,47 @@ def test_format_turns_uses_indices_as_anchors() -> None:
     ]
     assert interview.format_turns(turns) == "T0 [moderator]: hi\nT1 [persona]: hello"
     assert interview.format_turns([]) == ""
+
+
+def test_format_turns_bounds_to_last_n_with_marker() -> None:
+    interview = _load_interview()
+    turns = [
+        {"role": "moderator" if index % 2 == 0 else "persona", "text": f"t{index}"}
+        for index in range(30)
+    ]
+
+    rendered = interview.format_turns(turns, last=24)
+    lines = rendered.split("\n")
+
+    # One omission marker plus exactly 24 rendered turns.
+    assert lines[0] == "[earlier turns omitted: 6]"
+    assert len(lines) == 25
+    # Rendered turns keep their original indices, not a re-based count.
+    assert lines[1].startswith("T6 [")
+    assert lines[-1].startswith("T29 [")
+    # No window means every turn and no marker (backwards compatible).
+    assert "omitted" not in interview.format_turns(turns)
+    assert interview.format_turns(turns).startswith("T0 [")
+
+
+def test_run_interview_bounds_prompt_history_but_transcript_keeps_all() -> None:
+    interview = _load_interview()
+    persona = _stub_persona()
+    guide = [f"Q{index}?" for index in range(15)]
+    study = Study(id=new_id("stu"), kind="interview", goal="g", guide=guide, persona_ids=[])
+    llm = FakeLLM([f"answer{index}" for index in range(15)])
+
+    transcript = interview.run_interview(llm, persona, study, max_probes=0)
+
+    # Every turn is retained in the persisted transcript (persistence unchanged).
+    assert len(transcript.turns) == 30
+    # The final respondent prompt only shows a bounded, fenced window.
+    respondent_prompts = [call["prompt"] for call in llm.calls if call["role"] == "respondent"]
+    last_prompt = respondent_prompts[-1]
+    assert "[earlier turns omitted:" in last_prompt
+    assert "<<<CONVERSATION>>>" in last_prompt
+    # The oldest turns are dropped from the prompt view.
+    assert "T0 [" not in last_prompt
 
 
 def test_run_interview_turn_sequence_and_probe_bound() -> None:
@@ -192,6 +235,27 @@ def test_run_study_saves_before_later_personas_fail(conn: sqlite3.Connection) ->
     except AssertionError:
         pass
 
+    saved = TranscriptStore(conn).list_by_study(study.id)
+    assert [t.persona_id for t in saved] == [first.id]
+
+
+def test_run_study_marks_failed_on_midstudy_exception(conn: sqlite3.Connection) -> None:
+    interview = _load_interview()
+    study = _stub_study()
+    StudyStore(conn).create(study)
+    first = _stub_persona()
+    second = _stub_persona()
+
+    # Enough responses for the first persona; the FakeLLM is then exhausted so
+    # the second interview raises mid-study.
+    llm = FakeLLM(_interview_script())
+
+    with pytest.raises(AssertionError):
+        interview.run_study(llm, conn, study, [first, second], max_probes=2)
+
+    # The study is finalized to 'failed', never left stuck in 'running'.
+    assert StudyStore(conn).get(study.id).status == "failed"
+    # The first transcript, saved before the failure, stays durable.
     saved = TranscriptStore(conn).list_by_study(study.id)
     assert [t.persona_id for t in saved] == [first.id]
 

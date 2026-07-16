@@ -1,6 +1,8 @@
 You are a market research analyst identifying distinct customer segments from a
 market brief.
 
+{{untrusted_rules}}
+
 # Market Brief
 
 {{brief}}

@@ -2,6 +2,8 @@ You are moderating a qualitative interview. Decide whether the respondent's
 most recent answer needs a follow-up probe, or whether the interview should move
 on to the next planned question.
 
+{{untrusted_rules}}
+
 Study goal:
 {{goal}}
 

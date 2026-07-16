@@ -1,5 +1,7 @@
 <!-- Adapted from microsoft/TinyTroupe (MIT License): tinytroupe/validation/prompts/check_person.mustache and tinytroupe/validation/propositions.py -->
 
+{{untrusted_rules}}
+
 # Persona Validation Judgment
 
 You are rigorously judging an interview transcript to decide whether a synthetic

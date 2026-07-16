@@ -17,6 +17,14 @@ this install:
   the user's settings leaks in). Together these guarantee the call cannot
   read files, run shell commands, or reach any MCP server; it is a pure
   text completion.
+- Positional-argument safety: a literal ``--`` is inserted immediately
+  before the prompt, as the last argv token before it, so a prompt whose
+  first character is ``-`` can never be parsed as an option. Verified live
+  on claude 2.1.211: ``claude -p --output-format json --model haiku
+  --strict-mcp-config --tools "" -- '--not-a-flag say OK and nothing
+  else'`` returns ``{"result": "OK", ...}`` instead of an "unknown option"
+  error, confirming every other flag may precede ``--`` as long as it is
+  the final argv token before the (now unambiguously positional) prompt.
 
 Failures (nonzero exit, timeout, ``is_error: true``, or an empty result) are
 retried up to two more times with 1s then 3s backoff before raising
@@ -131,7 +139,6 @@ class ClaudeCLI:
         args = [
             self.config.claude_bin,
             "-p",
-            prompt,
             "--output-format",
             "json",
             "--model",
@@ -142,6 +149,7 @@ class ClaudeCLI:
         ]
         if system:
             args += ["--append-system-prompt", system]
+        args += ["--", prompt]
         try:
             proc = subprocess.run(
                 args,

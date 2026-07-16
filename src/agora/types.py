@@ -161,3 +161,22 @@ class Report:
     study_id: str
     markdown: str
     created_at: str = field(default_factory=utcnow)
+
+
+@dataclass
+class Deliverable:
+    """A downstream marketing artifact grounded in research objects.
+
+    ``kind`` is one of ``positioning``, ``messaging``, ``icp``, ``gtm``, or
+    ``context_pack``. ``gate`` holds the quality-gate verdict
+    (score, dimension results, veto flags). ``meta`` records grounding inputs
+    (brief id, persona ids, theme ids) for provenance.
+    """
+
+    id: str
+    kind: str
+    markdown: str
+    study_id: str | None = None
+    gate: dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
+    created_at: str = field(default_factory=utcnow)

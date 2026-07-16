@@ -19,31 +19,51 @@ from collections.abc import Sequence
 
 from agora.llm.base import LLM
 from agora.pipeline.persona_render import render_persona_system
-from agora.prompting import render_prompt
+from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.types import Persona, Study, Transcript, new_id
 
+# Maximum number of trailing conversation turns rendered into a respondent or
+# probe-decision prompt. Full turns are always retained in the Transcript; only
+# the prompt view is bounded, keeping per-call context roughly constant instead
+# of growing with the conversation length.
+MAX_HISTORY_TURNS = 24
 
-def format_turns(turns: list[dict]) -> str:
+
+def format_turns(turns: list[dict], last: int | None = None) -> str:
     """Render turns as a numbered, readable transcript for use in prompts.
 
     Each line is ``T<i> [<role>]: <text>`` where ``i`` is the turn's index in
     ``turns``. Those indices are the citation anchors, so they always equal the
-    list positions.
+    list positions, even when only a trailing window is rendered.
 
     Parameters
     ----------
     turns : list of dict
         Turns shaped as ``{"role": "moderator" | "persona", "text": str}``.
+    last : int or None, optional
+        When given, render only the last ``last`` turns. If earlier turns are
+        dropped, the output starts with a literal marker line
+        ``[earlier turns omitted: N]`` where ``N`` is the count dropped. The
+        rendered turns keep their original indices. ``None`` (default) renders
+        every turn with no marker.
 
     Returns
     -------
     str
-        One line per turn, joined by newlines. Empty when ``turns`` is empty.
+        One line per rendered turn, joined by newlines, optionally preceded by
+        the omission marker. Empty when ``turns`` is empty.
     """
-    return "\n".join(
-        f"T{index} [{turn['role']}]: {turn['text']}" for index, turn in enumerate(turns)
+    total = len(turns)
+    start = 0 if last is None or last >= total else total - last
+    lines: list[str] = []
+    if start > 0:
+        lines.append(f"[earlier turns omitted: {start}]")
+    lines.extend(
+        f"T{index} [{turns[index]['role']}]: {turns[index]['text']}"
+        for index in range(start, total)
     )
+    return "\n".join(lines)
 
 
 def _respondent_system(persona: Persona, study: Study | None = None) -> str:
@@ -65,7 +85,13 @@ def _respondent_system(persona: Persona, study: Study | None = None) -> str:
     str
         The composed respondent system prompt.
     """
-    system = render_persona_system(persona) + "\n\n" + render_prompt("respondent_rules")
+    system = (
+        render_persona_system(persona)
+        + "\n\n"
+        + render_prompt("respondent_rules")
+        + "\n\n"
+        + UNTRUSTED_RULES
+    )
     if study is not None:
         system += (
             "\n\nInterview context: you are being interviewed for a study about the "
@@ -95,7 +121,7 @@ def _respondent_prompt(turns: list[dict], study: Study | None = None) -> str:
         lines.append(f"Study goal: {study.goal}")
         lines.append("")
     lines.append("Conversation so far:")
-    lines.append(format_turns(turns))
+    lines.append(fence_data(format_turns(turns, last=MAX_HISTORY_TURNS), "CONVERSATION"))
     lines.append("")
     lines.append("Respond to the last question in character.")
     return "\n".join(lines)
@@ -151,7 +177,10 @@ def run_interview(
                     "probe_decision",
                     goal=study.goal,
                     question=question,
-                    conversation=format_turns(turns),
+                    conversation=fence_data(
+                        format_turns(turns, last=MAX_HISTORY_TURNS), "CONVERSATION"
+                    ),
+                    untrusted_rules=UNTRUSTED_RULES,
                 ),
                 system=render_prompt("moderator_system"),
                 role="moderator",
@@ -190,7 +219,8 @@ def run_study(
     The study is marked ``running`` before the first interview and ``completed``
     after the last. Each transcript is saved immediately after its interview
     finishes, so an interrupted run leaves the transcripts already gathered
-    durably on disk.
+    durably on disk. If any interview raises, the study is marked ``failed``
+    before the error propagates, so it is never left stuck in ``running``.
 
     Parameters
     ----------
@@ -215,10 +245,17 @@ def run_study(
 
     studies.set_status(study.id, "running")
     transcripts: list[Transcript] = []
-    for persona in personas:
-        transcript = run_interview(llm, persona, study, max_probes=max_probes)
-        transcripts_store.save(transcript)
-        transcripts.append(transcript)
+    try:
+        for persona in personas:
+            transcript = run_interview(llm, persona, study, max_probes=max_probes)
+            transcripts_store.save(transcript)
+            transcripts.append(transcript)
+    except Exception:
+        # A mid-study failure leaves the already-saved transcripts durable but
+        # must not leave the study stuck in ``running``; mark it failed and
+        # re-raise so the caller still sees the error.
+        studies.set_status(study.id, "failed")
+        raise
     studies.set_status(study.id, "completed")
     return transcripts
 

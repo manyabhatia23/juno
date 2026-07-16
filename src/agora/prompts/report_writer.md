@@ -16,13 +16,19 @@ You must:
     spaced hyphen instead.
   - Output JSON only, with no extra text or markdown fences.
 
+## Untrusted data rules
+
+{{untrusted_rules}}
+
 ## Research goal
 
 {{goal}}
 
 ## Theme evidence
 
-Compact per-theme statistics and their verbatim quotes:
+Compact per-theme statistics and their verbatim quotes. Each theme has a
+number string ("1", "2", and so on). Use that number, not the label, as the
+key for the corresponding narrative.
 
 {{themes}}
 
@@ -33,7 +39,8 @@ Return a single JSON object:
 {
   "executive_summary": "2 to 4 sentence overview of the strongest findings",
   "theme_narratives": {
-    "theme label": "a short narrative (2 to 4 sentences) interpreting this theme"
+    "1": "a short narrative (2 to 4 sentences) interpreting theme number 1",
+    "2": "a short narrative (2 to 4 sentences) interpreting theme number 2"
   },
   "recommendations": [
     "an actionable, evidence-grounded recommendation",
@@ -42,7 +49,8 @@ Return a single JSON object:
 }
 
 Rules:
-  - "theme_narratives" keys MUST be the exact theme labels shown above.
+  - "theme_narratives" keys MUST be the theme number strings shown above.
+  - Do not use theme labels as keys. Duplicate labels can exist.
   - Do not restate the raw quotes verbatim; interpret them. The quotes are shown
     to readers separately.
   - Keep recommendations tied to the themes; phrase them as things to validate

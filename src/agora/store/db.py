@@ -88,6 +88,27 @@ CREATE TABLE IF NOT EXISTS llm_cache(
   response TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS deliverables(
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  markdown TEXT NOT NULL,
+  study_id TEXT,
+  gate TEXT NOT NULL DEFAULT '{}',
+  meta TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS persona_versions(
+  persona_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  snapshot TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (persona_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_transcripts_study ON transcripts(study_id);
+CREATE INDEX IF NOT EXISTS idx_segments_brief ON segments(brief_id);
+CREATE INDEX IF NOT EXISTS idx_themes_study ON themes(study_id);
+CREATE INDEX IF NOT EXISTS idx_personas_segment ON personas(segment_id);
+CREATE INDEX IF NOT EXISTS idx_deliverables_kind ON deliverables(kind);
 """
 
 
@@ -108,7 +129,7 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(_DDL)
     conn.commit()
     return conn

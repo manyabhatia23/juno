@@ -1,5 +1,7 @@
 <!-- Adapted from microsoft/TinyTroupe (MIT License): tinytroupe/factory/prompts/generate_person.mustache -->
 
+{{untrusted_rules}}
+
 # Persona Generator
 
 Generate a highly detailed specification for ONE synthetic research respondent.

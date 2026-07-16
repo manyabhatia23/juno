@@ -12,9 +12,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from agora.llm.base import LLM
+from agora.llm.base import LLM, LLMError
 from agora.pipeline.brief import format_evidence_snippets
-from agora.prompting import render_prompt
+from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Brief, Evidence, Persona, Segment, new_id
 
 MAX_PERSONA_EVIDENCE = 6
@@ -56,12 +56,31 @@ def discover_segments(llm: LLM, brief: Brief, n: int = 4) -> list[Segment]:
     -------
     list of Segment
         The discovered segments, each with ``brief_id`` set to ``brief.id``.
+
+    Raises
+    ------
+    LLMError
+        If the model returns neither a JSON list nor an object with a
+        ``"segments"`` key; the offending type is named in the message.
     """
     raw = llm.complete_json(
-        render_prompt("segments", brief=brief.markdown, n=str(n)),
+        render_prompt(
+            "segments",
+            brief=fence_data(brief.markdown, "BRIEF"),
+            n=str(n),
+            untrusted_rules=UNTRUSTED_RULES,
+        ),
         role="analyst",
     )
-    items = raw if isinstance(raw, list) else raw.get("segments", [])
+    if isinstance(raw, list):
+        items = raw
+    elif isinstance(raw, dict):
+        items = raw.get("segments", [])
+    else:
+        raise LLMError(
+            f"segment discovery returned {type(raw).__name__}, expected a JSON "
+            "list or an object with a 'segments' key"
+        )
     segments: list[Segment] = []
     for item in items:
         segments.append(
@@ -180,6 +199,9 @@ def synthesize_personas(
     ------
     ValueError
         If ``segments`` is empty or ``n`` is not positive.
+    LLMError
+        If a persona synthesis call returns a non-dict JSON value after one
+        retry; the offending segment is named in the message.
     """
     if n <= 0:
         raise ValueError("n must be a positive integer")
@@ -187,22 +209,35 @@ def synthesize_personas(
         raise ValueError("at least one segment is required to synthesize personas")
 
     snippets, evidence_ids = format_evidence_snippets(evidence, MAX_PERSONA_EVIDENCE)
+    fenced_evidence = fence_data(snippets, "EVIDENCE")
+    fenced_brief = fence_data(brief.markdown, "BRIEF")
     personas: list[Persona] = []
     prior_bios: list[str] = []
     for index in range(n):
         segment = segments[index % len(segments)]
         prior_text = "\n".join(f"- {bio}" for bio in prior_bios) or "None yet."
-        profile = llm.complete_json(
-            render_prompt(
-                "persona_synthesis",
-                brief=brief.markdown,
-                segment=_format_segment(segment),
-                evidence=snippets,
-                prior_bios=prior_text,
-            ),
-            role="analyst",
-            required_keys=PROFILE_KEYS,
+        prompt = render_prompt(
+            "persona_synthesis",
+            brief=fenced_brief,
+            segment=_format_segment(segment),
+            evidence=fenced_evidence,
+            prior_bios=fence_data(prior_text, "PRIOR_PERSONAS"),
+            untrusted_rules=UNTRUSTED_RULES,
         )
+        profile = llm.complete_json(prompt, role="analyst", required_keys=PROFILE_KEYS)
+        if not isinstance(profile, dict):
+            # The model returned a non-dict (for example a JSON list). Retry
+            # once, explicitly demanding a single JSON object.
+            profile = llm.complete_json(
+                prompt + "\n\nReturn a single JSON object.",
+                role="analyst",
+                required_keys=PROFILE_KEYS,
+            )
+        if not isinstance(profile, dict):
+            raise LLMError(
+                f"persona synthesis for segment {segment.name!r} returned "
+                f"{type(profile).__name__}, expected a JSON object"
+            )
         profile["age"] = _coerce_age(profile.get("age"))
         persona = Persona(
             id=new_id("per"),

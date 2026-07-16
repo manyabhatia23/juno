@@ -171,6 +171,178 @@ def test_agreement_and_support_math() -> None:
     assert persona_ids == {"p1", "p2"}
 
 
+def test_agreement_derived_from_quote_anchors_not_reported_source() -> None:
+    """Agreement is derived from run-level quote anchors, not source claims."""
+    run0 = [
+        {
+            "label": "Price sensitivity",
+            "description": "Cost matters.",
+            "quotes": [{"transcript_id": "t1", "turn_idx": 1, "text": "price is too high"}],
+        }
+    ]
+    run1 = [
+        {
+            "label": "Support value",
+            "description": "Support matters.",
+            "quotes": [
+                {
+                    "transcript_id": "t2",
+                    "turn_idx": 1,
+                    "text": "pay more for better support",
+                }
+            ],
+        }
+    ]
+    merge = [
+        {
+            "label": "Price sensitivity",
+            "description": "The merge claims both runs, but quotes only one anchor.",
+            "source": [
+                {"run": 0, "label": "Price sensitivity"},
+                {"run": 1, "label": "Support value"},
+            ],
+            "quotes": [{"transcript_id": "t1", "turn_idx": 1, "text": "price is too high"}],
+        }
+    ]
+    llm = FakeLLM([json.dumps(run0), json.dumps(run1), json.dumps(merge)])
+
+    themes = code_transcripts(
+        llm,
+        _study(),
+        _transcripts(),
+        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        runs=2,
+    )
+
+    assert len(themes) == 1
+    assert themes[0].agreement == pytest.approx(0.5)
+
+
+def test_agreement_fallback_filters_out_of_range_runs() -> None:
+    """Fallback source runs are bounded and cannot inflate agreement."""
+    run0 = [
+        {
+            "label": "Price sensitivity",
+            "description": "Cost matters.",
+            "quotes": [{"transcript_id": "t1", "turn_idx": 1, "text": "price is too high"}],
+        }
+    ]
+    run1: list = []
+    merge = [
+        {
+            "label": "Support value",
+            "description": "No merge quote anchor matches a run-level theme.",
+            "source": [
+                {"run": -1, "label": "bad"},
+                {"run": 0, "label": "Price sensitivity"},
+                {"run": 1, "label": "Empty run"},
+                {"run": 2, "label": "out of range"},
+                {"run": 7, "label": "out of range"},
+            ],
+            "quotes": [
+                {
+                    "transcript_id": "t2",
+                    "turn_idx": 1,
+                    "text": "pay more for better support",
+                }
+            ],
+        }
+    ]
+    llm = FakeLLM([json.dumps(run0), json.dumps(run1), json.dumps(merge)])
+
+    themes = code_transcripts(
+        llm,
+        _study(),
+        _transcripts(),
+        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        runs=2,
+    )
+
+    assert len(themes) == 1
+    assert themes[0].agreement == pytest.approx(1.0)
+
+
+def test_micro_fragment_quote_is_dropped() -> None:
+    """One-character quote fragments are not sufficient grounding."""
+    run0 = [
+        {
+            "label": "Tiny fragment",
+            "description": "Not meaningful evidence.",
+            "quotes": [{"transcript_id": "t2", "turn_idx": 1, "text": "I"}],
+        }
+    ]
+    llm = FakeLLM([json.dumps(run0)])
+
+    themes = code_transcripts(
+        llm,
+        _study(),
+        _transcripts(),
+        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        runs=1,
+    )
+    assert themes == []
+
+
+def test_verbatim_guard_persists_verified_normalized_quote() -> None:
+    """Whitespace-normalized quote text is the value persisted on themes."""
+    run0 = [
+        {
+            "label": "Price sensitivity",
+            "description": "Cost matters.",
+            "quotes": [
+                {
+                    "transcript_id": "t1",
+                    "turn_idx": 1,
+                    "text": "price   is\n too high",
+                }
+            ],
+        }
+    ]
+    merge = [
+        {
+            "label": "Price sensitivity",
+            "description": "The normalized quote remains grounded.",
+            "source": [{"run": 0, "label": "Price sensitivity"}],
+            "quotes": [
+                {
+                    "transcript_id": "t1",
+                    "turn_idx": 1,
+                    "text": "price   is\n too high",
+                }
+            ],
+        }
+    ]
+    llm = FakeLLM([json.dumps(run0), json.dumps(merge)])
+
+    themes = code_transcripts(
+        llm,
+        _study(),
+        _transcripts(),
+        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        runs=1,
+    )
+
+    assert themes[0].quotes[0]["text"] == "price is too high"
+
+
+def test_coding_prompt_fences_transcript_content() -> None:
+    """Transcript text is wrapped in untrusted-data markers for coding."""
+    llm = FakeLLM([json.dumps([])])
+
+    code_transcripts(
+        llm,
+        _study(),
+        _transcripts(),
+        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        runs=1,
+    )
+
+    coding_prompt = llm.calls[0]["prompt"]
+    assert "<<<TRANSCRIPTS>>>" in coding_prompt
+    assert "T1 [persona]: The price is too high for me." in coding_prompt
+    assert "<<<END TRANSCRIPTS>>>" in coding_prompt
+
+
 def test_saturation_curve_hand_built() -> None:
     """Cumulative distinct themes accumulate at each transcript position."""
     order = ["t1", "t2", "t3"]
@@ -238,7 +410,7 @@ def test_write_report_injects_quotes_from_code() -> None:
     )
     writer_response = {
         "executive_summary": "Pricing is the dominant concern.",
-        "theme_narratives": {"Price sensitivity": "Respondents balk at the price."},
+        "theme_narratives": {"1": "Respondents balk at the price."},
         "recommendations": ["Validate the price point with real users."],
     }
     llm = FakeLLM([json.dumps(writer_response)])
@@ -251,6 +423,48 @@ def test_write_report_injects_quotes_from_code() -> None:
     assert LIMITATIONS_MD.strip() in report.markdown
     assert report.study_id == "stu_1"
     assert len(llm.calls) == 1
+    assert "Respondents balk at the price." in report.markdown
+    writer_prompt = llm.calls[0]["prompt"]
+    assert "<<<THEMES>>>" in writer_prompt
+    assert '"number": "1"' in writer_prompt
+
+
+def test_write_report_prefixes_every_multiline_quote_line() -> None:
+    """Multi-line quotes keep every text line inside the blockquote."""
+    study = _study()
+    personas = [_persona("p1", "Alice")]
+    theme = Theme(
+        id="thm_1",
+        study_id="stu_1",
+        label="Detailed concern",
+        description="The concern has two parts.",
+        quotes=[
+            {
+                "persona_id": "p1",
+                "transcript_id": "t1",
+                "turn_idx": 1,
+                "text": "First line of evidence\nSecond line of evidence",
+            }
+        ],
+        support=1,
+        agreement=1.0,
+    )
+    llm = FakeLLM(
+        [
+            json.dumps(
+                {
+                    "executive_summary": "",
+                    "theme_narratives": {"1": "The concern spans two points."},
+                    "recommendations": [],
+                }
+            )
+        ]
+    )
+
+    report = write_report(llm, study, personas, [theme], saturation=[1])
+
+    assert "> First line of evidence\n> Second line of evidence" in report.markdown
+    assert "\n> (Alice, T1)" in report.markdown
 
 
 def test_write_report_missing_narrative_keeps_section() -> None:

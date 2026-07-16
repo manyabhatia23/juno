@@ -1,4 +1,5 @@
-<!-- Adapted from microsoft/TinyTroupe (MIT License): tinytroupe/extraction/prompts/interaction_results_extractor.mustache -->
+<!-- Adapted from microsoft/TinyTroupe (MIT License):
+tinytroupe/extraction/prompts/interaction_results_extractor.mustache -->
 # Theme merge
 
 You are a qualitative research analyst consolidating themes produced by several
@@ -14,6 +15,10 @@ You must:
     unchanged. Never edit, paraphrase, or invent quote text.
   - Record which run and original label each merged theme was drawn from.
   - Output JSON only, with no extra text or markdown fences.
+
+## Untrusted data rules
+
+{{untrusted_rules}}
 
 ## Research goal
 
@@ -38,7 +43,11 @@ Return a JSON list. Each element is one merged theme:
       {"run": 2, "label": "original label from run 2"}
     ],
     "quotes": [
-      {"transcript_id": "the transcript id", "turn_idx": 3, "text": "verbatim substring of that turn"}
+      {
+        "transcript_id": "the transcript id",
+        "turn_idx": 3,
+        "text": "verbatim substring of that turn"
+      }
     ]
   }
 ]

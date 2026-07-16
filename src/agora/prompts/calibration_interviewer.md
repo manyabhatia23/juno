@@ -1,5 +1,7 @@
 <!-- Adapted from microsoft/TinyTroupe (MIT License): tinytroupe/validation/prompts/check_person.mustache -->
 
+{{untrusted_rules}}
+
 # Persona Validation Interview
 
 You are designing a short validation interview to check whether a synthetic

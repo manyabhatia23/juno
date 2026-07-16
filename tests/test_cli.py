@@ -18,10 +18,12 @@ import agora.cli as cli
 from agora.config import Config
 from agora.llm.base import FakeLLM
 from agora.store.db import connect
+from agora.store.deliverables import DeliverableStore
+from agora.store.insights import ThemeStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Persona
+from agora.types import Brief, Persona, Theme
 
 
 def _profile(name: str) -> dict:
@@ -272,3 +274,352 @@ def test_study_run_without_active_personas_exits_one(
 
     assert exit_code == 1
     assert "no active personas" in capsys.readouterr().err.lower()
+
+
+def _seed_deliverable_context(project: Path, *, with_theme: bool = True) -> Config:
+    """Seed a project with a brief and one active persona, optionally a theme.
+
+    Parameters
+    ----------
+    project : Path
+        Project directory, already initialized via ``agora init``.
+    with_theme : bool, optional
+        When ``True`` (the default) also seed one theme; set ``False`` to
+        exercise the missing-themes ``MissingContextError`` path.
+
+    Returns
+    -------
+    Config
+        The loaded project config, for opening further connections.
+    """
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        BriefStore(conn).save(
+            Brief(id="brf_test", company="Acme", markdown="# Market Brief\n\nPricing pressure.")
+        )
+        persona = Persona(
+            id="per_del", name="Dana Reyes", profile=_profile("Dana Reyes"), status="active"
+        )
+        PersonaStore(conn).save(persona)
+        if with_theme:
+            theme = Theme(
+                id="thm_del",
+                study_id="stu_del",
+                label="Price sensitivity",
+                description="Users balk at the price.",
+                quotes=[
+                    {
+                        "persona_id": "per_del",
+                        "transcript_id": "tra_del",
+                        "turn_idx": 0,
+                        "text": "too expensive",
+                    }
+                ],
+                support=1,
+                agreement=1.0,
+            )
+            ThemeStore(conn).save_many([theme])
+    finally:
+        conn.close()
+    return config
+
+
+def test_deliverable_generate_no_gate_writes_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``deliverable generate --no-gate`` writes markdown and persists the record."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = _seed_deliverable_context(project)
+    _set_llm(
+        monkeypatch, [json.dumps({"markdown": "# Positioning\n\nGrounded in Price sensitivity."})]
+    )
+
+    exit_code = cli.main(
+        [
+            "deliverable",
+            "generate",
+            "positioning",
+            "--product",
+            "Acme",
+            "--no-gate",
+            "-p",
+            str(project),
+        ]
+    )
+
+    assert exit_code == 0
+
+    conn = connect(config.db_path)
+    try:
+        deliverables = DeliverableStore(conn).list()
+    finally:
+        conn.close()
+    assert len(deliverables) == 1
+    deliverable = deliverables[0]
+    assert deliverable.kind == "positioning"
+    assert deliverable.gate == {}
+
+    out_path = project / "deliverables" / f"positioning_{deliverable.id}.md"
+    assert out_path.exists()
+    assert "Grounded in Price sensitivity" in out_path.read_text(encoding="utf-8")
+
+
+def test_deliverable_generate_gated_prints_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``deliverable generate`` without ``--no-gate`` runs the gate and prints its verdict."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_deliverable_context(project)
+
+    writer = {"markdown": "# Positioning\n\nGrounded in Price sensitivity."}
+    gate = {
+        "dimensions": {
+            "grounding": {
+                "score": 85,
+                "note": "traces to themes",
+                "veto": False,
+                "veto_reason": "",
+            },
+            "specificity": {
+                "score": 80,
+                "note": "specific enough",
+                "veto": False,
+                "veto_reason": "",
+            },
+            "differentiation_truth": {
+                "score": 90,
+                "note": "no unsupported claims",
+                "veto": False,
+                "veto_reason": "",
+            },
+            "actionability": {"score": 75, "note": "actionable", "veto": False, "veto_reason": ""},
+            "internal_consistency": {
+                "score": 88,
+                "note": "consistent",
+                "veto": False,
+                "veto_reason": "",
+            },
+        }
+    }
+    _set_llm(monkeypatch, [json.dumps(writer), json.dumps(gate)])
+
+    exit_code = cli.main(["deliverable", "generate", "positioning", "-p", str(project)])
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "verdict=PASS" in out
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        deliverable = DeliverableStore(conn).list()[0]
+    finally:
+        conn.close()
+    assert deliverable.gate["verdict"] == "PASS"
+    assert deliverable.gate["vetoes"] == []
+
+
+def test_deliverable_generate_no_brief_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``deliverable generate`` on a project with no brief exits 1 with a message."""
+    project = tmp_path / "proj"
+    _init(project)
+    _set_llm(monkeypatch, [])
+
+    exit_code = cli.main(["deliverable", "generate", "positioning", "-p", str(project)])
+
+    assert exit_code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:")
+    assert "no brief" in err.lower()
+
+
+def test_deliverable_generate_missing_themes_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A ``MissingContextError`` (no themes for positioning) surfaces as a CLI error."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_deliverable_context(project, with_theme=False)
+    _set_llm(monkeypatch, [])
+
+    exit_code = cli.main(
+        ["deliverable", "generate", "positioning", "--no-gate", "-p", str(project)]
+    )
+
+    assert exit_code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:")
+    assert "missing context" in err.lower()
+
+
+def test_deliverable_list_and_show_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``deliverable list`` and ``deliverable show`` round-trip a saved deliverable."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_deliverable_context(project)
+    _set_llm(
+        monkeypatch, [json.dumps({"markdown": "# Positioning\n\nGrounded in Price sensitivity."})]
+    )
+    assert (
+        cli.main(["deliverable", "generate", "positioning", "--no-gate", "-p", str(project)]) == 0
+    )
+    capsys.readouterr()
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        deliverable_id = DeliverableStore(conn).list()[0].id
+    finally:
+        conn.close()
+
+    assert cli.main(["deliverable", "list", "-p", str(project)]) == 0
+    list_out = capsys.readouterr().out
+    assert deliverable_id in list_out
+    assert "positioning" in list_out
+
+    assert cli.main(["deliverable", "show", deliverable_id, "-p", str(project)]) == 0
+    show_out = capsys.readouterr().out
+    assert "Grounded in Price sensitivity" in show_out
+
+
+def test_deliverable_generate_normalizes_hyphenated_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``deliverable generate context-pack`` normalizes to the ``context_pack`` kind."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = _seed_deliverable_context(project)
+    _set_llm(monkeypatch, [json.dumps({"markdown": "# Context Pack\n\nFull profile."})])
+
+    exit_code = cli.main(
+        ["deliverable", "generate", "context-pack", "--no-gate", "-p", str(project)]
+    )
+
+    assert exit_code == 0
+    conn = connect(config.db_path)
+    try:
+        deliverable = DeliverableStore(conn).list()[0]
+    finally:
+        conn.close()
+    assert deliverable.kind == "context_pack"
+    out_path = project / "deliverables" / f"context_pack_{deliverable.id}.md"
+    assert out_path.exists()
+
+
+def test_test_copy_happy_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``test copy`` panel-tests an artifact and writes the resulting report."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        persona = Persona(
+            id="per_panel", name="Riley Chen", profile=_profile("Riley Chen"), status="active"
+        )
+        PersonaStore(conn).save(persona)
+    finally:
+        conn.close()
+
+    artifact = tmp_path / "copy.md"
+    artifact.write_text("# New Landing Page\n\nTry our thing today.\n", encoding="utf-8")
+
+    # Five fixed reaction-question answers (max-probes=0, so no probe-decision calls),
+    # then an empty coding pass (no themes survive the verbatim guard, so the merge
+    # call is skipped), then the report writer call.
+    responses = [
+        "It looks clean and professional.",
+        "It's saying the product solves my problem quickly.",
+        "Believable, though I doubt the speed claim without proof.",
+        "My biggest objection is price.",
+        "I'd sign up, but no free trial would stop me.",
+        "[]",
+        json.dumps(
+            {
+                "executive_summary": "Reactions were mixed but mostly positive.",
+                "theme_narratives": {},
+                "recommendations": ["Add proof for the speed claim."],
+            }
+        ),
+    ]
+    _set_llm(monkeypatch, responses)
+
+    exit_code = cli.main(
+        [
+            "test",
+            "copy",
+            "--file",
+            str(artifact),
+            "--runs",
+            "1",
+            "--max-probes",
+            "0",
+            "-p",
+            str(project),
+        ]
+    )
+
+    assert exit_code == 0
+
+    conn = connect(config.db_path)
+    try:
+        study = StudyStore(conn).list()[-1]
+    finally:
+        conn.close()
+
+    report_file = project / "reports" / f"{study.id}.md"
+    assert report_file.exists()
+
+
+def test_test_copy_missing_file_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``test copy`` on a missing artifact file exits 1 with a message."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        persona = Persona(
+            id="per_panel", name="Riley Chen", profile=_profile("Riley Chen"), status="active"
+        )
+        PersonaStore(conn).save(persona)
+    finally:
+        conn.close()
+    _set_llm(monkeypatch, [])
+
+    exit_code = cli.main(
+        ["test", "copy", "--file", str(tmp_path / "missing.md"), "-p", str(project)]
+    )
+
+    assert exit_code == 1
+    assert capsys.readouterr().err.startswith("error:")
+
+
+def test_llm_error_exits_one_without_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """F4: an LLMError from a pipeline call exits 1 with 'error:' and no traceback."""
+    project = tmp_path / "proj"
+    _init(project)
+    _set_llm(monkeypatch, ["# Market Brief\n\nText."])
+    assert cli.main(["brief", "--company", "Acme", "-p", str(project)]) == 0
+
+    # discover_segments parses JSON via complete_json; unparseable text raises LLMError.
+    _set_llm(monkeypatch, ["not json at all, no braces here"])
+
+    exit_code = cli.main(
+        ["personas", "generate", "-n", "1", "--skip-calibration", "-p", str(project)]
+    )
+
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error:")
+    assert "Traceback" not in captured.err
+    assert "Traceback" not in captured.out

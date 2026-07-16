@@ -64,6 +64,27 @@ def test_complete_success_parses_envelope(tmp_path, monkeypatch: pytest.MonkeyPa
     assert "--append-system-prompt" in args and "be brief" in args
     assert "--strict-mcp-config" in args
     assert "--tools" in args
+    assert args[-2:] == ["--", "say hi"]
+
+
+def test_prompt_starting_with_dash_is_positional(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A prompt beginning with '-' is passed after '--' so it cannot be a flag."""
+    calls: list[list[str]] = []
+
+    def fake_run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+        calls.append(args)
+        return _completed(_envelope("handled"))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    client = ClaudeCLI(_config(tmp_path))
+
+    result = client.complete("--not-a-flag say something")
+
+    assert result == "handled"
+    args = calls[0]
+    separator_index = args.index("--")
+    assert args[separator_index + 1] == "--not-a-flag say something"
+    assert args[separator_index + 1 :] == ["--not-a-flag say something"]
 
 
 def test_complete_retries_then_succeeds(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:

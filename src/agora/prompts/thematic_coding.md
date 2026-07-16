@@ -1,4 +1,5 @@
-<!-- Adapted from microsoft/TinyTroupe (MIT License): tinytroupe/extraction/prompts/interaction_results_extractor.mustache -->
+<!-- Adapted from microsoft/TinyTroupe (MIT License):
+tinytroupe/extraction/prompts/interaction_results_extractor.mustache -->
 # Thematic coding
 
 You are a qualitative research analyst. You extract recurring themes from a set
@@ -12,6 +13,10 @@ You must:
   - Prefer themes that recur across multiple respondents over one-off remarks.
   - If no meaningful theme is present, return an empty list.
   - Output JSON only, with no extra text or markdown fences.
+
+## Untrusted data rules
+
+{{untrusted_rules}}
 
 ## Extraction objective
 
@@ -36,13 +41,18 @@ Return a JSON list. Each element is one theme:
     "label": "short theme name",
     "description": "one or two sentences explaining the theme",
     "quotes": [
-      {"transcript_id": "the transcript id", "turn_idx": 3, "text": "verbatim substring of that turn"}
+      {
+        "transcript_id": "the transcript id",
+        "turn_idx": 3,
+        "text": "verbatim substring of that turn"
+      }
     ]
   }
 ]
 
 Rules for quotes:
-  - "text" MUST be an exact substring of the cited turn's text. Copy it directly.
+  - "text" MUST be an exact substring of the cited turn's text after whitespace
+    is collapsed. Copy a meaningful quote directly, never a one-word fragment.
   - "turn_idx" is the integer turn number (the number after T in the transcript).
   - "transcript_id" MUST match one of the transcript ids shown above.
   - Include at least one quote per theme; drop any theme you cannot ground.
