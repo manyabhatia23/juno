@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from collections import Counter
@@ -33,7 +34,7 @@ from agora.llm.base import LLM
 from agora.pipeline.analysis import code_transcripts, saturation_curve
 from agora.pipeline.brief import MAX_BRIEF_EVIDENCE, generate_brief
 from agora.pipeline.calibration import calibrate
-from agora.pipeline.deep_brief import run_deep_brief
+from agora.pipeline.deep_brief import InsufficientEvidenceError, run_deep_brief
 from agora.pipeline.deliverables import (
     _REQUIRED_CONTEXT,
     KINDS,
@@ -45,12 +46,14 @@ from agora.pipeline.factory import discover_segments, synthesize_personas
 from agora.pipeline.gates import run_gate
 from agora.pipeline.interview import chat_turn, run_study
 from agora.pipeline.report import write_report
+from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
 from agora.store.insights import ReportStore, ThemeStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
+from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.types import Deliverable, Persona, Study, Theme, new_id
 
@@ -266,6 +269,37 @@ def _render_gate_header(deliverable: Deliverable) -> str:
     return "\n".join(lines)
 
 
+def _render_gate_badge(deliverable: Deliverable) -> str:
+    """Render a one-line quality-gate badge for a PASS or WARN export.
+
+    Parameters
+    ----------
+    deliverable : Deliverable
+        The gated deliverable; its ``gate`` supplies the verdict, composite,
+        and lowest-scoring dimension.
+
+    Returns
+    -------
+    str
+        ``"> Quality gate: <VERDICT> <composite> (lowest: <dim> <score>). Full
+        scorecard in the appendix."``; the lowest-dimension clause is omitted
+        when no numeric dimension score is available.
+    """
+    gate = deliverable.gate or {}
+    verdict = gate.get("verdict", "UNGATED")
+    composite = gate.get("composite", "n/a")
+    dimensions = gate.get("dimensions")
+    lowest_name: str | None = None
+    lowest_score: float | None = None
+    if isinstance(dimensions, dict):
+        for name, entry in dimensions.items():
+            score = entry.get("score") if isinstance(entry, dict) else entry
+            if isinstance(score, (int, float)) and (lowest_score is None or score < lowest_score):
+                lowest_name, lowest_score = name, score
+    detail = f" (lowest: {lowest_name} {lowest_score})" if lowest_name is not None else ""
+    return f"> Quality gate: {verdict} {composite}{detail}. Full scorecard in the appendix."
+
+
 def _panel_stats(personas: Sequence[Persona]) -> dict[str, object]:
     """Build the panel-stats note payload the deliverable prompts consume.
 
@@ -315,7 +349,13 @@ def _deliverable_filename(kind: str, deliverable: Deliverable, *, force: bool) -
 def _export_deliverable(
     config: Config, deliverable: Deliverable, kind: str, *, force: bool
 ) -> Path:
-    """Write a deliverable to disk with its gate header prepended.
+    """Write a deliverable to disk with its gate verdict rendered above it.
+
+    A BLOCK verdict keeps the full scorecard header at the top, since a
+    ``.BLOCKED.md`` file is a workfile whose reader needs the vetoes first.
+    A PASS or WARN verdict instead gets a single badge line at the top and
+    the full scorecard moved to a trailing ``## Quality gate appendix``
+    section, so an answer-first artifact does not open with QA telemetry.
 
     Parameters
     ----------
@@ -337,7 +377,13 @@ def _export_deliverable(
     out_dir.mkdir(parents=True, exist_ok=True)
     body = deliverable.markdown
     if deliverable.gate:
-        body = f"{_render_gate_header(deliverable)}\n\n{body}"
+        verdict = deliverable.gate.get("verdict")
+        if verdict == "BLOCK":
+            body = f"{_render_gate_header(deliverable)}\n\n{body}"
+        else:
+            badge = _render_gate_badge(deliverable)
+            appendix = _render_gate_header(deliverable)
+            body = f"{badge}\n\n{body}\n\n## Quality gate appendix\n\n{appendix}"
     out_path = out_dir / _deliverable_filename(kind, deliverable, force=force)
     out_path.write_text(body, encoding="utf-8")
     return out_path
@@ -604,7 +650,11 @@ def _cmd_brief(args: argparse.Namespace) -> int:
     With ``--deep`` the brief is upgraded through the STORM-style multi-stage
     pipeline: a shallow seed brief (the latest one, or a freshly generated one
     when none exists) is expanded via perspective-guided research conversations
-    and per-section drafting, and a stage summary is printed.
+    and per-section drafting, and a stage summary is printed. When the
+    evidence corpus is too small for deep mode, ``run_deep_brief`` raises
+    :class:`~agora.pipeline.deep_brief.InsufficientEvidenceError`; that is
+    caught, a notice is printed, and execution falls through to the shallow
+    path below instead of failing the command.
     """
     config, conn = _open(args.project)
     evidence_store = EvidenceStore(conn)
@@ -620,29 +670,36 @@ def _cmd_brief(args: argparse.Namespace) -> int:
             query = args.evidence_query or args.company
             evidence = evidence_store.search(query, limit=args.evidence_limit)
             seed = generate_brief(llm, args.company, evidence, goal=args.goal)
-        brief = run_deep_brief(
-            llm,
-            evidence_store,
-            seed,
-            n_perspectives=args.perspectives,
-            max_turns=args.turns,
-            dedupe=args.dedupe,
-        )
-        BriefStore(conn).save(brief)
-        meta = brief.meta or {}
-        sources = meta.get("citations")
-        if sources is None:
-            sources = meta.get("sources") or []
-        print(f"Deep brief {brief.id} for {brief.company}")
-        print(
-            f"Perspectives: {len(meta.get('perspectives') or [])}  "
-            f"Conversations: {len(meta.get('conversations') or [])}  "
-            f"Sections: {len(meta.get('sections') or [])}  "
-            f"Sources: {len(sources)}"
-        )
-        print()
-        print(brief.markdown)
-        return 0
+        try:
+            brief = run_deep_brief(
+                llm,
+                evidence_store,
+                seed,
+                n_perspectives=args.perspectives,
+                max_turns=args.turns,
+                dedupe=args.dedupe,
+            )
+        except InsufficientEvidenceError as error:
+            print(
+                f"evidence corpus too small for deep mode ({error.count} rows, minimum 5); "
+                "running shallow brief instead"
+            )
+        else:
+            BriefStore(conn).save(brief)
+            meta = brief.meta or {}
+            sources = meta.get("citations")
+            if sources is None:
+                sources = meta.get("sources") or []
+            print(f"Deep brief {brief.id} (seed {meta.get('seed_id', seed.id)})")
+            print(
+                f"Perspectives: {len(meta.get('perspectives') or [])}  "
+                f"Conversations: {len(meta.get('conversations') or [])}  "
+                f"Sections: {len(meta.get('sections') or [])}  "
+                f"Sources: {len(sources)}"
+            )
+            print()
+            print(brief.markdown)
+            return 0
 
     if not args.company:
         raise CliError("--company is required (it may be omitted only with --deep)")
@@ -1126,6 +1183,86 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_social_pulse(args: argparse.Namespace) -> int:
+    """Fetch, aggregate, and digest social mentions for a query.
+
+    Credentials for Reddit (``REDDIT_CLIENT_ID``/``REDDIT_CLIENT_SECRET``),
+    YouTube (``YOUTUBE_API_KEY``), and Bluesky's authenticated fallback
+    (``BLUESKY_HANDLE``/``BLUESKY_APP_PASSWORD``) are read from the process
+    environment. Reddit and YouTube require an approved app / API key to
+    reach at all; naming either in ``--sources`` without its credentials is
+    a :class:`CliError` rather than a silent skip. ``--no-digest`` skips
+    building an LLM entirely, so the run makes zero LLM calls.
+    """
+    config, conn = _open(args.project)
+    evidence_store = EvidenceStore(conn)
+
+    sources = [part.strip() for part in args.sources.split(",") if part.strip()]
+    reddit_client_id = os.environ.get("REDDIT_CLIENT_ID")
+    reddit_client_secret = os.environ.get("REDDIT_CLIENT_SECRET")
+    youtube_api_key = os.environ.get("YOUTUBE_API_KEY")
+    bluesky_handle = os.environ.get("BLUESKY_HANDLE")
+    bluesky_app_password = os.environ.get("BLUESKY_APP_PASSWORD")
+
+    if "reddit" in sources and not (reddit_client_id and reddit_client_secret):
+        raise CliError(
+            "reddit requires REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET (Reddit's "
+            "Responsible Builder Policy requires an approved OAuth app; unauthenticated "
+            "access is dead) - set both env vars, or drop reddit from --sources"
+        )
+    if "youtube" in sources and not youtube_api_key:
+        raise CliError(
+            "youtube requires YOUTUBE_API_KEY - set the env var, or drop youtube from --sources"
+        )
+
+    llm = None if args.no_digest else build_llm(config, conn)
+
+    pulse = run_social_pulse(
+        llm,
+        evidence_store,
+        args.query,
+        days=args.days,
+        compare=args.compare,
+        subreddit=args.subreddit,
+        mastodon_hashtag=args.mastodon_hashtag,
+        mastodon_instance=args.mastodon_instance,
+        sources=sources,
+        per_source_limit=args.limit,
+        reddit_client_id=reddit_client_id,
+        reddit_client_secret=reddit_client_secret,
+        youtube_api_key=youtube_api_key,
+        bluesky_handle=bluesky_handle,
+        bluesky_app_password=bluesky_app_password,
+        skip_digest=args.no_digest,
+    )
+    SocialPulseStore(conn).save(pulse)
+
+    out_dir = Path(config.project_dir) / "social_pulse"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{pulse.id}.md"
+    out_path.write_text(pulse.markdown, encoding="utf-8")
+
+    total = pulse.stats.get("total_mentions_deduped", "n/a")
+    directional = bool(pulse.stats.get("directional", False))
+    flag = "DIRECTIONAL" if directional else "standard"
+    print(f"Social pulse {pulse.id} for '{pulse.query}': {total} deduped mention(s) ({flag})")
+    print(f"Written to {out_path}")
+    return 0
+
+
+def _cmd_social_list(args: argparse.Namespace) -> int:
+    """List every saved social pulse with its id, query, window, and mention total."""
+    _, conn = _open(args.project)
+    pulses = SocialPulseStore(conn).list()
+    if not pulses:
+        print("No social pulses found.")
+        return 0
+    for pulse in pulses:
+        total = pulse.stats.get("total_mentions_deduped", "n/a")
+        print(f"{pulse.id}  {pulse.query}  {pulse.window_days}d  {total}")
+    return 0
+
+
 # --------------------------------------------------------------------------- #
 # Parser construction
 # --------------------------------------------------------------------------- #
@@ -1393,6 +1530,53 @@ def build_parser() -> argparse.ArgumentParser:
     )
     deliverable_show.add_argument("deliverable_id", help="deliverable id")
     deliverable_show.set_defaults(func=_cmd_deliverable_show)
+
+    # social
+    social_parser = commands.add_parser("social", help="social listening and pulse reports")
+    social_parser.set_defaults(func=_require_subcommand(social_parser))
+    social_sub = social_parser.add_subparsers(dest="social_command")
+
+    social_pulse = social_sub.add_parser(
+        "pulse", parents=[common], help="fetch and digest social mentions for a query"
+    )
+    social_pulse.add_argument("--query", required=True, help="search query")
+    social_pulse.add_argument(
+        "--days", type=int, default=30, help="window size in days (default: %(default)s)"
+    )
+    social_pulse.add_argument(
+        "--compare", default=None, help="a second query to compute share of voice against"
+    )
+    social_pulse.add_argument("--subreddit", default=None, help="restrict Reddit to a subreddit")
+    social_pulse.add_argument(
+        "--mastodon-hashtag",
+        dest="mastodon_hashtag",
+        default=None,
+        help="Mastodon hashtag to track (zero-auth path)",
+    )
+    social_pulse.add_argument(
+        "--mastodon-instance",
+        dest="mastodon_instance",
+        default="mastodon.social",
+        help="Mastodon instance host (default: %(default)s)",
+    )
+    social_pulse.add_argument(
+        "--sources",
+        default=",".join(DEFAULT_SOURCES),
+        help="comma-separated source list (default: %(default)s)",
+    )
+    social_pulse.add_argument(
+        "--limit", type=int, default=100, help="max mentions per source (default: %(default)s)"
+    )
+    social_pulse.add_argument(
+        "--no-digest",
+        action="store_true",
+        dest="no_digest",
+        help="skip the LLM sentiment/theme digest (zero LLM calls)",
+    )
+    social_pulse.set_defaults(func=_cmd_social_pulse)
+
+    social_list = social_sub.add_parser("list", parents=[common], help="list saved social pulses")
+    social_list.set_defaults(func=_cmd_social_list)
 
     # test
     test_parser = commands.add_parser("test", help="panel-test copy and artifacts")

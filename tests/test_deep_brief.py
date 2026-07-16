@@ -9,18 +9,31 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from agora.llm.base import FakeLLM
 from agora.pipeline.deep_brief import (
+    MIN_DEEP_EVIDENCE,
     NO_EVIDENCE_REFUSAL,
     CitationLedger,
+    Conversation,
+    ConversationTurn,
+    InsufficientEvidenceError,
     Perspective,
+    _clean_section,
+    _demote_headings,
+    _flatten_conversations,
+    _is_refusal,
     ask_question,
+    assemble_deep_brief,
     discover_perspectives,
     ground_answer,
+    limit_word_count_preserve_newline,
     outline_sections,
     parse_citation_indices,
     run_conversation,
     run_deep_brief,
+    update_citation_index,
     write_section,
 )
 from agora.store.evidence import EvidenceStore
@@ -263,6 +276,21 @@ def test_run_deep_brief_end_to_end(conn: sqlite3.Connection) -> None:
                 "Customers respond to pricing changes and are price sensitive across the market.",
                 title="Pricing survey",
             ),
+            _ev(
+                "ev_quality",
+                "Product quality and reliability drive customer retention in this market.",
+                title="Quality study",
+            ),
+            _ev(
+                "ev_growth",
+                "Market growth is steady as more customers adopt the product each year.",
+                title="Growth outlook",
+            ),
+            _ev(
+                "ev_segment",
+                "Customer segments differ in how they value pricing and product features.",
+                title="Segment analysis",
+            ),
         ],
     )
     # K = n_perspectives + 1 = 2, N = max_turns = 1, S = 2 sections.
@@ -298,8 +326,10 @@ def test_run_deep_brief_end_to_end(conn: sqlite3.Connection) -> None:
         section_top_k=5,
     )
 
-    # Same id as the seed (upgraded in place).
-    assert result.id == "brf_seed01"
+    # A new brief id; the seed is never overwritten (its id is recorded in meta).
+    assert result.id != "brf_seed01"
+    assert result.id.startswith("brf_")
+    assert result.meta["seed_id"] == "brf_seed01"
     assert result.company == "Acme Analytics"
 
     # Call budget: 4 + C + S, with C = 2 * K * N fully consumed.
@@ -337,7 +367,13 @@ def test_run_deep_brief_end_to_end(conn: sqlite3.Connection) -> None:
 def test_run_deep_brief_dedupe_adds_one_call(conn: sqlite3.Connection) -> None:
     store = _store_with(
         conn,
-        [_ev("ev_1", "the market is large and growing for the product", title="R")],
+        [
+            _ev("ev_1", "the market is large and growing for the product", title="R"),
+            _ev("ev_2", "the market rewards product quality and reliability", title="R2"),
+            _ev("ev_3", "customers in the market value fair pricing", title="R3"),
+            _ev("ev_4", "the product market grows year over year", title="R4"),
+            _ev("ev_5", "market demand for the product is broad", title="R5"),
+        ],
     )
     llm = FakeLLM(
         [
@@ -365,3 +401,202 @@ def test_run_deep_brief_dedupe_adds_one_call(conn: sqlite3.Connection) -> None:
     assert len(llm.calls) == 8
     assert result.meta["dedupe_applied"] is True
     assert "deduped body" in result.markdown
+
+
+# ---------------------------------------------------------------------------
+# Text helpers: word cap, placeholder-safe reindexing, list-safe cleaning.
+# ---------------------------------------------------------------------------
+
+
+def test_limit_word_count_preserves_line_breaks_and_stops_at_word_boundary() -> None:
+    # Cap of 3 keeps the first three words and the newline between the lines.
+    assert limit_word_count_preserve_newline("alpha beta\ngamma delta", 3) == "alpha beta\ngamma"
+
+
+def test_update_citation_index_leaves_literal_placeholder_text_uncorrupted() -> None:
+    # CodexAudit4 repro: a literal __PLACEHOLDER_1__ must survive the remap.
+    text = "Literal __PLACEHOLDER_1__ plus [1]."
+    assert update_citation_index(text, {1: 2}) == "Literal __PLACEHOLDER_1__ plus [2]."
+
+
+def test_update_citation_index_swap_is_atomic() -> None:
+    assert update_citation_index("[2] and [5]", {2: 5, 5: 2}) == "[5] and [2]"
+
+
+def test_clean_section_preserves_list_items() -> None:
+    # QualityAudit2 repro: list items lack terminal punctuation and must not be
+    # amputated at the item marker's own period ("1. Pilot..." -> "1.").
+    raw = (
+        "1. Pilot participant interviews about perceived benefits\n"
+        "2. Survey on packaging preferences\n"
+        "- Bullet without a period\n"
+        "* Another bullet item"
+    )
+    cleaned = _clean_section(raw)
+    assert "1. Pilot participant interviews about perceived benefits" in cleaned
+    assert "2. Survey on packaging preferences" in cleaned
+    assert "- Bullet without a period" in cleaned
+    assert "* Another bullet item" in cleaned
+    assert "1.\n" not in cleaned and not cleaned.endswith("1.")
+
+
+def test_clean_section_still_trims_incomplete_prose() -> None:
+    cleaned = _clean_section("A complete sentence [1]. Then a dangling fragment without")
+    assert cleaned == "A complete sentence [1]."
+
+
+# ---------------------------------------------------------------------------
+# Heading demotion and assembly-level collision avoidance.
+# ---------------------------------------------------------------------------
+
+
+def test_demote_headings_shifts_every_heading_one_level() -> None:
+    body = "## Subsection\n\nbody text\n### Deeper"
+    assert _demote_headings(body) == "### Subsection\n\nbody text\n#### Deeper"
+
+
+def test_assemble_demotes_section_subheadings_below_document_headings() -> None:
+    ledger = CitationLedger()
+    sections = [("Customer Problem", "# Customer Problem\n\n## Target Profile\n\nDetail.")]
+    doc = assemble_deep_brief("Acme", "Summary.", sections, ledger)
+    lines = doc.splitlines()
+    assert "## Customer Problem" in lines
+    # The model's own subsection is demoted so it no longer collides at "##".
+    assert "### Target Profile" in lines
+    assert "## Target Profile" not in lines
+
+
+def test_assemble_appends_evidence_gaps_section() -> None:
+    ledger = CitationLedger()
+    doc = assemble_deep_brief(
+        "Acme",
+        "Summary.",
+        [("Overview", "# Overview\n\nBody.")],
+        ledger,
+        evidence_gaps=["What is the CAC?", "What is the CAC?", "What are unit margins?"],
+    )
+    assert "## Evidence Gaps" in doc
+    assert "- What is the CAC?" in doc
+    assert "- What are unit margins?" in doc
+    # Duplicate questions are collapsed to a single bullet.
+    assert doc.count("- What is the CAC?") == 1
+
+
+# ---------------------------------------------------------------------------
+# Citation safety: invented indices are dropped, not renumbered.
+# ---------------------------------------------------------------------------
+
+
+def test_reorder_drops_invented_index_without_renumbering_it() -> None:
+    ev_a = _ev("ev_a", "alpha", title="Alpha")
+    ledger = CitationLedger()
+    ledger.merge_local([ev_a], [1])  # ev_a -> unified index 1
+
+    # [99] is invented (no ledger entry) and appears first; it must be dropped,
+    # never renumbered into a valid-looking [1] (CodexAudit4 HIGH).
+    reordered = ledger.reorder_by_first_appearance("Invented [99]. Real [1].")
+
+    assert "[99]" not in reordered
+    assert "[2]" not in reordered
+    assert reordered.count("[1]") == 1
+    assert [c.evidence_id for c in ledger.citations()] == ["ev_a"]
+
+
+# ---------------------------------------------------------------------------
+# Grounding honesty: refusal detection, exclusion, and fallbacks.
+# ---------------------------------------------------------------------------
+
+
+def test_is_refusal_detects_no_evidence_and_non_answers() -> None:
+    assert _is_refusal(NO_EVIDENCE_REFUSAL)
+    assert _is_refusal("")
+    assert _is_refusal("The provided evidence does not address CAC.")
+    assert not _is_refusal("The market is large and growing [1].")
+
+
+def test_flatten_conversations_excludes_refused_turns() -> None:
+    grounded = ConversationTurn(question="What is the market size?", answer="It is large [1].")
+    refused = ConversationTurn(question="What is the CAC?", answer=NO_EVIDENCE_REFUSAL)
+    convo = Conversation(perspective=Perspective("Generalist", "broad"), turns=[grounded, refused])
+    flat = _flatten_conversations([convo])
+    assert "What is the market size?" in flat
+    assert "What is the CAC?" not in flat
+    assert NO_EVIDENCE_REFUSAL not in flat
+
+
+def test_write_section_falls_back_to_recent_when_search_empty(
+    conn: sqlite3.Connection,
+) -> None:
+    store = _store_with(conn, [_ev("ev_1", "market pricing content", title="R")])
+    llm = FakeLLM(["# Zzqqxx\n\nGrounded on recent evidence [1]."])
+    section, evidence = write_section(llm, store, _seed_brief(), "# Zzqqxx", "Zzqqxx Topic")
+    assert evidence  # recent() fallback supplied evidence when FTS missed
+    assert evidence[0].id == "ev_1"
+    prompt = llm.calls[0]["prompt"]
+    assert "No evidence was retrieved" not in prompt
+    assert section
+
+
+# ---------------------------------------------------------------------------
+# Deep-mode precondition: minimum evidence threshold (boundary at 4 vs 5).
+# ---------------------------------------------------------------------------
+
+
+def test_run_deep_brief_raises_below_threshold(conn: sqlite3.Connection) -> None:
+    store = _store_with(conn, [_ev(f"ev_{i}", f"market datum {i}") for i in range(4)])
+    llm = FakeLLM([])  # guard must fire before any LLM call
+    with pytest.raises(InsufficientEvidenceError) as exc_info:
+        run_deep_brief(llm, store, _seed_brief(), n_perspectives=0, max_turns=1)
+    assert exc_info.value.count == 4
+    message = str(exc_info.value)
+    assert str(MIN_DEEP_EVIDENCE) in message
+    assert "shallow" in message
+    assert llm.calls == []
+
+
+def test_run_deep_brief_runs_at_threshold(conn: sqlite3.Connection) -> None:
+    store = _store_with(
+        conn, [_ev(f"ev_{i}", f"market growth and product pricing angle {i}") for i in range(5)]
+    )
+    llm = FakeLLM(
+        [
+            "[]",
+            "What is the market size?",
+            "The market is large [1].",
+            "# Market Overview",
+            "# Market Overview",
+            "# Market Overview\n\nThe market is large [1].",
+            "Acme is in a large market [1].",
+        ]
+    )
+    result = run_deep_brief(llm, store, _seed_brief(), n_perspectives=0, max_turns=1)
+    assert result.meta["mode"] == "deep"
+    assert result.id.startswith("brf_")
+    assert result.meta["seed_id"] == "brf_seed01"
+
+
+def test_run_deep_brief_refusal_becomes_evidence_gap(conn: sqlite3.Connection) -> None:
+    store = _store_with(
+        conn,
+        [_ev(f"ev_{i}", f"market growth and product pricing dynamics {i}") for i in range(5)],
+    )
+    gap_question = "Zqxwv pllkjh mnbvcx qwertz?"
+    llm = FakeLLM(
+        [
+            "[]",  # no specialized perspectives; only the Generalist runs
+            gap_question,  # Generalist asks an unanswerable question
+            # ground_answer retrieves nothing -> refusal, NO answer LLM call
+            "# Market Overview",  # outline draft
+            "# Market Overview",  # outline refine
+            "# Market Overview\n\nThe market is large [1].",  # section
+            "Acme is in a large market [1].",  # executive summary
+        ]
+    )
+    result = run_deep_brief(llm, store, _seed_brief(), n_perspectives=0, max_turns=1)
+
+    # The refusal guard skips the answer LLM call: 6 calls, not 7.
+    assert len(llm.calls) == 6
+    assert result.meta["evidence_gaps"] == [gap_question]
+    assert "## Evidence Gaps" in result.markdown
+    assert gap_question in result.markdown
+    assert NO_EVIDENCE_REFUSAL not in result.markdown

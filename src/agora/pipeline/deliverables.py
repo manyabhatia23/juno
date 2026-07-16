@@ -23,7 +23,6 @@ adapted with attribution inside each template file.
 """
 
 import hashlib
-import re
 import sqlite3
 from collections.abc import Sequence
 
@@ -296,20 +295,21 @@ def _append_evidence_map(
         The markdown with an Evidence Map section appended when any tag resolves.
     """
     lines = ["## Evidence Map\n"]
-    evidence_ids = {m.group(1) for m in re.finditer(r"\[E:([^\]]+)\]", markdown)}
-    for eid in sorted(evidence_ids):
+    tags = assumptions.parse_citation_tags(markdown)
+    evidence_ids = sorted({t["value"] for t in tags if t["type"] == "evidence"})
+    for eid in evidence_ids:
         item = next((e for e in evidence if e.id == eid), None)
         if item:
             title = item.title or "Untitled"
             url = f" ({item.url})" if item.url else ""
             lines.append(f"- [E:{eid}]: {title}{url}")
-    theme_labels = {m.group(1).strip() for m in re.finditer(r"\(theme:\s*([^)]+)\)", markdown)}
-    for label in sorted(theme_labels):
+    theme_labels = sorted({t["value"] for t in tags if t["type"] == "theme"})
+    for label in theme_labels:
         theme = next((t for t in themes if t.label == label), None)
         if theme:
             lines.append(f"- (theme: {label}): {theme.description[:80]}...")
-    persona_names = {m.group(1).strip() for m in re.finditer(r"\(persona:\s*([^)]+)\)", markdown)}
-    for name in sorted(persona_names):
+    persona_names = sorted({t["value"] for t in tags if t["type"] == "persona"})
+    for name in persona_names:
         persona = next((p for p in personas if p.name == name), None)
         if persona:
             lines.append(f"- (persona: {name})")
@@ -418,7 +418,10 @@ def generate_deliverable(
     # opt into these inputs without a template change).
     if revision is not None:
         prompt += (
-            "\n\n## Revision input\n\nAddress or explicitly rebut every objection below.\n\n"
+            "\n\n## Revision input\n\nAddress or explicitly rebut every objection "
+            "below. You may only claim capabilities and proof that the brief "
+            "evidences; where the panel demanded proof that does not exist yet, "
+            "state the validation step instead of asserting the proof.\n\n"
             + fence_data(str(revision), "REVISION_INPUT")
         )
     if recommendations_feed:
@@ -477,6 +480,14 @@ def generate_deliverable(
                 evidence_ids=evidence_ids,
             )
 
+    # Persist the writer's structured assumptions so the gate can credit prose
+    # numbers whose value appears in a ledger row.
+    writer_assumptions: list = []
+    if kind in _CONSULTING_KINDS and isinstance(written, dict):
+        raw_assumptions = written.get("assumptions", [])
+        if isinstance(raw_assumptions, list):
+            writer_assumptions = raw_assumptions
+
     # Append limitations
     markdown = f"{markdown}\n\n{LIMITATIONS_MD.strip()}\n"
 
@@ -493,6 +504,7 @@ def generate_deliverable(
             "evidence_ids": [e.id for e in evidence],
             "product_name": resolved_name,
             "citation_warnings": citation_warnings,
+            "assumptions": writer_assumptions,
         },
     )
 

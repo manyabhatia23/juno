@@ -54,6 +54,9 @@ Never use em dashes. Never invent a number without a citation or an
 explicit `[assumption: ...]` tag in the prose. If the evidence and personas
 do not support a bottom-up build, say so explicitly rather than fabricating
 inputs.
+Never write "verified", "proven", or "guaranteed" about the product unless
+the brief evidences it; name the validation step instead. Never carry [n]
+markers over from the brief; re-cite as [E:<id>] using the Evidence section.
 
 ## Structured sizing (code performs the arithmetic; you supply the inputs)
 

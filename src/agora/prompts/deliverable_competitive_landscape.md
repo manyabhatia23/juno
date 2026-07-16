@@ -52,6 +52,9 @@ battlecard per Tier 1 competitor.
 
 Never use em dashes. Never invent a competitor, capability rating, or
 quote. Write "Not evidenced" for anything the research does not cover.
+Never write "verified", "proven", or "guaranteed" about the product unless
+the brief evidences it; name the validation step instead. Never carry [n]
+markers over from the brief; re-cite as [E:<id>] using the Evidence section.
 
 ## Structured fields (code renders these deterministically)
 

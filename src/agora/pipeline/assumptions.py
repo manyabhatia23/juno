@@ -9,7 +9,46 @@ consulting deliverables and gate use to enforce grounding discipline.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator, Sequence
 from typing import Any
+
+_CURRENCY_RE = r"[$\u20ac\u00a3\u00a5]\s?\d[\d,]*(?:\.\d+)?"
+_PERCENT_RE = r"\d+(?:\.\d+)?\s?%"
+_BARE_NUMBER_RE = r"(?<![A-Za-z\d._])\d[\d,]*(?:\.\d+)?"
+_NUMBER_RE = re.compile(f"{_CURRENCY_RE}|{_PERCENT_RE}|{_BARE_NUMBER_RE}")
+_YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
+
+
+def _normalize_number(token: str) -> str:
+    """Strip currency, percent, comma, and whitespace decoration from a numeric token."""
+    core = token.strip().lstrip("$\u20ac\u00a3\u00a5").strip().rstrip("%").strip()
+    return core.replace(",", "")
+
+
+def _extract_numbers(text: str) -> set[str]:
+    """Return the set of normalized numeric values appearing anywhere in ``text``."""
+    return {norm for m in _NUMBER_RE.finditer(text) if (norm := _normalize_number(m.group(0)))}
+
+
+def _iter_scan_units(markdown: str) -> Iterator[str]:
+    """Yield the enclosing scan unit (heading, list item, or sentence) for numeric scanning.
+
+    Blockquote lines (including exported gate headers) and markdown table rows
+    (the code-rendered ledger, sizing, and gate-appendix tables) are skipped so
+    their numbers never enter the quantification denominator.
+    """
+    for raw in markdown.split("\n"):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith(">") or stripped.startswith("|"):
+            continue
+        marker = re.match(r"^(?:[-*+]\s+|\d+\.\s+|#{1,6}\s+)", stripped)
+        if marker:
+            yield stripped[marker.end() :]
+        else:
+            for sentence in re.split(r"(?<=[.!?])\s+", stripped):
+                sentence = sentence.strip()
+                if sentence:
+                    yield sentence
 
 
 def render_ledger(assumptions: list[dict[str, Any]]) -> str:
@@ -47,11 +86,14 @@ def render_ledger(assumptions: list[dict[str, Any]]) -> str:
         value = str(a.get("value", "")).replace("|", "\\|").replace("\n", " ")
         basis = a.get("basis", "")
         if basis == "source":
-            source = str(a.get("citation", "")).replace("|", "\\|")
+            citation = str(a.get("citation", "")).strip()
+            source = citation.replace("|", "\\|") if citation else "MISSING BASIS"
         else:
-            source = f"assumption: {a.get('assumption_text', '')}".replace("|", "\\|").replace(
-                "\n", " "
-            )
+            assumption_text = str(a.get("assumption_text", "")).strip()
+            if assumption_text:
+                source = f"assumption: {assumption_text}".replace("|", "\\|").replace("\n", " ")
+            else:
+                source = "MISSING BASIS"
         sensitivity = str(a.get("sensitivity", "")).replace("|", "\\|").replace("\n", " ")
         lines.append(f"| {quantity} | {value} | {source} | {sensitivity} |")
 
@@ -82,6 +124,13 @@ def render_sizing(sizing: dict[str, Any]) -> str:
         Rendered markdown with calc tables, triangulation note, and scenarios.
     """
 
+    def _to_number(raw: object) -> tuple[float, bool]:
+        """Coerce a sizing input to float; return ``(value, ok)``."""
+        try:
+            return float(raw), True
+        except (TypeError, ValueError):
+            return 0.0, False
+
     def _render_build(build: dict[str, Any], label: str) -> tuple[str, float]:
         formula = build.get("formula", "custom")
         inputs = build.get("inputs", [])
@@ -92,26 +141,36 @@ def render_sizing(sizing: dict[str, Any]) -> str:
             lines.append("No inputs provided.")
             return "\n".join(lines), 0.0
 
-        if formula == "product":
-            total = 1.0
+        if formula in ("product", "sum"):
+            values: list[float] = []
+            invalid = False
+            negative = False
             for inp in inputs:
-                val = float(inp.get("value", 1))
-                total *= val
+                val, ok = _to_number(inp.get("value", 1 if formula == "product" else 0))
+                if not ok:
+                    invalid = True
+                    display = str(inp.get("value", ""))
+                else:
+                    if val < 0:
+                        negative = True
+                    values.append(val)
+                    display = f"{val:,}"
                 lines.append(
-                    f"- {inp.get('label', '')}: {val:,} {inp.get('unit', '')} "
+                    f"- {inp.get('label', '')}: {display} {inp.get('unit', '')} "
                     f"({inp.get('source', '')})"
                 )
-            lines.append(f"\n**{total_label}**: {total:,.0f}")
-            return "\n".join(lines), total
-        if formula == "sum":
-            total = 0.0
-            for inp in inputs:
-                val = float(inp.get("value", 0))
-                total += val
+            if invalid or negative:
+                reason = "non-numeric" if invalid else "negative"
                 lines.append(
-                    f"- {inp.get('label', '')}: {val:,} {inp.get('unit', '')} "
-                    f"({inp.get('source', '')})"
+                    f"\n**{total_label}**: not computed ({reason} input; arithmetic skipped)"
                 )
+                return "\n".join(lines), 0.0
+            if formula == "product":
+                total = 1.0
+                for val in values:
+                    total *= val
+            else:
+                total = sum(values)
             lines.append(f"\n**{total_label}**: {total:,.0f}")
             return "\n".join(lines), total
         # custom formula: list inputs, flag total as unverified
@@ -120,7 +179,11 @@ def render_sizing(sizing: dict[str, Any]) -> str:
                 f"- {inp.get('label', '')}: {inp.get('value', '')} "
                 f"{inp.get('unit', '')} ({inp.get('source', '')})"
             )
-        total = float(build.get("total", 0))
+        total_raw = build.get("total", 0)
+        total, ok = _to_number(total_raw)
+        if not ok:
+            lines.append(f"\n**{total_label}**: (invalid total: {total_raw!r})")
+            return "\n".join(lines), 0.0
         lines.append(f"\n**{total_label}**: {total:,.0f} (unverified arithmetic)")
         return "\n".join(lines), total
 
@@ -287,6 +350,44 @@ def render_battlecards(battlecards: list[dict[str, Any]]) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
+def parse_citation_tags(text: str) -> list[dict[str, Any]]:
+    """Parse every citation tag form the consulting prompts teach.
+
+    Recognizes bracket forms ``[E:<id>]`` and ``[assumption: <text>]`` and paren
+    forms ``(E:<id>)``, ``(theme: LABEL)``, and ``(persona: NAME)``. Compound paren
+    groups separated by ``;`` are split into one tag each, so
+    ``(theme: A; theme: B; persona: C)`` yields three tags that share the group's
+    character span.
+
+    Parameters
+    ----------
+    text : str
+        Markdown or a single line to scan.
+
+    Returns
+    -------
+    list of dict
+        One dict per tag with keys ``type`` (``"evidence"``, ``"theme"``,
+        ``"persona"``, or ``"assumption"``), ``value`` (the id, label, name, or
+        assumption text), and ``span`` (the ``(start, end)`` character offsets of
+        the enclosing tag or paren group).
+    """
+    tags: list[dict[str, Any]] = []
+    for match in re.finditer(r"\[(E|assumption)\s*:\s*([^\]]+)\]", text, re.IGNORECASE):
+        tag_type = "evidence" if match.group(1).lower() == "e" else "assumption"
+        tags.append({"type": tag_type, "value": match.group(2).strip(), "span": match.span()})
+    for match in re.finditer(r"\(([^)]+)\)", text):
+        span = match.span()
+        for part in match.group(1).split(";"):
+            part_match = re.match(r"\s*(theme|persona|E)\s*:\s*(.+?)\s*$", part, re.IGNORECASE)
+            if not part_match:
+                continue
+            key = part_match.group(1).lower()
+            tag_type = {"theme": "theme", "persona": "persona", "e": "evidence"}[key]
+            tags.append({"type": tag_type, "value": part_match.group(2).strip(), "span": span})
+    return tags
+
+
 def validate_citations(
     markdown: str,
     evidence_ids: set[str],
@@ -295,8 +396,9 @@ def validate_citations(
 ) -> list[str]:
     """Regex-scan for citation tags and return warnings for unresolved references.
 
-    Scans for ``[E:...]``, ``(theme: ...)``, and ``(persona: ...)``. Returns one
-    warning per tag that does not resolve against the provided sets.
+    Delegates tag parsing to :func:`parse_citation_tags` (bracket and paren forms,
+    compound groups) and returns one warning per evidence, theme, or persona tag
+    that does not resolve against the provided sets.
 
     Parameters
     ----------
@@ -315,67 +417,78 @@ def validate_citations(
         Human-readable warnings, one per unresolved tag. Empty if all resolve.
     """
     warnings: list[str] = []
-
-    for match in re.finditer(r"\[E:([^\]]+)\]", markdown):
-        eid = match.group(1).strip()
-        if eid not in evidence_ids:
-            warnings.append(f"[E:{eid}] cited but not present in the fenced evidence.")
-
-    for match in re.finditer(r"\(theme:\s*([^)]+)\)", markdown, re.IGNORECASE):
-        label = match.group(1).strip()
-        if label not in theme_labels:
-            warnings.append(f"(theme: {label}) cited but not present in the fenced themes.")
-
-    for match in re.finditer(r"\(persona:\s*([^)]+)\)", markdown, re.IGNORECASE):
-        name = match.group(1).strip()
-        if name not in persona_names:
-            warnings.append(f"(persona: {name}) cited but not present in the fenced personas.")
-
+    for tag in parse_citation_tags(markdown):
+        tag_type = tag["type"]
+        value = tag["value"]
+        if tag_type == "evidence" and value not in evidence_ids:
+            warnings.append(f"[E:{value}] cited but not present in the fenced evidence.")
+        elif tag_type == "theme" and value not in theme_labels:
+            warnings.append(f"(theme: {value}) cited but not present in the fenced themes.")
+        elif tag_type == "persona" and value not in persona_names:
+            warnings.append(f"(persona: {value}) cited but not present in the fenced personas.")
     return warnings
 
 
-def quantification_coverage(markdown: str) -> tuple[int, int]:
-    """Count numeric tokens and how many are followed by a citation tag.
+def quantification_coverage(markdown: str, *, ledger_values: Sequence[str] = ()) -> tuple[int, int]:
+    """Count unique decision quantities and how many are grounded.
+
+    A numeric token is credited when any citation tag (see
+    :func:`parse_citation_tags`) appears within its enclosing sentence or list
+    item, or when its normalized value appears in ``ledger_values`` (an
+    assumptions-ledger row). Quantities are counted once per normalized value, so
+    repeating a figure needs no re-tagging.
+
+    Blockquote lines (including exported gate headers) and markdown table rows
+    (the code-rendered ledger, sizing, and gate-appendix tables) are excluded from
+    the denominator, as are bare years (19xx/20xx), version-like tokens, and
+    numbers inside citation anchors (``[E:<id>]``, ``T5``).
 
     Parameters
     ----------
     markdown : str
         Deliverable markdown to scan.
+    ledger_values : Sequence[str], optional
+        Values from structured assumptions-ledger rows (quantity and value
+        fields). A prose number whose normalized form matches one of these is
+        credited even without an inline tag.
 
     Returns
     -------
     tuple[int, int]
-        (tagged_count, total_count) where tagged_count is the number of numeric
-        tokens followed within ~40 characters by a ``[E:`` or ``[assumption:``
-        tag, and total_count is the total number of numeric tokens found (currency,
-        percentages, or 2+ digit runs).
-
-    Notes
-    -----
-    Numeric tokens are identified by the pattern: currency symbols (``$``, ``euro``,
-    ``pound``, ``yen``) followed by digits with optional comma separators;
-    standalone percentages (digits followed by ``%``); or runs of 2 or more digits
-    optionally separated by commas.
-
-    A numeric token is considered "tagged" if there is a ``[E:`` or
-    ``[assumption:`` citation within the next 40 characters.
+        ``(credited_count, total_count)`` over unique normalized quantities.
     """
-    numeric_pattern = re.compile(r"(?:[$\u20ac\u00a3\u00a5][\d,]+|\d+%|\d{2,}(?:,\d{3})*)")
-    citation_pattern = re.compile(r"\[(?:E:|assumption:)")
+    ledger_norm: set[str] = set()
+    for value in ledger_values:
+        ledger_norm |= _extract_numbers(str(value))
 
-    matches = list(numeric_pattern.finditer(markdown))
-    total = len(matches)
-    if total == 0:
-        return (0, 0)
+    credited: dict[str, bool] = {}
+    for unit in _iter_scan_units(markdown):
+        tags = parse_citation_tags(unit)
+        has_tag = bool(tags)
+        spans = [tag["span"] for tag in tags]
+        for match in _NUMBER_RE.finditer(unit):
+            start, end = match.start(), match.end()
+            if any(s <= start and end <= e for s, e in spans):
+                continue
+            token = match.group(0)
+            is_currency = token[0] in "$\u20ac\u00a3\u00a5"
+            is_percent = token.rstrip().endswith("%")
+            norm = _normalize_number(token)
+            if not norm:
+                continue
+            if not is_currency and not is_percent:
+                if len(norm.replace(".", "")) < 2:
+                    continue
+                if _YEAR_RE.match(norm):
+                    continue
+                tail = unit[end : end + 2]
+                if len(tail) == 2 and tail[0] == "." and tail[1].isdigit():
+                    continue
+            crediting = has_tag or norm in ledger_norm
+            credited[norm] = credited.get(norm, False) or crediting
 
-    tagged = 0
-    for match in matches:
-        start = match.end()
-        end = min(start + 40, len(markdown))
-        window = markdown[start:end]
-        if citation_pattern.search(window):
-            tagged += 1
-
+    total = len(credited)
+    tagged = sum(1 for value in credited.values() if value)
     return (tagged, total)
 
 
@@ -388,9 +501,10 @@ def lint_artifact(
 ) -> list[str]:
     """Run deterministic style and citation lints on deliverable markdown.
 
-    Checks: em dash on non-blockquote lines; banned proof-words
-    (verified, proven, guaranteed) outside blockquotes; unresolved citation tags
-    via :func:`validate_citations`.
+    Checks (all skipping blockquote lines): em dash; banned proof-words
+    (verified, proven, guaranteed) outside citation tags; bare ``[n]`` markers
+    carried over from a brief; assumptions-ledger rows rendered ``MISSING BASIS``;
+    and unresolved citation tags via :func:`validate_citations`.
 
     Parameters
     ----------
@@ -411,15 +525,30 @@ def lint_artifact(
     warnings: list[str] = []
 
     banned = re.compile(r"\b(verified|proven|guaranteed)\b", re.IGNORECASE)
+    bare_citation = re.compile(r"\[\d+\]")
     for i, line in enumerate(markdown.split("\n"), start=1):
         if line.lstrip().startswith(">"):
             continue
         if "\u2014" in line:
             warnings.append(f"Line {i}: contains em dash (use two hyphens or rephrase).")
-        if banned.search(line):
+        tag_spans = [tag["span"] for tag in parse_citation_tags(line)]
+        for banned_match in banned.finditer(line):
+            if any(s <= banned_match.start() and banned_match.end() <= e for s, e in tag_spans):
+                continue
             warnings.append(
                 f"Line {i}: contains banned proof-word "
                 "(verified/proven/guaranteed) outside blockquote."
+            )
+            break
+        if bare_citation.search(line):
+            warnings.append(
+                f"Line {i}: bare [n] citation marker "
+                "(untranslatable brief-style citation); re-cite as [E:<id>]."
+            )
+        if "MISSING BASIS" in line:
+            warnings.append(
+                f"Line {i}: assumptions ledger row missing its basis "
+                "(source citation or assumption text)."
             )
 
     warnings.extend(

@@ -59,6 +59,9 @@ Follow this exact section order. Do not add, remove, or reorder sections.
 
 Never use em dashes. Never invent a quote, persona detail, or evidence
 fact. Write "Not evidenced" rather than inventing support for a pillar.
+Never write "verified", "proven", or "guaranteed" about the product unless
+the brief evidences it; name the validation step instead. Never carry [n]
+markers over from the brief; re-cite as [E:<id>] using the Evidence section.
 
 ## Output format
 

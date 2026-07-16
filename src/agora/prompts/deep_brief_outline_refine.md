@@ -28,3 +28,6 @@ reflects what the research actually supports. Format rules:
   3. Do not include the company name itself as a heading.
   4. Do not include a Sources or References section; citations are handled
      separately.
+  5. Keep sections mutually exclusive and collectively exhaustive: drop or merge
+     any section whose planned evidence or claims duplicate another section's
+     coverage, so every retained section adds distinct content.

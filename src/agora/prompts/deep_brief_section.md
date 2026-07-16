@@ -33,3 +33,5 @@ Write only the "{{section}}" section. Format rules:
      only numbers listed above. Never invent a citation number.
   3. Do not append a References or Sources list; citations are unified later.
   4. Keep claims grounded in the evidence; do not speculate beyond it.
+  5. Do not restate the executive summary or repeat what other sections cover;
+     contribute only analysis specific to "{{section}}".

@@ -104,6 +104,18 @@ CREATE TABLE IF NOT EXISTS persona_versions(
   created_at TEXT NOT NULL,
   PRIMARY KEY (persona_id, version)
 );
+CREATE TABLE IF NOT EXISTS social_pulses(
+  id TEXT PRIMARY KEY,
+  query TEXT NOT NULL,
+  compare_query TEXT,
+  window_days INTEGER NOT NULL DEFAULT 30,
+  stats TEXT NOT NULL DEFAULT '{}',
+  markdown TEXT NOT NULL,
+  evidence_ids TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_social_pulses_query ON social_pulses(query);
 CREATE INDEX IF NOT EXISTS idx_transcripts_study ON transcripts(study_id);
 CREATE INDEX IF NOT EXISTS idx_segments_brief ON segments(brief_id);
 CREATE INDEX IF NOT EXISTS idx_themes_study ON themes(study_id);
