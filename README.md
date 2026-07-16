@@ -6,7 +6,7 @@ Agent-based market research on the Claude CLI. No agent framework: plain Python 
 
 Agora runs a fixed research pipeline, storing every stage in a per-project SQLite database:
 
-1. **Evidence ingestion**: pull source material (local files, Hacker News search) into provenance-tracked, deduplicated evidence items.
+1. **Evidence ingestion**: pull source material (local files, Hacker News search, Reddit search, GitHub issues/repos search) into provenance-tracked, deduplicated evidence items, each carrying a green/yellow/red license tier.
 2. **Cited market brief**: generate a structured brief from a company description plus up to 12 evidence snippets, each tagged `[E:<id>]`.
 3. **Segment discovery**: derive candidate customer segments from the brief.
 4. **Persona synthesis with provenance**: synthesize personas grounded in the brief, a target segment, and evidence snippets, with a mini-biography diversity loop so consecutive personas do not converge.
@@ -45,9 +45,15 @@ agora init -p ./agora_project
 # Ingest evidence
 agora ingest file -p ./agora_project docs/notes.md docs/interviews.csv
 agora ingest hn -p ./agora_project --query "project management for freelancers" --limit 30 --kind all
+agora ingest reddit -p ./agora_project --query "freelancer project management" --subreddit freelance --limit 30
+agora ingest github -p ./agora_project --query "freelancer project management" --kind issues --limit 30
 
 # Generate a cited market brief from the ingested evidence
 agora brief -p ./agora_project --company "Acme Task Co" --goal "evaluate a freelancer PM tool"
+
+# Or run the STORM-lite deep brief: multi-perspective research over the evidence store,
+# with unified [n] citations and a Sources section
+agora brief -p ./agora_project --company "Acme Task Co" --deep --perspectives 3 --turns 3 --dedupe
 
 # Discover segments and synthesize + calibrate personas from the latest brief
 agora personas generate -p ./agora_project -n 8 --segments 4
@@ -73,17 +79,44 @@ agora status -p ./agora_project
 
 `guide.txt` is one discussion-guide question per non-empty line. `study run --kind` also accepts `focus_group` and `survey` as forward-looking values; only `interview` is implemented today (see `PLAN.md`).
 
-## Marketing deliverables
+## Deep brief
 
-After a project has a brief, personas, and themes, Agora can draft research-grounded marketing artifacts and save them under the project's `deliverables/` directory:
+`agora brief --deep` upgrades the single-call brief into a STORM-lite multi-perspective research pipeline over the evidence store: perspective discovery, a perspective-guided question/answer conversation grounded in evidence search, a draft-then-refine outline, per-section drafting with positional `[n]` citations, and a code-assembled document ending in a unified `## Sources` list.
+
+```bash
+agora brief -p ./agora_project --company "Acme Task Co" --deep \
+    --perspectives 3 --turns 3 --dedupe
+```
+
+`--perspectives N` sets the number of analyst perspectives discovered beyond the always-prepended Generalist (default 3, so K=4 perspectives total). `--turns N` bounds the question/answer turns per perspective (default 3). `--dedupe` runs an extra whole-document pass that merges near-duplicate sentences across sections before the brief is saved. Deep brief execution is strictly sequential (the Claude CLI adapter and the shared SQLite connection are not thread-safe), so it issues one LLM call per pipeline step rather than STORM's original per-persona and per-section thread-pool fan-out; see `agora.pipeline.deep_brief` for the exact call-count formula.
+
+## Deliverables
+
+After a project has a brief, personas, and themes, Agora can draft research-grounded deliverables and save them under the project's `deliverables/` directory. Two families of `kind` share one gate-and-export pipeline:
+
+- **Marketing kinds** (5-dimension gate): `positioning`, `messaging`, `icp`, `gtm`, `context-pack`. The CLI normalizes `context-pack` to the internal `context_pack` prompt.
+- **Consulting kinds** (7-dimension gate): `exec-memo` (a one-page Minto Pyramid Principle memo, answer first, with a code-rendered assumptions ledger), `market-sizing` (TAM/SAM/SOM with a top-down and bottom-up build triangulated against each other, arithmetic and the assumptions ledger rendered deterministically in code rather than trusted from the model), and `competitive-landscape` (a tiered competitive set, a mermaid 2x2 positioning map, a capability table, and a battlecard per Tier 1 competitor).
 
 ```bash
 agora deliverable generate positioning --product NAME -p proj
+agora deliverable generate exec-memo --product NAME -p proj
+agora deliverable generate market-sizing --product NAME -p proj
+agora deliverable generate competitive-landscape --product NAME -p proj
 ```
 
-The `kind` argument accepts `positioning`, `messaging`, `icp`, `gtm`, and `context-pack`. The CLI normalizes `context-pack` to the internal `context_pack` prompt. `--product NAME` names the product in the generated artifact, `--study STUDY_ID` can be repeated to restrict grounding themes to specific studies, `--personas active` uses active personas by default, and `--no-gate` skips the quality gate.
+`--product NAME` names the product in the generated artifact, `--study STUDY_ID` can be repeated to restrict grounding themes to specific studies, `--personas active` uses active personas by default, `--evidence-query`/`--evidence-limit` control grounding evidence, and `--no-gate` skips the quality gate.
 
-By default, generation runs the deliverable gate and prints `Gate: composite=N verdict=PASS|WARN|BLOCK`. The composite is the rounded mean of known dimension scores. Missing dimensions are recorded as `"unknown"` and excluded from the mean. A single veto caps the composite at 59, which prevents `PASS`; two or more vetoes force `BLOCK` regardless of scores. Otherwise, `PASS` means a composite of 80 or higher, `WARN` means 60 to 79, and `BLOCK` means below 60.
+By default, generation runs the deliverable gate and prints `Gate: composite=N verdict=PASS|WARN|BLOCK`. Marketing kinds score five dimensions (grounding, specificity, differentiation_truth, actionability, internal_consistency); consulting kinds score seven (answer_first, mece_structure, quantification_coverage, so_what_discipline, assumption_transparency, grounding, internal_consistency), the extra dimensions checking that the artifact leads with its conclusion and that every quantity is either sourced or an explicit stated assumption. The composite is the rounded mean of known dimension scores; missing dimensions are recorded as `"unknown"` and excluded from the mean. A single veto caps the composite at 59, which prevents `PASS`; two or more vetoes force `BLOCK` regardless of scores. Otherwise, `PASS` means a composite of 80 or higher, `WARN` means 60 to 79, and `BLOCK` means below 60.
+
+Every exported deliverable carries the gate verdict, composite, per-dimension scores, and veto reasons as a markdown blockquote header baked into the file. A `BLOCK` verdict exports under a `<kind>_<id>.BLOCKED.md` filename instead of the normal `<kind>_<id>.md`, so a blocked draft cannot be mistaken for a shippable one; pass `--force` to export a `BLOCK` verdict under the normal filename anyway.
+
+To close the research loop, revise a prior deliverable against a fresh panel study's themes and the prior gate's veto reasons:
+
+```bash
+agora deliverable revise DELIVERABLE_ID --study stu_9f8e7d6c5b -p proj
+```
+
+`deliverable revise` regenerates the same kind with the prior markdown, the panel's themes, and the prior vetoes fenced into the writer prompt, records `revision_of` in the new deliverable's metadata, then gates and exports it exactly like `generate`.
 
 Saved deliverables can be inspected with:
 
@@ -102,6 +135,17 @@ agora test copy --file X.md -p proj
 
 The hardening layer makes those outputs auditable. Theme agreement is derived from quote anchors and clamped to `[0, 1]`; verbatim quotes must be long enough to be substantive and must match the cited transcript turn after whitespace normalization; untrusted evidence, briefs, persona profiles, themes, and artifacts are wrapped with `prompting.fence_data` and paired with the standing rule that data fences must never be treated as instructions; material persona edits are version-snapshotted in `persona_versions` before replacement.
 
+## One-command pipeline
+
+`agora run` chains init through report and executive memo into a single command:
+
+```bash
+agora run -p ./agora_project --company "Acme Task Co" --questions guide.txt \
+    -n 4 --deep --skip-calibration --runs 3 --max-probes 2
+```
+
+It runs the brief stage (`--deep` selects the deep-brief pipeline), persona synthesis (`-n` personas, `--skip-calibration` to bypass the 8-call gate), a study against `--questions` (`--max-probes` bounds adaptive probing), report coding (`--runs` independent coding runs), and a final `exec_memo` deliverable, reusing the same command handlers as the individual subcommands so behavior is identical either way.
+
 
 ## Architecture
 
@@ -116,19 +160,32 @@ src/agora/
   store/          SQLite persistence: db.py (schema, connect()), evidence.py,
                   research.py (briefs, segments), personas.py,
                   studies.py (studies, transcripts), insights.py
-                  (themes, reports), deliverables.py (marketing artifacts)
+                  (themes, reports), deliverables.py (marketing + consulting
+                  artifacts)
   connectors/     Evidence sources: files.py (txt/md/csv), hackernews.py
-                  (Algolia HN search API, no key required)
-  pipeline/       brief.py, factory.py (segments + persona synthesis),
+                  (Algolia HN search API, no key required), reddit.py
+                  (public search JSON API, no key required, yellow license
+                  tier), github.py (search REST API, optional
+                  GH_TOKEN/GITHUB_TOKEN, green license tier)
+  pipeline/       brief.py, deep_brief.py (STORM-lite multi-perspective deep
+                  brief: perspective discovery, per-perspective Q&A, outline
+                  draft/refine, per-section drafting with [n] citations,
+                  dedupe pass), factory.py (segments + persona synthesis),
                   calibration.py (8-call gate), persona_render.py (profile to
                   first-person system prompt), interview.py (guide walk +
                   free chat), analysis.py (multi-run coding, verbatim guard,
-                  saturation curve), report.py (deterministic report assembly),
-                  deliverables.py (marketing artifacts + panel test),
-                  gates.py (deliverable quality gate with veto caps)
+                  saturation curve), report.py (deterministic
+                  pyramid-principle report assembly), deliverables.py
+                  (marketing + consulting artifacts + panel test),
+                  assumptions.py (deterministic assumptions ledger, sizing
+                  table, positioning map, capability table, and battlecard
+                  rendering, plus citation and quantification-coverage
+                  lints), gates.py (5-dimension marketing and 7-dimension
+                  consulting gate profiles, veto caps)
   prompts/        Markdown templates with {{placeholder}} substitution
                   (agora.prompting.render_prompt); several adapted from
-                  TinyTroupe, see Attribution
+                  TinyTroupe, STORM, and open marketing-skill libraries, see
+                  Attribution and Method lineage
   cli.py          argparse tree wiring the above into the `agora` command
 ```
 
@@ -143,6 +200,14 @@ Synthetic respondents are hypothesis-generation tools, not a replacement for rea
 
 Every report generated by `agora study report` carries a `## Limitations` section by construction (`agora.pipeline.report.LIMITATIONS_MD`), restating both biases and recommending validation against real participants before any high-stakes decision.
 
+## Method lineage
+
+Agora's research methodology is a composite of three prior bodies of work, credited in full below and in `THIRD_PARTY_LICENSES.md`:
+
+- **STORM** (Stanford OVAL): the deep-brief pipeline's five-stage shape (perspective discovery, perspective-guided Q&A, draft-then-refine outlining, per-section retrieval-grounded drafting, and unified citation bookkeeping) is ported from [stanford-oval/storm](https://github.com/stanford-oval/storm) (MIT License). The STORM project asks that users of the method cite its papers: Yijia Shao, Yucheng Jiang, Theodore Kanell, Peter Xu, Omar Khattab, and Monica Lam, "Assisting in Writing Wikipedia-like Articles From Scratch with Large Language Models," NAACL 2024; and Yucheng Jiang, Yijia Shao, Dekun Ma, Sina Semnani, and Monica Lam, "Into the Unknown Unknowns: Engaged Human Learning through Participation in Language Model Agent Conversations," EMNLP 2024.
+- **TinyTroupe** (Microsoft): the persona factory's diversity loop, the first-person persona embodiment prompt, the calibration validator flow, and the extraction-then-reporting split are adapted from [microsoft/TinyTroupe](https://github.com/microsoft/TinyTroupe) (MIT License).
+- **The Pyramid Principle** (Barbara Minto, McKinsey): the executive memo and the study report both lead with a governing thought or answer, group supporting findings into MECE pillars under a "Key Line," and end in a structured, ranked recommendations table rather than a narrative conclusion. This is public-domain consulting methodology, not verbatim text reproduced from any single source.
+
 ## Attribution
 
-The persona factory diversity loop, first-person embodiment prompt, calibration validator flow, and thematic extraction and reporting split are adapted from [microsoft/TinyTroupe](https://github.com/microsoft/TinyTroupe) (MIT License). Marketing deliverable templates and gate mechanics are adapted from [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT License), [OpenClaudia/openclaudia-skills](https://github.com/OpenClaudia/openclaudia-skills) (MIT License), and [aaron-he-zhu/aaron-marketing-skills](https://github.com/aaron-he-zhu/aaron-marketing-skills) (Apache-2.0). Each adapted prompt template in `src/agora/prompts/` carries an HTML comment citing its source, and the corresponding Python modules document source mappings in module docstrings. Reference clones used during development live under `.vendor/` (gitignored, not shipped).
+The persona factory diversity loop, first-person embodiment prompt, calibration validator flow, and thematic extraction and reporting split are adapted from [microsoft/TinyTroupe](https://github.com/microsoft/TinyTroupe) (MIT License). The STORM-lite deep-brief pipeline and its citation bookkeeping are adapted from [stanford-oval/storm](https://github.com/stanford-oval/storm) (MIT License); see Method lineage above for the requested paper citations. Marketing deliverable templates and gate mechanics are adapted from [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT License), [OpenClaudia/openclaudia-skills](https://github.com/OpenClaudia/openclaudia-skills) (MIT License), and [aaron-he-zhu/aaron-marketing-skills](https://github.com/aaron-he-zhu/aaron-marketing-skills) (Apache-2.0), whose gate mechanics now underlie both the marketing and consulting gate profiles. The consulting deliverable templates (market sizing, competitive landscape) also adapt tier, battlecard, positioning-map, and MECE market-definition guidance from a Claude Skills library licensed Commons Clause + MIT; see `THIRD_PARTY_LICENSES.md` for the adapted files and the Commons Clause caveat. Each adapted prompt template in `src/agora/prompts/` carries an HTML comment citing its source, and the corresponding Python modules document source mappings in module docstrings. Reference clones used during development live under `.vendor/` (gitignored, not shipped).
