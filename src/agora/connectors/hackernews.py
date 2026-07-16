@@ -123,7 +123,27 @@ def search_hn(
         ``/search_by_date`` endpoint, which sorts by recency rather than
         relevance. This is required for trustworthy time-bucketed mention
         counts over a window, since the relevance-ranked ``/search`` endpoint
-        silently under-samples a time range.
+        silently under-samples a time range. On this path a multi-word query is
+        sent as an exact phrase (``advancedSyntax=true`` with the query
+        double-quoted) to fight the endpoint's weak default relevance.
+
+    Notes
+    -----
+    Live probes against ``hn.algolia.com`` (2026-07, keyless) for the query
+    ``meal kit`` established the phrase-quoting behavior:
+
+    - ``/search_by_date?query=meal kit&tags=story`` returned 1157 hits, the
+      newest of which were almost entirely off-topic (date-sorted with OR-style
+      term matching), reproducing the live noise bug.
+    - ``/search_by_date?query="meal kit"&advancedSyntax=true&tags=story``
+      returned 47 hits, all on-topic, while preserving recency ordering.
+    - ``/search?query="meal kit"&advancedSyntax=true`` returned the same 47
+      hits but relevance-sorted, which under-samples the window, so it is not
+      used for the time-bucketed pulse path.
+
+    Phrase quoting favors precision (it requires the query words to be
+    adjacent), so the pipeline still applies a second-layer relevance filter as
+    the safety net regardless of what the API returns.
 
     Returns
     -------
@@ -144,6 +164,14 @@ def search_hn(
         "query": query,
         "hitsPerPage": min(limit, 100),
     }
+    # The date-sorted endpoint has weak default relevance for multi-word
+    # queries (verified live; see the docstring), so send them as an exact
+    # phrase via advancedSyntax. Single-word queries need no quoting.
+    if use_by_date:
+        stripped = query.strip().strip('"')
+        if len(stripped.split()) > 1:
+            params["query"] = f'"{stripped}"'
+            params["advancedSyntax"] = "true"
     tag = _TAG_BY_KIND.get(kind)
     if tag:
         params["tags"] = tag

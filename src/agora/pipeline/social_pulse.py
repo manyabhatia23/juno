@@ -315,6 +315,99 @@ def _literal_match(query: str, text: str) -> bool:
     return normalized in lowered
 
 
+def _matches_query(text: str, query: str) -> bool:
+    """Return whether ``text`` is relevant to ``query`` (layer-2 noise filter).
+
+    The query is lowercased and tokenized into alphanumeric words; a post
+    matches only when every query word occurs as a substring of the post text.
+    Substrings are deliberate so a query word matches inside a compound or
+    hyphenated token (query ``"meal kit"`` matches text ``"meal-kit"``). An
+    empty or punctuation-only query matches everything, since there is nothing
+    to filter on.
+
+    Parameters
+    ----------
+    text : str
+        Post text.
+    query : str
+        The pulse query.
+
+    Returns
+    -------
+    bool
+        ``True`` when every query word appears in the text.
+
+    Example
+    -------
+    >>> _matches_query("meal-kit delivery", "meal kit")
+    True
+    >>> _matches_query("new phone review", "meal kit")
+    False
+    """
+    words = re.findall(r"[a-z0-9]+", query.lower())
+    if not words:
+        return True
+    lowered = text.lower()
+    return all(word in lowered for word in words)
+
+
+def _partition_source_posts(
+    source: str,
+    posts: Sequence[Evidence],
+    query: str,
+    *,
+    now: datetime,
+    window_days: int,
+) -> tuple[list[Evidence], dict[str, int]]:
+    """Split fetched posts into the in-window, on-topic subset plus exclusions.
+
+    A post enters the stats view only when it is relevant to ``query`` and its
+    parsed creation time falls within ``[now - window_days, now]``. Exclusions
+    are attributed to exactly one reason, checked in order: off-topic first
+    (fails the relevance filter), then undated (no parseable timestamp), then
+    outside the window. Raw evidence persistence is untouched; this only shapes
+    the computed statistics.
+
+    Parameters
+    ----------
+    source : str
+        The source name (selects the timestamp meta field).
+    posts : Sequence of Evidence
+        Posts fetched from this source.
+    query : str
+        The pulse query, applied by :func:`_matches_query`.
+    now : datetime
+        Window end (inclusive).
+    window_days : int
+        Window length in days.
+
+    Returns
+    -------
+    tuple of (list of Evidence, dict)
+        The kept posts and a counts dict with ``off_topic``, ``undated``, and
+        ``outside_window`` integer keys.
+    """
+    window_start = now - timedelta(days=window_days)
+    kept: list[Evidence] = []
+    off_topic = 0
+    undated = 0
+    outside_window = 0
+    for post in posts:
+        if not _matches_query(post.text, query):
+            off_topic += 1
+            continue
+        created = _created_dt(source, post.meta)
+        if created is None:
+            undated += 1
+            continue
+        if not (window_start <= created <= now):
+            outside_window += 1
+            continue
+        kept.append(post)
+    counts = {"off_topic": off_topic, "undated": undated, "outside_window": outside_window}
+    return kept, counts
+
+
 def _dedup_unique(
     posts_by_source: dict[str, list[Evidence]], order: Sequence[str]
 ) -> list[Evidence]:
@@ -387,6 +480,9 @@ def _source_stats(
     requested: bool,
     reachable: bool,
     error: str | None,
+    fetched_count: int,
+    exclusions: dict[str, int],
+    per_source_limit: int | None,
 ) -> dict[str, Any]:
     """Compute the per-source stats block.
 
@@ -395,7 +491,9 @@ def _source_stats(
     source : str
         The source name.
     posts : list of Evidence
-        Posts fetched from this source (empty when unreachable).
+        The in-window, on-topic posts kept for this source after filtering
+        (empty when unreachable). Buckets, engagement, and top threads are all
+        computed over this filtered set.
     buckets : list of tuple
         The shared time buckets.
     requested : bool
@@ -404,6 +502,14 @@ def _source_stats(
         Whether the fetch succeeded.
     error : str or None
         The recorded error message when unreachable.
+    fetched_count : int
+        The number of posts fetched from this source before filtering.
+    exclusions : dict
+        Counts of posts dropped by the filter, with ``off_topic``, ``undated``,
+        and ``outside_window`` integer keys.
+    per_source_limit : int or None
+        The per-source fetch limit; a source that returned this many posts is
+        flagged ``page_cap_saturated``.
 
     Returns
     -------
@@ -440,12 +546,16 @@ def _source_stats(
     for rank, (composite, _post_id, post) in enumerate(ranked[:TOP_N_THREADS], start=1):
         score, comments = _score_and_comments(source, post.meta)
         created = _created_dt(source, post.meta)
+        title = post.title
+        if not title and post.text:
+            snippet = " ".join(post.text.split())
+            title = snippet[:70] + ("..." if len(snippet) > 70 else "")
         top_threads.append(
             {
                 "rank": rank,
                 "evidence_id": post.id,
                 "url": post.url,
-                "title": post.title,
+                "title": title,
                 "engagement_score": composite,
                 "score": int(score) if score is not None else None,
                 "comments": int(comments) if comments is not None else None,
@@ -481,7 +591,12 @@ def _source_stats(
         "requested": requested,
         "reachable": reachable,
         "error": error,
+        "fetched": fetched_count,
         "total_mentions": len(posts),
+        "off_topic": exclusions["off_topic"],
+        "undated": exclusions["undated"],
+        "outside_window": exclusions["outside_window"],
+        "page_cap_saturated": bool(per_source_limit) and fetched_count >= (per_source_limit or 0),
         "mentions_by_bucket": mentions_by_bucket,
         "engagement": engagement,
         "top_threads": top_threads,
@@ -497,6 +612,7 @@ def compute_pulse_stats(
     requested_sources: Sequence[str] = (),
     compare_query: str | None = None,
     compare_posts_by_source: dict[str, list[Evidence]] | None = None,
+    per_source_limit: int | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Compute the full, deterministic statistics dict for a pulse.
@@ -521,6 +637,10 @@ def compute_pulse_stats(
         The comparison query, when a share-of-voice comparison was requested.
     compare_posts_by_source : dict or None, optional
         Posts fetched for the comparison query.
+    per_source_limit : int or None, optional
+        The per-source fetch limit; when a source returns exactly this many
+        posts its stats block is flagged ``page_cap_saturated`` because the
+        window may be under-sampled.
     now : datetime or None, optional
         Window end; defaults to the current UTC time.
 
@@ -537,27 +657,45 @@ def compute_pulse_stats(
     buckets = _make_buckets(now, window_days, width)
 
     sources: dict[str, Any] = {}
+    filtered_by_source: dict[str, list[Evidence]] = {}
     total_all = 0
     for source in order:
         posts = posts_by_source.get(source, [])
-        total_all += len(posts)
+        kept, exclusions = _partition_source_posts(
+            source, posts, query, now=now, window_days=window_days
+        )
+        filtered_by_source[source] = kept
+        total_all += len(kept)
         sources[source] = _source_stats(
             source,
-            posts,
+            kept,
             buckets,
             requested=source in requested_sources or not requested_sources,
             reachable=source not in errors,
             error=errors.get(source),
+            fetched_count=len(posts),
+            exclusions=exclusions,
+            per_source_limit=per_source_limit,
         )
 
-    unique_posts = _dedup_unique(posts_by_source, order)
+    unique_posts = _dedup_unique(filtered_by_source, order)
     total_deduped = len(unique_posts)
     duplicates_removed = total_all - total_deduped
 
     share_of_voice: dict[str, Any] | None = None
     if compare_query is not None and compare_posts_by_source is not None:
         compare_order = list(compare_posts_by_source.keys())
-        compare_unique = _dedup_unique(compare_posts_by_source, compare_order)
+        compare_filtered = {
+            source: _partition_source_posts(
+                source,
+                compare_posts_by_source.get(source, []),
+                compare_query,
+                now=now,
+                window_days=window_days,
+            )[0]
+            for source in compare_order
+        }
+        compare_unique = _dedup_unique(compare_filtered, compare_order)
         compare_mentions = len(compare_unique)
         denominator = total_deduped + compare_mentions
         query_share = total_deduped / denominator if denominator > 0 else 0.0
@@ -567,9 +705,13 @@ def compute_pulse_stats(
             "query_share": query_share,
         }
 
-    if unique_posts:
-        matches = sum(1 for post in unique_posts if _literal_match(query, post.text))
-        literal_fraction = matches / len(unique_posts)
+    # Query precision is the noise signal for the source: it is measured over
+    # the deduped *fetched* posts (before the relevance/window filter), so it
+    # reports how much of what the connectors returned is literal noise.
+    fetched_unique = _dedup_unique(posts_by_source, order)
+    if fetched_unique:
+        matches = sum(1 for post in fetched_unique if _literal_match(query, post.text))
+        literal_fraction = matches / len(fetched_unique)
     else:
         literal_fraction = 0.0
 
@@ -594,18 +736,30 @@ def compute_pulse_stats(
 
 
 def select_digest_sample(
-    posts_by_source: dict[str, list[Evidence]], *, sample_size: int = DIGEST_SAMPLE_SIZE
+    posts_by_source: dict[str, list[Evidence]],
+    query: str,
+    *,
+    window_days: int,
+    now: datetime | None = None,
+    sample_size: int = DIGEST_SAMPLE_SIZE,
 ) -> list[Evidence]:
     """Select the top-engagement posts across sources for the digest.
 
     Deterministic: posts are ranked by engagement composite descending, with
     evidence id as a stable tiebreak, bounding prompt size regardless of total
-    volume.
+    volume. Only in-window, on-topic posts are eligible, so the sampled pool
+    matches the filtered stats view and never surfaces excluded noise.
 
     Parameters
     ----------
     posts_by_source : dict
         Mapping of source name to fetched posts.
+    query : str
+        The pulse query, applied by the relevance filter.
+    window_days : int
+        The pulse window length in days.
+    now : datetime or None, optional
+        Window end; defaults to the current UTC time.
     sample_size : int, optional
         Maximum number of posts to return, by default ``DIGEST_SAMPLE_SIZE``.
 
@@ -614,9 +768,11 @@ def select_digest_sample(
     list of Evidence
         The selected sample, at most ``sample_size`` posts.
     """
+    now = now or datetime.now(UTC)
     ranked: list[tuple[float, str, Evidence]] = []
     for source, posts in posts_by_source.items():
-        for post in posts:
+        kept, _ = _partition_source_posts(source, posts, query, now=now, window_days=window_days)
+        for post in kept:
             ranked.append((_composite_score(source, post.meta), post.id, post))
     ranked.sort(key=lambda item: (-item[0], item[1]))
     return [post for _score, _pid, post in ranked[:sample_size]]
@@ -829,8 +985,9 @@ def render_pulse_markdown(query: str, stats: dict[str, Any], digest: dict[str, A
         source_labels.append(f"{name}{marker}")
     lines.append(f"> **Window**: last {window_days}d  |  **Sources**: {', '.join(source_labels)}")
     lines.append(
-        f"> **Total mentions**: {stats.get('total_mentions_deduped', 0)} "
-        f"({stats.get('cross_source_duplicates_removed', 0)} cross-source dupes removed)"
+        f"> **Relevant mentions**: {stats.get('total_mentions_deduped', 0)} "
+        f"({stats.get('cross_source_duplicates_removed', 0)} cross-source dupes removed; "
+        "in-window, on-topic only)"
     )
     confidence = "**DIRECTIONAL (n < 25)**" if directional else "Standard"
     lines.append(f"> **Confidence**: {confidence}")
@@ -852,14 +1009,19 @@ def render_pulse_markdown(query: str, stats: dict[str, Any], digest: dict[str, A
     if first_block:
         for bucket in first_block.get("mentions_by_bucket", []):
             bucket_headers.append(bucket["bucket_start"][:10])
-    header = "| Source | Total | Reachable |" + "".join(f" {h} |" for h in bucket_headers)
-    divider = "| --- | --- | --- |" + "".join(" --- |" for _ in bucket_headers)
+    header = "| Source | Fetched | In-window | Off-topic | Reachable |" + "".join(
+        f" {h} |" for h in bucket_headers
+    )
+    divider = "| --- | --- | --- | --- | --- |" + "".join(" --- |" for _ in bucket_headers)
     lines.append(header)
     lines.append(divider)
     for name, block in sources.items():
         reachable = "yes" if block.get("reachable") else "no"
         counts = "".join(f" {b['count']} |" for b in block.get("mentions_by_bucket", []))
-        lines.append(f"| {name} | {block.get('total_mentions', 0)} | {reachable} |{counts}")
+        lines.append(
+            f"| {name} | {block.get('fetched', 0)} | {block.get('total_mentions', 0)} | "
+            f"{block.get('off_topic', 0)} | {reachable} |{counts}"
+        )
     lines.append("")
 
     # Engagement distribution.
@@ -944,9 +1106,26 @@ def render_pulse_markdown(query: str, stats: dict[str, Any], digest: dict[str, A
             f"- Directional only: fewer than {stats.get('small_n_threshold', SMALL_N_THRESHOLD)} "
             "deduped mentions, so counts and percentiles are indicative, not statistically robust."
         )
+    recency_excluded = sum(
+        block.get("outside_window", 0) + block.get("undated", 0) for block in sources.values()
+    )
+    off_topic_total = sum(block.get("off_topic", 0) for block in sources.values())
+    if recency_excluded:
+        limitations.append(
+            f"- {recency_excluded} posts outside the window / undated were excluded from counts."
+        )
+    if off_topic_total:
+        limitations.append(
+            f"- {off_topic_total} off-topic posts (missing a query term) were excluded from counts."
+        )
     for name, block in sources.items():
         if not block.get("reachable"):
             limitations.append(f"- Source `{name}` was unreachable: {block.get('error')}")
+        elif block.get("page_cap_saturated"):
+            limitations.append(
+                f"- Source `{name}` hit its fetch cap; older time buckets in the window "
+                "may be under-sampled and the by-time table reflects only the newest page."
+            )
     limitations.append(
         "- Cross-source dedup is a URL/text-fingerprint heuristic, not a guarantee; "
         "distinct posts sharing a link or near-identical text may be collapsed."
@@ -1214,11 +1393,12 @@ def run_social_pulse(
         requested_sources=effective_sources,
         compare_query=compare,
         compare_posts_by_source=compare_posts_by_source,
+        per_source_limit=per_source_limit,
     )
 
     digest: dict[str, Any] | None = None
     if llm is not None and not skip_digest:
-        sample = select_digest_sample(posts_by_source)
+        sample = select_digest_sample(posts_by_source, query, window_days=days)
         if sample:
             digest = label_pulse_digest(llm, query, sample)
 
