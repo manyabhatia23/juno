@@ -1,0 +1,126 @@
+"""SQLite bootstrap and JSON helpers shared by every store module.
+
+One database file per project. All JSON-valued columns are TEXT holding
+``json.dumps`` output; use ``json_dumps`` / ``json_loads`` at the boundary.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+_DDL = """
+CREATE TABLE IF NOT EXISTS evidence(
+  id TEXT PRIMARY KEY,
+  source_type TEXT NOT NULL,
+  url TEXT,
+  title TEXT,
+  author_kind TEXT NOT NULL DEFAULT 'unknown',
+  license_tier TEXT NOT NULL DEFAULT 'green',
+  captured_at TEXT NOT NULL,
+  text TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS briefs(
+  id TEXT PRIMARY KEY,
+  company TEXT NOT NULL,
+  markdown TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS segments(
+  id TEXT PRIMARY KEY,
+  brief_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  jtbd TEXT NOT NULL DEFAULT '',
+  meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS personas(
+  id TEXT PRIMARY KEY,
+  version INTEGER NOT NULL DEFAULT 1,
+  segment_id TEXT,
+  name TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  provenance TEXT NOT NULL DEFAULT '[]',
+  calibration TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'draft',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS studies(
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  guide TEXT NOT NULL DEFAULT '[]',
+  persona_ids TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'created',
+  created_at TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS transcripts(
+  id TEXT PRIMARY KEY,
+  study_id TEXT NOT NULL,
+  persona_id TEXT NOT NULL,
+  turns TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'running',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS themes(
+  id TEXT PRIMARY KEY,
+  study_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  quotes TEXT NOT NULL DEFAULT '[]',
+  support INTEGER NOT NULL DEFAULT 0,
+  agreement REAL NOT NULL DEFAULT 0.0
+);
+CREATE TABLE IF NOT EXISTS reports(
+  id TEXT PRIMARY KEY,
+  study_id TEXT NOT NULL,
+  markdown TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS llm_cache(
+  key TEXT PRIMARY KEY,
+  model TEXT NOT NULL,
+  response TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+"""
+
+
+def connect(db_path: str | Path) -> sqlite3.Connection:
+    """Open (and initialize) the project database.
+
+    Parameters
+    ----------
+    db_path : str or Path
+        SQLite file path, or ``":memory:"`` for tests.
+
+    Returns
+    -------
+    sqlite3.Connection
+        Connection with ``sqlite3.Row`` row factory and schema applied.
+    """
+    if db_path != ":memory:":
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript(_DDL)
+    conn.commit()
+    return conn
+
+
+def json_dumps(value: Any) -> str:
+    """Serialize a JSON-valued field deterministically (sorted keys)."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def json_loads(raw: str | None, default: Any) -> Any:
+    """Deserialize a JSON-valued field, returning ``default`` for empty input."""
+    if not raw:
+        return default
+    return json.loads(raw)
