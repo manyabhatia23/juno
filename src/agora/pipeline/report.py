@@ -11,7 +11,7 @@ every quote a reader sees is provably code-injected and never model-generated.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agora.llm.base import LLM
@@ -51,19 +51,25 @@ def _occupation_title(profile: dict[str, Any]) -> str:
     return ""
 
 
-def _roster_table(personas: Sequence[Persona]) -> str:
+def _roster_table(
+    personas: Sequence[Persona], segment_names: Mapping[str, str] | None = None
+) -> str:
     """Render the persona roster as a markdown table.
 
     Parameters
     ----------
     personas : Sequence[Persona]
         Personas enrolled in the study.
+    segment_names : Mapping[str, str], optional
+        Segment id to human-readable name mapping; unmapped ids fall back to
+        the raw id.
 
     Returns
     -------
     str
         A markdown table with name, age, occupation, and segment columns.
     """
+    names = segment_names or {}
     rows = [
         "| Name | Age | Occupation | Segment |",
         "| --- | --- | --- | --- |",
@@ -71,7 +77,8 @@ def _roster_table(personas: Sequence[Persona]) -> str:
     for persona in personas:
         age = persona.profile.get("age", "")
         occupation = _occupation_title(persona.profile)
-        segment = persona.segment_id or ""
+        segment_id = persona.segment_id or ""
+        segment = names.get(segment_id, segment_id)
         rows.append(f"| {persona.name} | {age} | {occupation} | {segment} |")
     return "\n".join(rows)
 
@@ -170,6 +177,8 @@ def write_report(
     personas: Sequence[Persona],
     themes: Sequence[Theme],
     saturation: list[int],
+    *,
+    segment_names: Mapping[str, str] | None = None,
 ) -> Report:
     """Assemble the consolidated markdown report for a study.
 
@@ -190,6 +199,8 @@ def write_report(
         Coded themes; sections are ordered by agreement then support, descending.
     saturation : list[int]
         Saturation curve from :func:`agora.pipeline.analysis.saturation_curve`.
+    segment_names : Mapping[str, str], optional
+        Segment id to name mapping used in the roster table.
 
     Returns
     -------
@@ -247,7 +258,7 @@ def write_report(
     ]
     parts.append("\n".join(method_lines))
 
-    parts.append("## Participants\n\n" + _roster_table(personas))
+    parts.append("## Participants\n\n" + _roster_table(personas, segment_names))
 
     parts.append("## Saturation\n\n" + _saturation_sentence(saturation))
 

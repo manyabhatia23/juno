@@ -12,6 +12,8 @@ You must:
     numbers, or quotes.
   - Treat these respondents as synthetic personas, not real users. Frame findings
     as hypotheses to test, never as established fact.
+  - Never use em dashes in your prose; use commas, colons, parentheses, or a
+    spaced hyphen instead.
   - Output JSON only, with no extra text or markdown fences.
 
 ## Research goal

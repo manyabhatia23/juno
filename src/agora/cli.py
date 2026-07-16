@@ -403,7 +403,9 @@ def _cmd_study_report(args: argparse.Namespace) -> int:
     llm = build_llm(config, conn)
     themes = code_transcripts(llm, study, transcripts, personas, runs=args.runs)
     saturation = saturation_curve(themes, [transcript.id for transcript in transcripts])
-    report = write_report(llm, study, personas, themes, saturation)
+    report = write_report(
+        llm, study, personas, themes, saturation, segment_names=_segment_names(conn)
+    )
 
     ThemeStore(conn).save_many(themes)
     ReportStore(conn).save(report)
