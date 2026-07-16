@@ -23,8 +23,9 @@ from agora.store.evidence import EvidenceStore
 from agora.store.insights import ThemeStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore
+from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Brief, Deliverable, Evidence, Persona, Theme
+from agora.types import Brief, Deliverable, Evidence, Persona, SocialPulse, Theme
 
 
 def _profile(name: str) -> dict:
@@ -666,7 +667,7 @@ def _set_shared_llm(monkeypatch: pytest.MonkeyPatch, responses: Sequence[str]) -
 def test_deliverable_export_includes_gate_header(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A gated deliverable export carries a gate blockquote header at the top."""
+    """A PASS export carries a one-line badge at top and a full appendix at the end."""
     project = tmp_path / "proj"
     _init(project)
     _seed_deliverable_context(project)
@@ -685,12 +686,56 @@ def test_deliverable_export_includes_gate_header(
 
     out_path = project / "deliverables" / f"positioning_{deliverable.id}.md"
     text = out_path.read_text(encoding="utf-8")
-    assert "> **Quality gate**" in text
+    assert text.startswith("> Quality gate: PASS 85")
+    assert "Full scorecard in the appendix." in text.splitlines()[0]
+    assert "## Quality gate appendix" in text
+    assert text.index("Grounded in Price sensitivity") < text.index("## Quality gate appendix")
+    assert text.index("## Quality gate appendix") < text.index("> **Quality gate**")
     assert "> Verdict: PASS" in text
     assert "> Composite: 85" in text
     assert "brf_test" in text
     assert "> Themes: 1" in text
     assert "Grounded in Price sensitivity" in text
+
+
+def test_deliverable_export_warn_badge_with_appendix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A WARN export gets the badge-plus-appendix split, never the old top header."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_deliverable_context(project)
+
+    dimensions = {
+        "grounding": {"score": 90, "note": "", "veto": False, "veto_reason": ""},
+        "specificity": {"score": 85, "note": "", "veto": False, "veto_reason": ""},
+        "differentiation_truth": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "actionability": {"score": 75, "note": "", "veto": False, "veto_reason": ""},
+        "internal_consistency": {"score": 55, "note": "", "veto": False, "veto_reason": ""},
+    }
+    writer = {"markdown": "# Positioning\n\nAnswer first, then support."}
+    _set_llm(monkeypatch, [json.dumps(writer), json.dumps({"dimensions": dimensions})])
+
+    assert cli.main(["deliverable", "generate", "positioning", "-p", str(project)]) == 0
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        deliverable = DeliverableStore(conn).list()[0]
+    finally:
+        conn.close()
+
+    out_path = project / "deliverables" / f"positioning_{deliverable.id}.md"
+    text = out_path.read_text(encoding="utf-8")
+    first_line = text.splitlines()[0]
+    assert first_line == (
+        "> Quality gate: WARN 77 (lowest: internal_consistency 55). Full scorecard in the appendix."
+    )
+    assert "## Quality gate appendix" in text
+    assert text.index("Answer first, then support.") < text.index("## Quality gate appendix")
+    assert text.index("## Quality gate appendix") < text.index("> **Quality gate**")
+    assert "> Verdict: WARN" in text
+    assert "> Composite: 77" in text
 
 
 def test_deliverable_block_verdict_naming_and_force(
@@ -853,7 +898,11 @@ def test_deliverable_revise_records_revision_of(
 def test_brief_deep_calls_run_deep_brief_with_seed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``brief --deep`` seeds from the latest brief and calls ``run_deep_brief``."""
+    """``brief --deep`` seeds from the latest brief and calls ``run_deep_brief``.
+
+    The deep brief is saved under a NEW id with ``meta['seed_id']`` pointing
+    back at the seed; the seed row is left untouched.
+    """
     project = tmp_path / "proj"
     _init(project)
     config = Config.load(project)
@@ -883,11 +932,12 @@ def test_brief_deep_calls_run_deep_brief_with_seed(
         captured["max_turns"] = max_turns
         captured["dedupe"] = dedupe
         return Brief(
-            id=seed_brief.id,
+            id="brf_deep",
             company=seed_brief.company,
             markdown="# Deep brief\n\nExpanded.",
             meta={
                 "mode": "deep",
+                "seed_id": seed_brief.id,
                 "perspectives": ["a", "b"],
                 "conversations": [1, 2],
                 "sections": ["s1", "s2", "s3"],
@@ -921,18 +971,60 @@ def test_brief_deep_calls_run_deep_brief_with_seed(
     assert captured["dedupe"] is True
 
     out = capsys.readouterr().out
-    assert "Deep brief brf_seed" in out
+    assert "Deep brief brf_deep (seed brf_seed)" in out
     assert "Perspectives: 2" in out
     assert "Sections: 3" in out
     assert "Sources: 4" in out
 
     conn = connect(config.db_path)
     try:
-        latest = BriefStore(conn).latest()
+        deep_row = BriefStore(conn).get("brf_deep")
+        seed_row = BriefStore(conn).get("brf_seed")
     finally:
         conn.close()
-    assert latest is not None
-    assert latest.markdown == "# Deep brief\n\nExpanded."
+    assert deep_row is not None
+    assert deep_row.markdown == "# Deep brief\n\nExpanded."
+    assert seed_row is not None
+    assert seed_row.markdown == "# Seed brief\n\nShallow text."
+
+
+def test_brief_deep_insufficient_evidence_falls_back_to_shallow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``brief --deep`` on a too-small corpus prints a notice and runs shallow instead."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        BriefStore(conn).save(
+            Brief(id="brf_seed", company="Acme", markdown="# Seed brief\n\nShallow text.")
+        )
+    finally:
+        conn.close()
+
+    def fake_deep(llm, evidence_store, seed_brief, **kwargs) -> Brief:
+        raise cli.InsufficientEvidenceError(count=2)
+
+    monkeypatch.setattr(cli, "run_deep_brief", fake_deep)
+    _set_llm(monkeypatch, ["# Shallow brief\n\nFallback text."])
+
+    exit_code = cli.main(["brief", "--company", "Acme", "--deep", "-p", str(project)])
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert (
+        "evidence corpus too small for deep mode (2 rows, minimum 5); "
+        "running shallow brief instead" in out
+    )
+    assert "Fallback text." in out
+
+    conn = connect(config.db_path)
+    try:
+        briefs = BriefStore(conn).list()
+    finally:
+        conn.close()
+    assert any(brief.markdown == "# Shallow brief\n\nFallback text." for brief in briefs)
 
 
 def test_ingest_reddit_wires_connector(
@@ -1123,3 +1215,155 @@ def test_run_executes_all_stages(
     assert deliverable_path.exists()
     assert str(report_path) in out
     assert str(deliverable_path) in out
+
+
+def _fake_social_pulse(
+    *, query: str = "acme widgets", total_deduped: int = 42, directional: bool = False
+) -> SocialPulse:
+    """Build a fully-formed, unpersisted SocialPulse for monkeypatched pipeline calls."""
+    return SocialPulse(
+        id="sop_test",
+        query=query,
+        markdown=f"# Social Pulse: {query}\n\nTotal mentions: {total_deduped}.",
+        stats={
+            "total_mentions_deduped": total_deduped,
+            "total_mentions_all_sources": total_deduped,
+            "cross_source_duplicates_removed": 0,
+            "directional": directional,
+            "window_days": 30,
+        },
+        window_days=30,
+    )
+
+
+def test_social_pulse_happy_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``social pulse`` runs the pipeline, persists a db row, and exports markdown."""
+    project = tmp_path / "proj"
+    _init(project)
+
+    captured: dict = {}
+
+    def fake_run_social_pulse(llm, evidence_store, query, **kwargs):
+        captured["query"] = query
+        captured["llm_is_none"] = llm is None
+        captured["kwargs"] = kwargs
+        return _fake_social_pulse(query=query, total_deduped=17, directional=True)
+
+    monkeypatch.setattr(cli, "run_social_pulse", fake_run_social_pulse)
+    _set_llm(monkeypatch, [])
+
+    exit_code = cli.main(["social", "pulse", "--query", "acme widgets", "-p", str(project)])
+
+    assert exit_code == 0
+    assert captured["query"] == "acme widgets"
+    assert captured["llm_is_none"] is False
+    assert captured["kwargs"]["sources"] == list(cli.DEFAULT_SOURCES)
+
+    out = capsys.readouterr().out
+    assert "17 deduped mention" in out
+    assert "DIRECTIONAL" in out
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        pulses = SocialPulseStore(conn).list()
+    finally:
+        conn.close()
+    assert len(pulses) == 1
+    assert pulses[0].query == "acme widgets"
+
+    out_path = project / "social_pulse" / f"{pulses[0].id}.md"
+    assert out_path.exists()
+    assert str(out_path) in out
+
+
+def test_social_pulse_reddit_without_creds_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Naming reddit in --sources without credentials exits 1 with the OAuth requirement."""
+    project = tmp_path / "proj"
+    _init(project)
+    monkeypatch.delenv("REDDIT_CLIENT_ID", raising=False)
+    monkeypatch.delenv("REDDIT_CLIENT_SECRET", raising=False)
+
+    def unexpected_call(*args, **kwargs):
+        raise AssertionError("run_social_pulse should not be called without reddit creds")
+
+    monkeypatch.setattr(cli, "run_social_pulse", unexpected_call)
+    _set_llm(monkeypatch, [])
+
+    exit_code = cli.main(
+        [
+            "social",
+            "pulse",
+            "--query",
+            "acme widgets",
+            "--sources",
+            "hackernews,reddit",
+            "-p",
+            str(project),
+        ]
+    )
+
+    assert exit_code == 1
+    err = capsys.readouterr().err
+    assert "REDDIT_CLIENT_ID" in err
+    assert "REDDIT_CLIENT_SECRET" in err
+
+
+def test_social_pulse_no_digest_skips_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``--no-digest`` never builds an LLM and passes ``skip_digest=True`` through."""
+    project = tmp_path / "proj"
+    _init(project)
+
+    captured: dict = {}
+
+    def fake_run_social_pulse(llm, evidence_store, query, **kwargs):
+        captured["llm"] = llm
+        captured["skip_digest"] = kwargs["skip_digest"]
+        return _fake_social_pulse(query=query)
+
+    monkeypatch.setattr(cli, "run_social_pulse", fake_run_social_pulse)
+
+    def fail_build_llm(config, conn):
+        raise AssertionError("build_llm should not be called with --no-digest")
+
+    monkeypatch.setattr(cli, "build_llm", fail_build_llm)
+
+    exit_code = cli.main(
+        ["social", "pulse", "--query", "acme widgets", "--no-digest", "-p", str(project)]
+    )
+
+    assert exit_code == 0
+    assert captured["llm"] is None
+    assert captured["skip_digest"] is True
+
+
+def test_social_list_prints_saved_pulses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``social list`` prints every saved pulse's id, query, window, and mention total."""
+    project = tmp_path / "proj"
+    _init(project)
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        SocialPulseStore(conn).save(_fake_social_pulse(query="acme widgets", total_deduped=17))
+    finally:
+        conn.close()
+
+    exit_code = cli.main(["social", "list", "-p", str(project)])
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "sop_test" in out
+    assert "acme widgets" in out
+    assert "17" in out
+
+
+def test_social_no_subcommand_exits_one(capsys: pytest.CaptureFixture[str]) -> None:
+    """Bare ``agora social`` with no subcommand exits 1 via the shared guard."""
+    assert cli.main(["social"]) == 1

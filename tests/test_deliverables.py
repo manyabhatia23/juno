@@ -509,3 +509,48 @@ def test_panel_test_records_deliverable_id_and_hash(conn, monkeypatch) -> None:
     assert stored_study.meta.get("deliverable_id") == "del_99"
     expected_hash = hashlib.sha1(artifact_md.encode("utf-8")).hexdigest()
     assert stored_study.meta.get("deliverable_hash") == expected_hash
+
+
+def test_exec_memo_persists_writer_assumptions_in_meta() -> None:
+    """The writer's structured assumptions are persisted into deliverable.meta."""
+    assumptions_payload = [
+        {
+            "quantity": "Weekly spend",
+            "value": "$250",
+            "basis": "assumption",
+            "citation": "",
+            "assumption_text": "segment median",
+            "sensitivity": "Moderate",
+        }
+    ]
+    written = json.dumps(
+        {
+            "markdown": "## Governing Thought\nProceed (persona: Dana).",
+            "assumptions": assumptions_payload,
+        }
+    )
+    llm = FakeLLM([written])
+    deliverable = generate_deliverable(
+        llm, "exec_memo", _brief(), [_persona()], [_theme()], product_name="Acme"
+    )
+    assert deliverable.meta["assumptions"] == assumptions_payload
+
+
+def test_exec_memo_evidence_map_resolves_compound_tags() -> None:
+    """A compound (theme; persona) tag still yields both Evidence Map entries."""
+    written = json.dumps(
+        {
+            "markdown": (
+                "## Governing Thought\nAdopt the plan (theme: Price sensitivity; persona: Dana)."
+            ),
+            "assumptions": [],
+        }
+    )
+    llm = FakeLLM([written])
+    deliverable = generate_deliverable(
+        llm, "exec_memo", _brief(), [_persona()], [_theme()], product_name="Acme"
+    )
+    assert "## Evidence Map" in deliverable.markdown
+    assert "- (theme: Price sensitivity)" in deliverable.markdown
+    assert "- (persona: Dana)" in deliverable.markdown
+    assert deliverable.meta["citation_warnings"] == []

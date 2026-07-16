@@ -152,13 +152,26 @@ def run_gate(
     if profile == "consulting":
         from agora.pipeline.assumptions import quantification_coverage
 
-        quant_tagged, quant_total = quantification_coverage(deliverable.markdown)
+        ledger_values: list[str] = []
+        meta_assumptions = deliverable.meta.get("assumptions", [])
+        if isinstance(meta_assumptions, list):
+            for assumption in meta_assumptions:
+                if isinstance(assumption, dict):
+                    for field_name in ("quantity", "value"):
+                        field_value = assumption.get(field_name)
+                        if field_value:
+                            ledger_values.append(str(field_value))
+
+        quant_tagged, quant_total = quantification_coverage(
+            deliverable.markdown, ledger_values=tuple(ledger_values)
+        )
         if quant_total == 0:
             quant_note = "No quantities found in the artifact."
         else:
             pct = round(100 * quant_tagged / quant_total)
             quant_note = (
-                f"Quantification coverage: {pct}% ({quant_tagged}/{quant_total} quantities tagged)."
+                f"Quantification coverage: {pct}% "
+                f"({quant_tagged}/{quant_total} quantities grounded)."
             )
         prompt_vars["quant_coverage_note"] = quant_note
     else:
@@ -192,8 +205,28 @@ def run_gate(
         if veto:
             vetoes.append({"dimension": name, "reason": veto_reason})
 
-    if profile == "consulting" and "quantification_coverage" in dimensions and quant_total > 0:
-        dimensions["quantification_coverage"]["score"] = round(100 * quant_tagged / quant_total)
+    if profile == "consulting" and quant_total > 0 and "quantification_coverage" in dimensions:
+        pct = round(100 * quant_tagged / quant_total)
+        # The whole dimension is code-owned: drop any model-provided veto and note.
+        vetoes = [v for v in vetoes if v.get("dimension") != "quantification_coverage"]
+        code_veto = pct == 0
+        veto_reason = (
+            f"Zero of {quant_total} quantities carry a citation or ledger basis."
+            if code_veto
+            else ""
+        )
+        dimensions["quantification_coverage"] = {
+            "score": pct,
+            "note": (
+                f"Quantification coverage: {pct}% "
+                f"({quant_tagged}/{quant_total} unique quantities credited by "
+                "citation or ledger)."
+            ),
+            "veto": code_veto,
+            "veto_reason": veto_reason,
+        }
+        if code_veto:
+            vetoes.append({"dimension": "quantification_coverage", "reason": veto_reason})
 
     scores = [
         value
@@ -219,5 +252,8 @@ def run_gate(
         "dimensions": dimensions,
         "vetoes": vetoes,
     }
+    if not scores:
+        result["verdict"] = "BLOCK"
+        result["note"] = "gate response unusable"
     deliverable.gate = result
     return result

@@ -6,6 +6,7 @@ No API key is required. See https://hn.algolia.com/api for details.
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime, timedelta
 from html import unescape
 from typing import Any
 
@@ -14,6 +15,7 @@ import requests
 from agora.types import Evidence
 
 _SEARCH_URL = "https://hn.algolia.com/api/v1/search"
+_SEARCH_BY_DATE_URL = "https://hn.algolia.com/api/v1/search_by_date"
 
 _TAG_BY_KIND = {
     "story": "story",
@@ -72,8 +74,10 @@ def _hit_to_evidence(hit: dict[str, Any]) -> Evidence | None:
 
     meta = {
         "points": hit.get("points"),
+        "num_comments": hit.get("num_comments"),
         "author": hit.get("author"),
         "created_at": hit.get("created_at"),
+        "external_url": hit.get("url"),
         "objectID": object_id,
     }
 
@@ -89,7 +93,14 @@ def _hit_to_evidence(hit: dict[str, Any]) -> Evidence | None:
     )
 
 
-def search_hn(query: str, *, limit: int = 30, kind: str = "all") -> list[Evidence]:
+def search_hn(
+    query: str,
+    *,
+    limit: int = 30,
+    kind: str = "all",
+    since_days: int | None = None,
+    by_date: bool = False,
+) -> list[Evidence]:
     """Search Hacker News via the Algolia API and map hits to Evidence items.
 
     Parameters
@@ -97,11 +108,22 @@ def search_hn(query: str, *, limit: int = 30, kind: str = "all") -> list[Evidenc
     query : str
         Free-text search query.
     limit : int, optional
-        Maximum number of hits to request, by default 30. Capped at 100
-        (the Algolia ``hitsPerPage`` maximum).
+        Maximum number of hits to request, by default 30. Clamped to 100
+        (the Algolia ``hitsPerPage`` maximum); requesting more does not fetch
+        more.
     kind : str, optional
         One of ``"story"``, ``"comment"``, or ``"all"`` (default), controlling
         the Algolia ``tags`` filter.
+    since_days : int or None, optional
+        When given, restrict results to hits created within the last
+        ``since_days`` days via ``numericFilters=created_at_i>cutoff``. Passing
+        this implies date-ordered results (see ``by_date``).
+    by_date : bool, optional
+        When ``True`` (or when ``since_days`` is given), query the
+        ``/search_by_date`` endpoint, which sorts by recency rather than
+        relevance. This is required for trustworthy time-bucketed mention
+        counts over a window, since the relevance-ranked ``/search`` endpoint
+        silently under-samples a time range.
 
     Returns
     -------
@@ -116,6 +138,8 @@ def search_hn(query: str, *, limit: int = 30, kind: str = "all") -> list[Evidenc
         ``requests.RequestException`` subclass so existing connector error
         handling in the CLI catches it.
     """
+    use_by_date = by_date or since_days is not None
+    url = _SEARCH_BY_DATE_URL if use_by_date else _SEARCH_URL
     params: dict[str, Any] = {
         "query": query,
         "hitsPerPage": min(limit, 100),
@@ -123,8 +147,11 @@ def search_hn(query: str, *, limit: int = 30, kind: str = "all") -> list[Evidenc
     tag = _TAG_BY_KIND.get(kind)
     if tag:
         params["tags"] = tag
+    if since_days is not None:
+        cutoff = int((datetime.now(UTC) - timedelta(days=since_days)).timestamp())
+        params["numericFilters"] = f"created_at_i>{cutoff}"
 
-    response = requests.get(_SEARCH_URL, params=params, timeout=30)
+    response = requests.get(url, params=params, timeout=30)
     if response.status_code != 200:
         raise requests.HTTPError(
             f"Hacker News search failed with status {response.status_code}: {response.text}"

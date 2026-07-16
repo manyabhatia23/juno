@@ -259,3 +259,191 @@ def test_to_footnotes_preserves_evidence_tags():
     assert "[E:ev123]" in clean
     assert "[^1]" in clean
     assert "[^1]: Theme: T1" in clean
+
+
+def test_parse_citation_tags_compound_and_paren_forms():
+    """A compound paren group splits on ';' and paren-E is recognized as evidence."""
+    text = "Claim (theme: A; theme: B; persona: C) and (E:ev_9) plus [E:ev_1] [assumption: x]."
+    tags = assumptions.parse_citation_tags(text)
+    kinds = [(t["type"], t["value"]) for t in tags]
+    assert ("theme", "A") in kinds
+    assert ("theme", "B") in kinds
+    assert ("persona", "C") in kinds
+    assert ("evidence", "ev_9") in kinds
+    assert ("evidence", "ev_1") in kinds
+    assert ("assumption", "x") in kinds
+
+
+def test_parse_citation_tags_ignores_plain_parentheticals():
+    """A parenthetical without theme/persona/E prefix yields no tags."""
+    assert assumptions.parse_citation_tags("An aside (see note) here.") == []
+
+
+def test_quantification_sentence_scope_credits_paren_tags():
+    """Numbers credit when a paren tag appears anywhere in the enclosing sentence."""
+    markdown = "Her $12 price beats her $300 spend (theme: Price acceptance; persona: Rachel)."
+    tagged, total = assumptions.quantification_coverage(markdown)
+    assert total == 2
+    assert tagged == 2
+
+
+def test_quantification_ledger_value_credit():
+    """An untagged prose number is credited when its value appears in a ledger row."""
+    markdown = "Weekly spend is about $250 to $300 for delivery. Also 42 untracked."
+    tagged, total = assumptions.quantification_coverage(markdown, ledger_values=("$250", "300"))
+    # 250 and 300 credited via ledger; 42 uncredited.
+    assert total == 3
+    assert tagged == 2
+
+
+def test_quantification_excludes_gate_header_blockquote():
+    """Numbers in exported gate-header blockquote lines are excluded from the denominator."""
+    markdown = (
+        "> Quality gate: WARN 77 (quantification_coverage 0) composite 77 brief bri_1\n"
+        "> Scores: answer_first 95 mece 88 grounding 90\n\n"
+        "The obtainable revenue is $2M [E:ev_1]."
+    )
+    tagged, total = assumptions.quantification_coverage(markdown)
+    assert total == 1
+    assert tagged == 1
+
+
+def test_quantification_excludes_table_rows_and_years():
+    """Ledger table rows and bare years never enter the denominator."""
+    markdown = (
+        "The 2024 pilot showed promise.\n\n"
+        "| Quantity | Value | Source | Sensitivity |\n"
+        "|----------|-------|--------|-------------|\n"
+        "| TAM | $1000 | E:ev_1 | Low |\n\n"
+        "Adoption reached 30% [E:ev_2]."
+    )
+    tagged, total = assumptions.quantification_coverage(markdown)
+    # 2024 (year) excluded; $1000 in table row excluded; only 30% counts.
+    assert total == 1
+    assert tagged == 1
+
+
+def test_quantification_counts_unique_quantities_once():
+    """A repeated figure counts once and credits if any occurrence is grounded."""
+    markdown = "The $12 tier is core. Buyers accept $12 (persona: Rachel). Also $12 again."
+    tagged, total = assumptions.quantification_coverage(markdown)
+    assert total == 1
+    assert tagged == 1
+
+
+def test_lint_exempts_proof_word_inside_citation_tag():
+    """A theme label containing 'verified' does not trigger the banned proof-word lint."""
+    markdown = "Buyers want proof (theme: Demand for verified real-user evidence)."
+    warnings = assumptions.lint_artifact(
+        markdown, theme_labels=("Demand for verified real-user evidence",)
+    )
+    assert warnings == []
+
+
+def test_lint_flags_proof_word_outside_tag():
+    """A banned proof-word in ordinary prose is still flagged."""
+    markdown = "Our meals are verified by families."
+    warnings = assumptions.lint_artifact(markdown)
+    assert any("banned proof-word" in w for w in warnings)
+
+
+def test_lint_warns_on_bare_n_marker():
+    """A brief-style bare [n] citation marker is flagged as untranslatable."""
+    markdown = "Complaints in the pilot [2] were common."
+    warnings = assumptions.lint_artifact(markdown)
+    assert any("bare [n]" in w for w in warnings)
+
+
+def test_render_ledger_missing_basis_marker():
+    """Integrity-failing rows render MISSING BASIS in the Source cell."""
+    data = [
+        {
+            "quantity": "Price gap",
+            "value": "3.4x",
+            "basis": "source",
+            "citation": "",
+            "assumption_text": "",
+            "sensitivity": "High",
+        },
+        {
+            "quantity": "Weekly cost",
+            "value": "$280",
+            "basis": "assumption",
+            "citation": "",
+            "assumption_text": "",
+            "sensitivity": "Medium",
+        },
+    ]
+    result = assumptions.render_ledger(data)
+    assert result.count("MISSING BASIS") == 2
+
+
+def test_lint_surfaces_missing_basis():
+    """A rendered MISSING BASIS row is surfaced as a lint warning."""
+    markdown = "| Price gap | 3.4x | MISSING BASIS | High |"
+    warnings = assumptions.lint_artifact(markdown)
+    assert any("missing its basis" in w for w in warnings)
+
+
+def test_render_sizing_negative_input_skips_arithmetic():
+    """A negative TAM input yields a warning line and skips that build's total."""
+    sizing = {
+        "tam": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [{"label": "Buyers", "value": -100, "unit": "count", "source": "E:1"}],
+                "total_label": "TAM",
+            },
+            "bottom_up": {"formula": "sum", "inputs": [], "total_label": "TAM"},
+        },
+        "sam": {
+            "top_down": {"formula": "sum", "inputs": []},
+            "bottom_up": {"formula": "sum", "inputs": []},
+        },
+        "som": {
+            "top_down": {"formula": "sum", "inputs": []},
+            "bottom_up": {"formula": "sum", "inputs": []},
+        },
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "negative input" in result
+    assert "arithmetic skipped" in result
+    assert "TAM**: not computed" in result
+
+
+def test_render_sizing_non_numeric_custom_total():
+    """A non-numeric custom total renders an explicit invalid marker instead of raising."""
+    sizing = {
+        "tam": {
+            "top_down": {"formula": "custom", "inputs": [], "total": "n/a", "total_label": "TAM"},
+            "bottom_up": {"formula": "custom", "inputs": [], "total": "n/a", "total_label": "TAM"},
+        },
+        "sam": {
+            "top_down": {"formula": "custom", "inputs": [], "total": 1},
+            "bottom_up": {"formula": "custom", "inputs": [], "total": 1},
+        },
+        "som": {
+            "top_down": {"formula": "custom", "inputs": [], "total": 1},
+            "bottom_up": {"formula": "custom", "inputs": [], "total": 1},
+        },
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "(invalid total: 'n/a')" in result
+
+
+def test_regression_sonnet_memo_paragraph():
+    """A representative prompt-compliant memo paragraph scores nonzero with zero false lints."""
+    paragraph = (
+        "Rachel can absorb the $12/serving price against her ~$250 to $300/week "
+        "delivery spend (theme: Price acceptance depends on current spending "
+        "baseline; persona: Rachel Chen-Williams)."
+    )
+    tagged, total = assumptions.quantification_coverage(paragraph)
+    assert total > 0
+    assert tagged == total
+    warnings = assumptions.lint_artifact(
+        paragraph,
+        theme_labels=("Price acceptance depends on current spending baseline",),
+        persona_names=("Rachel Chen-Williams",),
+    )
+    assert warnings == []

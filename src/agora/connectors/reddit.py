@@ -1,11 +1,12 @@
-"""Reddit evidence ingestion via the public, unauthenticated search JSON API.
+"""Reddit evidence ingestion via app-only OAuth (client_credentials grant).
 
-No API key is required. Reddit's public search endpoints
-(``https://www.reddit.com/search.json`` and
-``https://www.reddit.com/r/<subreddit>/search.json``) return the same JSON
-shape as the authenticated API but are rate-limited more aggressively for
-anonymous clients, so a descriptive ``User-Agent`` header is sent on every
-request per Reddit's API rules.
+Unverified against the live API; requires credentials. Reddit deprecated its
+unauthenticated ``www.reddit.com/*.json`` search endpoints in 2026 (anonymous
+requests now return 403), and OAuth application access is gated behind Reddit's
+Responsible Builder Policy approval process. This connector therefore acquires
+an app-only bearer token from ``www.reddit.com/api/v1/access_token`` using HTTP
+Basic client credentials, then searches ``oauth.reddit.com`` with that token.
+The exact live behavior cannot be verified here without approved credentials.
 """
 
 from __future__ import annotations
@@ -18,12 +19,16 @@ import requests
 
 from agora.types import Evidence
 
-_SEARCH_URL = "https://www.reddit.com/search.json"
-_SUBREDDIT_SEARCH_URL = "https://www.reddit.com/r/{subreddit}/search.json"
+_TOKEN_URL = "https://www.reddit.com/api/v1/access_token"
+_OAUTH_BASE = "https://oauth.reddit.com"
+_SEARCH_PATH = "/search"
+_SUBREDDIT_SEARCH_PATH = "/r/{subreddit}/search"
 
 _USER_AGENT = "agora-research/0.1 (market research tool)"
 
 _MARKDOWN_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+_DELETED_MARKERS = {"[deleted]", "[removed]"}
 
 
 def _clean_text(raw: str) -> str:
@@ -32,19 +37,22 @@ def _clean_text(raw: str) -> str:
     Parameters
     ----------
     raw : str
-        Raw title or selftext from the Reddit search API.
+        Raw Reddit title or selftext.
 
     Returns
     -------
     str
-        Text with HTML entities decoded and ``[label](url)`` Markdown links
-        reduced to their visible ``label``.
+        Cleaned text with ``[label](url)`` reduced to ``label`` and HTML
+        entities decoded.
     """
     return _MARKDOWN_LINK_RE.sub(r"\1", unescape(raw)).strip()
 
 
 def _post_to_evidence(post: dict[str, Any]) -> Evidence | None:
     """Convert one Reddit search result (a ``t3`` listing child) into Evidence.
+
+    Posts whose title and selftext are only ``[deleted]``/``[removed]`` markers
+    are skipped, since they carry no usable content.
 
     Parameters
     ----------
@@ -56,21 +64,27 @@ def _post_to_evidence(post: dict[str, Any]) -> Evidence | None:
     Evidence or None
         The mapped evidence item, or ``None`` if the post has no usable text.
     """
-    title = _clean_text(post.get("title") or "")
-    selftext = _clean_text(post.get("selftext") or "")
+    title_raw = _clean_text(post.get("title") or "")
+    selftext_raw = _clean_text(post.get("selftext") or "")
+    title = "" if title_raw in _DELETED_MARKERS else title_raw
+    selftext = "" if selftext_raw in _DELETED_MARKERS else selftext_raw
     text = f"{title}\n\n{selftext}".strip()
 
     if not text:
         return None
 
     permalink = post.get("permalink") or ""
-    url = f"https://www.reddit.com{permalink}"
+    permalink_url = f"https://www.reddit.com{permalink}"
+    post_url = post.get("url")
+    external_url = post_url if post_url and post_url != permalink_url else None
 
     meta = {
         "subreddit": post.get("subreddit"),
         "score": post.get("score"),
         "num_comments": post.get("num_comments"),
         "created_utc": post.get("created_utc"),
+        "upvote_ratio": post.get("upvote_ratio"),
+        "external_url": external_url,
         "id": post.get("id"),
     }
 
@@ -78,7 +92,7 @@ def _post_to_evidence(post: dict[str, Any]) -> Evidence | None:
         id="",
         source_type="reddit",
         text=text,
-        url=url,
+        url=permalink_url,
         title=title or None,
         author_kind="community",
         license_tier="yellow",
@@ -86,16 +100,64 @@ def _post_to_evidence(post: dict[str, Any]) -> Evidence | None:
     )
 
 
+def _fetch_app_token(client_id: str, client_secret: str) -> str:
+    """Acquire an app-only bearer token via the ``client_credentials`` grant.
+
+    Parameters
+    ----------
+    client_id : str
+        Reddit application client id.
+    client_secret : str
+        Reddit application client secret.
+
+    Returns
+    -------
+    str
+        A bearer access token for ``oauth.reddit.com`` requests.
+
+    Raises
+    ------
+    requests.HTTPError
+        If the token endpoint responds with a non-200 status or omits the
+        ``access_token`` field.
+    """
+    response = requests.post(
+        _TOKEN_URL,
+        data={"grant_type": "client_credentials"},
+        auth=(client_id, client_secret),
+        headers={"User-Agent": _USER_AGENT},
+        timeout=30,
+    )
+    if response.status_code != 200:
+        raise requests.HTTPError(
+            f"Reddit token request failed with status {response.status_code}: "
+            f"{response.text} (verify the client credentials and that the app "
+            "is approved under Reddit's Responsible Builder Policy)"
+        )
+    token = response.json().get("access_token")
+    if not token:
+        raise requests.HTTPError("Reddit token response omitted access_token")
+    return str(token)
+
+
 def search_reddit(
     query: str,
     *,
     subreddit: str | None = None,
     limit: int = 30,
+    sort: str = "top",
+    t: str = "month",
+    client_id: str | None = None,
+    client_secret: str | None = None,
 ) -> list[Evidence]:
-    """Search Reddit via the public search JSON API and map hits to Evidence.
+    """Search Reddit via app-only OAuth and map hits to Evidence.
 
-    Issues a single request (no pagination), since ``limit`` is capped at
-    100, the maximum Reddit will return per page.
+    Unverified against the live API; requires credentials. When ``client_id``
+    or ``client_secret`` is missing this raises ``ValueError`` immediately,
+    making zero network calls, because the unauthenticated ``.json`` search
+    path Reddit once exposed now returns 403 and there is no zero-setup
+    fallback. With credentials, one token request is issued followed by one
+    search request (no pagination).
 
     Parameters
     ----------
@@ -103,40 +165,64 @@ def search_reddit(
         Free-text search query.
     subreddit : str or None, optional
         When given, search is restricted to this subreddit via
-        ``/r/<subreddit>/search.json?restrict_sr=1``. When ``None``
-        (default), the site-wide search endpoint is used.
+        ``/r/<subreddit>/search`` with ``restrict_sr=1``.
     limit : int, optional
-        Maximum number of posts to request, by default 30. Capped at 100
-        (Reddit's per-page maximum).
+        Maximum number of posts to request, by default 30. Clamped to 100
+        (Reddit's per-page maximum); requesting more does not fetch more.
+    sort : str, optional
+        Reddit result sort, by default ``"top"`` (also ``"relevance"``,
+        ``"new"``, ``"hot"``, ``"comments"``).
+    t : str, optional
+        Time window for ``sort="top"``, by default ``"month"`` (also
+        ``"hour"``, ``"day"``, ``"week"``, ``"year"``, ``"all"``).
+    client_id : str or None, optional
+        Reddit application client id (from ``REDDIT_CLIENT_ID``).
+    client_secret : str or None, optional
+        Reddit application client secret (from ``REDDIT_CLIENT_SECRET``).
 
     Returns
     -------
     list of Evidence
-        Evidence items mapped from search results with usable text. Posts
-        with empty title and selftext are skipped.
+        Evidence items mapped from search results with usable text. Deleted or
+        removed posts and posts with empty text are skipped.
 
     Raises
     ------
+    ValueError
+        If ``client_id`` or ``client_secret`` is missing. Raised before any
+        network request, naming Reddit's Responsible Builder Policy.
     requests.HTTPError
-        If the Reddit API responds with a non-200 status code. This is a
-        ``requests.RequestException`` subclass so existing connector error
-        handling catches it. The message notes that Reddit aggressively
-        rate-limits anonymous clients.
+        If the token or search endpoint responds with a non-200 status. This
+        is a ``requests.RequestException`` subclass so existing connector error
+        handling catches it.
     """
-    url = _SUBREDDIT_SEARCH_URL.format(subreddit=subreddit) if subreddit else _SEARCH_URL
+    if not client_id or not client_secret:
+        raise ValueError(
+            "Reddit search requires OAuth client credentials (client_id and "
+            "client_secret). Reddit deprecated its unauthenticated .json search "
+            "endpoints in 2026, and app access must be approved under Reddit's "
+            "Responsible Builder Policy. Pass client_id/client_secret (from "
+            "REDDIT_CLIENT_ID/REDDIT_CLIENT_SECRET) once your app is approved."
+        )
+
+    token = _fetch_app_token(client_id, client_secret)
+
+    path = _SUBREDDIT_SEARCH_PATH.format(subreddit=subreddit) if subreddit else _SEARCH_PATH
+    url = f"{_OAUTH_BASE}{path}"
     params: dict[str, Any] = {
         "q": query,
+        "sort": sort,
+        "t": t,
         "limit": min(limit, 100),
-        "sort": "relevance",
     }
     if subreddit:
         params["restrict_sr"] = 1
 
-    response = requests.get(url, params=params, headers={"User-Agent": _USER_AGENT}, timeout=30)
+    headers = {"Authorization": f"Bearer {token}", "User-Agent": _USER_AGENT}
+    response = requests.get(url, params=params, headers=headers, timeout=30)
     if response.status_code != 200:
         raise requests.HTTPError(
-            f"Reddit search failed with status {response.status_code}: {response.text} "
-            "(anonymous clients are rate-limited aggressively; retry with backoff)"
+            f"Reddit search failed with status {response.status_code}: {response.text}"
         )
 
     payload = response.json()

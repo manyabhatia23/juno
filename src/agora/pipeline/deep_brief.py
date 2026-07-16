@@ -50,7 +50,7 @@ from dataclasses import dataclass, field
 from agora.llm.base import LLM, LLMError
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.evidence import EvidenceStore
-from agora.types import Brief, Evidence
+from agora.types import Brief, Evidence, new_id
 
 # STORM defaults are noted per constant (knowledge_storm/storm_wiki/engine.py).
 DEFAULT_MAX_PERSPECTIVES = 3  # STORM max_perspective=3 (+1 default => K=4)
@@ -71,6 +71,29 @@ DONE_SENTINEL = "THANK_YOU_DONE"
 NO_EVIDENCE_REFUSAL = (
     "Sorry, I cannot find information for this question. Please ask another question."
 )
+
+# Minimum evidence rows required before the deep pipeline is worth running; below
+# this the STORM-lite stages produce non-MECE, refusal-laden output (QualityAudit2).
+MIN_DEEP_EVIDENCE = 5
+
+
+class InsufficientEvidenceError(ValueError):
+    """Raised when the evidence corpus is too small for a deep brief.
+
+    Attributes
+    ----------
+    count : int
+        The number of evidence rows found, strictly below
+        :data:`MIN_DEEP_EVIDENCE`.
+    """
+
+    def __init__(self, count: int) -> None:
+        self.count = count
+        super().__init__(
+            f"deep brief needs at least {MIN_DEEP_EVIDENCE} evidence items but found "
+            f"{count}; run a shallow brief instead"
+        )
+
 
 # Always-prepended default perspective, mirroring STORM's hardcoded "Basic fact
 # writer" default persona (persona_generator.py:143-144).
@@ -123,11 +146,14 @@ class Citation:
 
 
 def limit_word_count_preserve_newline(text: str, max_words: int) -> str:
-    """Truncate ``text`` to ``max_words`` words while keeping whole lines.
+    """Truncate ``text`` to ``max_words`` words, preserving line breaks.
 
     Port of ``ArticleTextProcessing.limit_word_count_preserve_newline``
-    (utils.py:303-334). Words are whitespace separated; a line is only appended
-    in full and truncation never splits within a rendered line.
+    (utils.py:303-334). Words are whitespace separated and appended in reading
+    order until the budget is reached; the newline structure between retained
+    words is kept, so a plain word-join cannot collapse the layout. Truncation
+    stops at a word boundary and may end partway through a line when the budget
+    falls mid-line.
 
     Parameters
     ----------
@@ -263,11 +289,15 @@ def drop_out_of_range_citations(text: str, evidence_count: int) -> str:
 
 
 def update_citation_index(text: str, mapping: dict[int, int]) -> str:
-    """Rewrite ``[k]`` markers to ``[mapping[k]]`` without collision.
+    """Rewrite ``[k]`` markers to ``[mapping[k]]`` in a single pass.
 
-    Port of ``ArticleTextProcessing.update_citation_index`` (utils.py:540-550):
-    a two-pass placeholder bounce so a swap such as ``2 -> 5`` and ``5 -> 2``
-    does not corrupt intermediate state.
+    Adapts ``ArticleTextProcessing.update_citation_index`` (utils.py:540-550).
+    The original two-pass placeholder bounce could corrupt literal text that
+    happened to match its sentinel; a single :func:`re.sub` callback rewrites
+    each ``[k]`` from the source positions instead, so a swap such as
+    ``2 -> 5`` and ``5 -> 2`` is applied atomically and non-citation text (even
+    a literal ``__PLACEHOLDER_1__``) is never touched. Indices absent from
+    ``mapping`` are left unchanged.
 
     Parameters
     ----------
@@ -281,11 +311,14 @@ def update_citation_index(text: str, mapping: dict[int, int]) -> str:
     str
         The text with remapped citation indices.
     """
-    for original in mapping:
-        text = text.replace(f"[{original}]", f"__PLACEHOLDER_{original}__")
-    for original, updated in mapping.items():
-        text = text.replace(f"__PLACEHOLDER_{original}__", f"[{updated}]")
-    return text
+
+    def _remap(match: re.Match[str]) -> str:
+        index = int(match.group(1))
+        if index in mapping:
+            return f"[{mapping[index]}]"
+        return match.group(0)
+
+    return re.sub(r"\[(\d+)\]", _remap, text)
 
 
 def _clean_answer(text: str, evidence_count: int) -> str:
@@ -296,6 +329,9 @@ def _clean_answer(text: str, evidence_count: int) -> str:
             text = text[: text.find(marker)]
     text = drop_out_of_range_citations(text, evidence_count)
     return remove_uncompleted_sentences_with_citations(text).strip()
+
+
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 
 
 def _clean_section(text: str) -> str:
@@ -311,7 +347,7 @@ def _clean_section(text: str) -> str:
         para = para.strip()
         if not para:
             continue
-        if not para.startswith("#"):
+        if not para.startswith("#") and not _LIST_ITEM_RE.match(para):
             para = remove_uncompleted_sentences_with_citations(para)
         if summary_flag:
             if para.startswith("#"):
@@ -360,6 +396,71 @@ def _strip_leading_heading(body: str, heading: str) -> str:
         if first == heading.strip().lower():
             lines.pop(0)
     return "\n".join(lines).strip()
+
+
+_REFUSAL_MARKERS = (
+    "cannot find information for this question",
+    "please ask another question",
+    "i cannot write",
+    "please provide evidence",
+    "does not address",
+    "does not provide",
+)
+
+
+def _is_refusal(answer: str) -> bool:
+    """Return whether ``answer`` is an ungrounded refusal or non-answer.
+
+    Detects the fixed :data:`NO_EVIDENCE_REFUSAL` plus the common phrasings a
+    model emits when the retrieved evidence cannot support the question, so
+    such turns can be excluded from outline synthesis and surfaced as gaps.
+    """
+    text = answer.strip().lower()
+    if not text:
+        return True
+    return any(marker in text for marker in _REFUSAL_MARKERS)
+
+
+def _demote_headings(body: str) -> str:
+    """Demote every markdown heading in ``body`` by one level (capped at h6).
+
+    Applied after the duplicated leading heading is stripped so a section's
+    own ``##``/``###`` subsections never collide with the document's own
+    ``## <section>`` headings emitted during assembly.
+    """
+    lines: list[str] = []
+    for line in body.split("\n"):
+        stripped = line.lstrip()
+        if stripped.startswith("#"):
+            indent = line[: len(line) - len(stripped)]
+            level = len(stripped) - len(stripped.lstrip("#"))
+            if level < 6:
+                stripped = "#" + stripped
+            lines.append(f"{indent}{stripped}")
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _render_evidence_gaps(questions: Sequence[str]) -> str:
+    """Render the deterministic ``## Evidence Gaps`` section (no LLM call).
+
+    Lists the research questions that retrieval could not answer, in
+    first-appearance order with duplicates removed.
+    """
+    seen: set[str] = set()
+    unique: list[str] = []
+    for question in questions:
+        normalized = question.strip()
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            unique.append(normalized)
+    lines = [
+        "## Evidence Gaps",
+        "The following questions could not be answered from the available evidence:",
+    ]
+    lines.extend(f"- {question}" for question in unique)
+    return "\n".join(lines)
 
 
 def _numbered_evidence_block(evidence: Sequence[Evidence], max_words: int) -> str:
@@ -428,8 +529,10 @@ class CitationLedger:
     def reorder_by_first_appearance(self, text: str) -> str:
         """Renumber citations to ``[1][2]...`` in first-appearance order.
 
-        Rewrites ``text`` and prunes any ledger entry whose unified index never
-        appears, mirroring ``reorder_reference_index``.
+        Any ``[n]`` whose index is not a live ledger entry (an invented
+        citation) is dropped before renumbering, never remapped. Rewrites
+        ``text`` and prunes any ledger entry whose unified index never appears,
+        mirroring ``reorder_reference_index``.
 
         Parameters
         ----------
@@ -441,6 +544,15 @@ class CitationLedger:
         str
             The body with citations renumbered by first appearance.
         """
+        valid = set(self._id_to_index.values())
+        # Drop citations whose index is not a live ledger entry (for example a
+        # model-invented [99] in the summary) so it is never renumbered into a
+        # valid-looking source (CodexAudit4 HIGH).
+        text = re.sub(
+            r"\[(\d+)\]",
+            lambda m: m.group(0) if int(m.group(1)) in valid else "",
+            text,
+        )
         mapping: dict[int, int] = {}
         for index in parse_citation_indices(text):
             if index not in mapping:
@@ -736,10 +848,16 @@ def run_perspective_conversations(
 
 
 def _flatten_conversations(conversations: Sequence[Conversation]) -> str:
-    """Flatten conversations into a citation-free transcript for the outline."""
+    """Flatten conversations into a citation-free transcript for the outline.
+
+    Refused or ungrounded turns (see :func:`_is_refusal`) are omitted so the
+    outline refinement is driven only by answers the evidence actually supports.
+    """
     lines: list[str] = []
     for conversation in conversations:
         for turn in conversation.turns:
+            if _is_refusal(turn.answer):
+                continue
             lines.append(f"Analyst ({conversation.perspective.name}): {turn.question}")
             lines.append(f"Expert: {remove_citations(turn.answer)}")
     return limit_word_count_preserve_newline("\n".join(lines), MAX_OUTLINE_CONV_WORDS)
@@ -915,6 +1033,10 @@ def write_section(
         The cleaned section markdown (local ``[n]`` citations) and its evidence.
     """
     evidence = evidence_store.search(section_heading, limit=top_k)
+    if not evidence:
+        # FTS on the heading can miss even when the corpus has rows; ground on
+        # the most recent evidence rather than refusing (QualityAudit2).
+        evidence = evidence_store.recent(limit=top_k)
     block = (
         _numbered_evidence_block(evidence, MAX_SECTION_INFO_WORDS)
         if evidence
@@ -1042,12 +1164,16 @@ def assemble_deep_brief(
     executive_summary: str,
     sections: Sequence[tuple[str, str]],
     ledger: CitationLedger,
+    *,
+    evidence_gaps: Sequence[str] = (),
 ) -> str:
     """Assemble the final document in pure code, with unified citations.
 
     Concatenates the title, executive summary, and sections (whose ``[n]``
-    citations are already unified), applies the final first-appearance
-    renumbering pass, and appends the ``## Sources`` list. No LLM calls.
+    citations are already unified and whose inner headings are demoted one
+    level), applies the final first-appearance renumbering pass, appends the
+    deterministic ``## Evidence Gaps`` section when unanswered questions are
+    supplied, and appends the ``## Sources`` list. No LLM calls.
 
     Parameters
     ----------
@@ -1059,6 +1185,9 @@ def assemble_deep_brief(
         ``(heading, section_markdown)`` pairs with unified citations.
     ledger : CitationLedger
         The populated ledger; mutated by the reorder pass.
+    evidence_gaps : Sequence of str, optional
+        Research questions retrieval could not answer, rendered as a trailing
+        ``## Evidence Gaps`` section (default none).
 
     Returns
     -------
@@ -1072,10 +1201,14 @@ def assemble_deep_brief(
     ]
     for heading, body in sections:
         parts.append(f"## {heading}")
-        parts.append(_strip_leading_heading(body, heading))
+        parts.append(_demote_headings(_strip_leading_heading(body, heading)))
     document = "\n\n".join(part for part in parts if part.strip())
     document = ledger.reorder_by_first_appearance(document)
-    return f"{document}\n\n{ledger.render_sources_section()}".strip()
+    tail = [document]
+    if evidence_gaps:
+        tail.append(_render_evidence_gaps(evidence_gaps))
+    tail.append(ledger.render_sources_section())
+    return "\n\n".join(tail).strip()
 
 
 def run_deep_brief(
@@ -1091,11 +1224,13 @@ def run_deep_brief(
 ) -> Brief:
     """Upgrade a seed brief into a deeply researched, multi-perspective brief.
 
-    Runs the full STORM-lite pipeline sequentially and returns a :class:`Brief`
-    with the SAME id as ``seed_brief`` (upgraded in place). ``meta["mode"]`` is
-    set to ``"deep"`` and the full audit trail (perspectives, per-turn
-    conversations with evidence ids, both outlines, section evidence, and the
-    unified citation ledger) is recorded in ``meta``.
+    Runs the full STORM-lite pipeline sequentially and returns a NEW
+    :class:`Brief` (fresh ``new_id("brf")``) that never overwrites the seed;
+    ``meta["seed_id"]`` records the originating brief and ``meta["mode"]`` is
+    set to ``"deep"``. The full audit trail (perspectives, per-turn
+    conversations with evidence ids, both outlines, section evidence, the
+    unified citation ledger, and unanswered ``evidence_gaps``) is recorded in
+    ``meta``.
 
     Parameters
     ----------
@@ -1104,7 +1239,8 @@ def run_deep_brief(
     evidence_store : EvidenceStore
         Retrieval source for every conversation turn and section.
     seed_brief : Brief
-        An existing shallow brief to deepen; its id and company are preserved.
+        An existing shallow brief to deepen; its company is copied and its id
+        is recorded as ``meta["seed_id"]``.
     n_perspectives : int, optional
         Specialized perspectives to discover, excluding the Generalist default
         (default 3).
@@ -1120,12 +1256,28 @@ def run_deep_brief(
     Returns
     -------
     Brief
-        The deepened brief, sharing ``seed_brief``'s id.
+        The deepened brief with a fresh id and ``meta["seed_id"]`` set to the
+        seed's id.
+
+    Raises
+    ------
+    InsufficientEvidenceError
+        If the evidence store holds fewer than :data:`MIN_DEEP_EVIDENCE` rows.
     """
+    count = evidence_store.count()
+    if count < MIN_DEEP_EVIDENCE:
+        raise InsufficientEvidenceError(count)
+
     perspectives = discover_perspectives(llm, seed_brief, n=n_perspectives)
     conversations = run_perspective_conversations(
         llm, evidence_store, seed_brief, perspectives, max_turns=max_turns, top_k=turn_top_k
     )
+    evidence_gaps = [
+        turn.question
+        for conversation in conversations
+        for turn in conversation.turns
+        if _is_refusal(turn.answer)
+    ]
     outline_final, outline_draft = generate_outline(llm, seed_brief, conversations)
     sections_raw = generate_sections(
         llm, evidence_store, seed_brief, outline_final, top_k=section_top_k
@@ -1145,7 +1297,13 @@ def run_deep_brief(
     )
     executive_summary = write_executive_summary(llm, seed_brief, summary_context)
 
-    markdown = assemble_deep_brief(seed_brief.company, executive_summary, unified_sections, ledger)
+    markdown = assemble_deep_brief(
+        seed_brief.company,
+        executive_summary,
+        unified_sections,
+        ledger,
+        evidence_gaps=evidence_gaps,
+    )
     if dedupe:
         markdown = dedupe_pass(llm, markdown)
 
@@ -1153,6 +1311,8 @@ def run_deep_brief(
     meta.update(
         {
             "mode": "deep",
+            "seed_id": seed_brief.id,
+            "evidence_gaps": evidence_gaps,
             "perspectives": [{"name": p.name, "focus": p.focus} for p in perspectives],
             "conversations": [
                 {
@@ -1184,9 +1344,8 @@ def run_deep_brief(
         }
     )
     return Brief(
-        id=seed_brief.id,
+        id=new_id("brf"),
         company=seed_brief.company,
         markdown=markdown.strip(),
-        created_at=seed_brief.created_at,
         meta=meta,
     )

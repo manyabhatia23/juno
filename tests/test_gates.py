@@ -340,3 +340,60 @@ def test_gate_marketing_dimensions_for_positioning() -> None:
     assert "answer_first" not in verdict["dimensions"]
     assert "mece_structure" not in verdict["dimensions"]
     assert verdict["composite"] == 81
+
+
+def test_gate_override_clears_model_quant_veto_at_full_coverage() -> None:
+    """A model quant veto is dropped when code computes 100% coverage."""
+    markdown = "Revenue is $500K [E:ev_1]."
+    llm = FakeLLM()
+    llm.push(
+        _consulting_dims(
+            quantification_coverage={
+                "score": 20,
+                "note": "",
+                "veto": True,
+                "veto_reason": "zero of 1 quantities carry formal markup",
+            }
+        )
+    )
+    deliverable = _deliverable(kind="exec_memo", markdown=markdown)
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["dimensions"]["quantification_coverage"]["score"] == 100
+    assert verdict["dimensions"]["quantification_coverage"]["veto"] is False
+    assert verdict["vetoes"] == []
+
+
+def test_gate_override_sets_code_veto_at_zero_coverage() -> None:
+    """Zero computed coverage with numbers present forces a code-authored veto."""
+    markdown = "Revenue is $500K. Headcount is 40."
+    llm = FakeLLM()
+    llm.push(_consulting_dims())
+    deliverable = _deliverable(kind="exec_memo", markdown=markdown)
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["dimensions"]["quantification_coverage"]["score"] == 0
+    assert verdict["dimensions"]["quantification_coverage"]["veto"] is True
+    assert any(v["dimension"] == "quantification_coverage" for v in verdict["vetoes"])
+    assert verdict["composite"] <= 59
+
+
+def test_gate_ledger_values_from_meta_credit_prose_numbers() -> None:
+    """Ledger values in deliverable.meta credit otherwise-untagged prose numbers."""
+    markdown = "Weekly spend is $250. Unrelated figure 40."
+    meta = {"assumptions": [{"quantity": "weekly spend", "value": "$250"}]}
+    llm = FakeLLM()
+    llm.push(_consulting_dims())
+    deliverable = Deliverable(id="del_1", kind="exec_memo", markdown=markdown, meta=meta)
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    # 250 credited via ledger, 40 uncredited -> 1/2 -> 50.
+    assert verdict["dimensions"]["quantification_coverage"]["score"] == 50
+
+
+def test_gate_all_dimensions_unknown_blocks_with_note() -> None:
+    """When no dimension parses, verdict is BLOCK with a code note and composite 0."""
+    llm = FakeLLM()
+    llm.push(json.dumps({"dimensions": {}}))
+    deliverable = _deliverable(kind="positioning", markdown="## Positioning\nWe are fast.")
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["verdict"] == "BLOCK"
+    assert verdict["composite"] == 0
+    assert verdict["note"] == "gate response unusable"

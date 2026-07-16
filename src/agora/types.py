@@ -180,3 +180,25 @@ class Deliverable:
     gate: dict[str, Any] = field(default_factory=dict)
     meta: dict[str, Any] = field(default_factory=dict)
     created_at: str = field(default_factory=utcnow)
+
+
+@dataclass
+class SocialPulse:
+    """A quantified social-signal snapshot for one query.
+
+    ``stats`` holds the code-computed aggregation (mention counts by source
+    and time bucket, engagement percentiles, top threads, cross-source
+    dedup totals, share of voice, query-precision signal). ``markdown`` is
+    the rendered digest; ``evidence_ids`` lists the persisted Evidence rows
+    backing it.
+    """
+
+    id: str
+    query: str
+    markdown: str
+    stats: dict[str, Any] = field(default_factory=dict)
+    compare_query: str | None = None
+    window_days: int = 30
+    evidence_ids: list[str] = field(default_factory=list)
+    created_at: str = field(default_factory=utcnow)
+    meta: dict[str, Any] = field(default_factory=dict)
