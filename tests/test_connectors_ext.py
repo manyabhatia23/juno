@@ -259,6 +259,34 @@ class TestSearchHnAdditions:
         search_hn("agora")
         assert captured["url"] == "https://hn.algolia.com/api/v1/search"
 
+    def test_multiword_by_date_query_is_phrase_quoted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured: dict[str, Any] = {}
+
+        def fake_get(url: str, params: dict[str, Any], timeout: int) -> _FakeResponse:
+            captured["params"] = params
+            return _FakeResponse(200, {"hits": []})
+
+        monkeypatch.setattr("agora.connectors.hackernews.requests.get", fake_get)
+
+        search_hn("meal kit", by_date=True)
+        assert captured["params"]["query"] == '"meal kit"'
+        assert captured["params"]["advancedSyntax"] == "true"
+
+    def test_single_word_by_date_query_not_quoted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        captured: dict[str, Any] = {}
+
+        def fake_get(url: str, params: dict[str, Any], timeout: int) -> _FakeResponse:
+            captured["params"] = params
+            return _FakeResponse(200, {"hits": []})
+
+        monkeypatch.setattr("agora.connectors.hackernews.requests.get", fake_get)
+
+        search_hn("agora", by_date=True)
+        assert captured["params"]["query"] == "agora"
+        assert "advancedSyntax" not in captured["params"]
+
 
 # ---------------------------------------------------------------------------
 # GitHub

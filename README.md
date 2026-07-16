@@ -6,7 +6,7 @@ Agent-based market research on the Claude CLI. No agent framework: plain Python 
 
 Agora runs a fixed research pipeline, storing every stage in a per-project SQLite database:
 
-1. **Evidence ingestion**: pull source material (local files, Hacker News search, Reddit search, GitHub issues/repos search) into provenance-tracked, deduplicated evidence items, each carrying a green/yellow/red license tier.
+1. **Evidence ingestion**: pull source material (local files, Hacker News search, Reddit search, GitHub issues/repos search) into provenance-tracked, deduplicated evidence items, each carrying a green/yellow/red license tier. Reddit ingestion requires an approved OAuth app (see Social pulse below); the old unauthenticated JSON search path is dead.
 2. **Cited market brief**: generate a structured brief from a company description plus up to 12 evidence snippets, each tagged `[E:<id>]`.
 3. **Segment discovery**: derive candidate customer segments from the brief.
 4. **Persona synthesis with provenance**: synthesize personas grounded in the brief, a target segment, and evidence snippets, with a mini-biography diversity loop so consecutive personas do not converge.
@@ -90,6 +90,27 @@ agora brief -p ./agora_project --company "Acme Task Co" --deep \
 
 `--perspectives N` sets the number of analyst perspectives discovered beyond the always-prepended Generalist (default 3, so K=4 perspectives total). `--turns N` bounds the question/answer turns per perspective (default 3). `--dedupe` runs an extra whole-document pass that merges near-duplicate sentences across sections before the brief is saved. Deep brief execution is strictly sequential (the Claude CLI adapter and the shared SQLite connection are not thread-safe), so it issues one LLM call per pipeline step rather than STORM's original per-persona and per-section thread-pool fan-out; see `agora.pipeline.deep_brief` for the exact call-count formula.
 
+`agora brief --deep` needs at least 5 evidence rows; below that, `run_deep_brief` raises `InsufficientEvidenceError`, the CLI prints a notice, and execution falls through to a shallow brief instead of failing the command. A deep brief never overwrites its seed: it is saved under a fresh `new_id("brf")`, with `meta["seed_id"]` recording the shallow brief it deepened and `meta["mode"] = "deep"`. Any research question retrieval could not answer is listed, deterministically and without an extra LLM call, in a trailing `## Evidence Gaps` section.
+
+## Social pulse
+
+`agora social pulse` fetches, aggregates, and digests social mentions of a query across Hacker News, Bluesky, and Mastodon, with Reddit and YouTube available once credentialed:
+
+```bash
+agora social pulse -p proj --query "meal kit" --days 30
+agora social pulse -p proj --query "meal kit" --days 30 --compare "meal kit delivery" \
+    --subreddit cooking --mastodon-hashtag mealkit --mastodon-instance mastodon.social \
+    --sources hackernews,bluesky,mastodon --limit 100 --no-digest
+
+agora social list -p proj
+```
+
+`--query` is required. `--days` sets the window size (default 30). `--compare` names a second query used to compute share of voice against the primary query. `--subreddit` restricts Reddit to one subreddit. `--mastodon-hashtag`/`--mastodon-instance` scope the Mastodon fetch (instance defaults to `mastodon.social`). `--sources` is a comma-separated source list (default `hackernews,bluesky,mastodon`). `--limit` bounds mentions fetched per source (default 100). `--no-digest` skips the single LLM digest call entirely, so the run makes zero LLM calls. `agora social list` lists every saved pulse with its id, query, window, and deduped mention total.
+
+Every number in the digest is code-computed; the LLM is called exactly once, and only to label per-post sentiment and extract themes on a bounded sample, never to compute a count. A mention is **relevant** only when it is both in-window (parsed creation time falls inside `[now - days, now]`) and on-topic (passes the query relevance filter); the stats table breaks out fetched, off-topic, and outside-window/undated counts per source separately from the relevant total, so an inflated "mentions" number can never hide behind a vague label. Below 25 deduped relevant mentions, the pulse is marked **DIRECTIONAL**: counts and engagement percentiles are indicative, not statistically robust. A **query-precision signal** reports what fraction of *fetched* (pre-filter) posts contain the query literally; below 50% the digest flags the query as ambiguous and suggests `--subreddit`/`--mastodon-hashtag` or quoting the query. Every quote the model proposes for a theme is verbatim-guarded against its source evidence text before it is rendered, and every sentiment count is tallied in code from the surviving labels, the same "never trust the model's arithmetic" discipline used elsewhere in the pipeline.
+
+Connector status, stated honestly: Hacker News (Algolia search API), Bluesky (`api.bsky.app`, with a `public.api.bsky.app` fallback), and Mastodon (public hashtag timelines) are credential-free and live-verified against their real APIs as of this pass. Reddit now requires an approved OAuth app (`REDDIT_CLIENT_ID`/`REDDIT_CLIENT_SECRET`); Reddit killed unauthenticated `.json` search in 2026, and the OAuth path is implemented but **not yet verified against the live API** pending an approved app. YouTube requires a Google Cloud Console API key (`YOUTUBE_API_KEY`) and is likewise implemented but **not yet verified against the live API**. Naming `reddit` or `youtube` in `--sources` without its credentials raises a `CliError` immediately rather than silently skipping the source.
+
 ## Deliverables
 
 After a project has a brief, personas, and themes, Agora can draft research-grounded deliverables and save them under the project's `deliverables/` directory. Two families of `kind` share one gate-and-export pipeline:
@@ -106,9 +127,9 @@ agora deliverable generate competitive-landscape --product NAME -p proj
 
 `--product NAME` names the product in the generated artifact, `--study STUDY_ID` can be repeated to restrict grounding themes to specific studies, `--personas active` uses active personas by default, `--evidence-query`/`--evidence-limit` control grounding evidence, and `--no-gate` skips the quality gate.
 
-By default, generation runs the deliverable gate and prints `Gate: composite=N verdict=PASS|WARN|BLOCK`. Marketing kinds score five dimensions (grounding, specificity, differentiation_truth, actionability, internal_consistency); consulting kinds score seven (answer_first, mece_structure, quantification_coverage, so_what_discipline, assumption_transparency, grounding, internal_consistency), the extra dimensions checking that the artifact leads with its conclusion and that every quantity is either sourced or an explicit stated assumption. The composite is the rounded mean of known dimension scores; missing dimensions are recorded as `"unknown"` and excluded from the mean. A single veto caps the composite at 59, which prevents `PASS`; two or more vetoes force `BLOCK` regardless of scores. Otherwise, `PASS` means a composite of 80 or higher, `WARN` means 60 to 79, and `BLOCK` means below 60.
+By default, generation runs the deliverable gate and prints `Gate: composite=N verdict=PASS|WARN|BLOCK`. Marketing kinds score five dimensions (grounding, specificity, differentiation_truth, actionability, internal_consistency); consulting kinds score seven (answer_first, mece_structure, quantification_coverage, so_what_discipline, assumption_transparency, grounding, internal_consistency), the extra dimensions checking that the artifact leads with its conclusion and that every quantity is either sourced or an explicit stated assumption. A quantity is credited toward `quantification_coverage` either by a citation tag (`[E:<id>]`, `(theme: LABEL)`, `(persona: NAME)`, or `[assumption: text]`) inside its enclosing sentence or list item, or by matching a value already documented in the code-rendered assumptions ledger, so a number does not need its own inline tag if the ledger already sources it. The composite is the rounded mean of known dimension scores; missing dimensions are recorded as `"unknown"` and excluded from the mean. A single veto caps the composite at 59, which prevents `PASS`; two or more vetoes force `BLOCK` regardless of scores. Otherwise, `PASS` means a composite of 80 or higher, `WARN` means 60 to 79, and `BLOCK` means below 60.
 
-Every exported deliverable carries the gate verdict, composite, per-dimension scores, and veto reasons as a markdown blockquote header baked into the file. A `BLOCK` verdict exports under a `<kind>_<id>.BLOCKED.md` filename instead of the normal `<kind>_<id>.md`, so a blocked draft cannot be mistaken for a shippable one; pass `--force` to export a `BLOCK` verdict under the normal filename anyway.
+Every exported deliverable carries the gate verdict, composite, per-dimension scores, and veto reasons, but where that scorecard lands depends on the verdict. A `PASS` or `WARN` verdict gets a single one-line badge (`> Quality gate: PASS 84 (lowest: grounding 78). Full scorecard in the appendix.`) at the top of the file, with the full scorecard moved to a trailing `## Quality gate appendix` section, so an answer-first artifact does not open with QA telemetry. A `BLOCK` verdict keeps the full scorecard header at the top instead, since a `.BLOCKED.md` file is a workfile whose reader needs the vetoes first; it exports under a `<kind>_<id>.BLOCKED.md` filename instead of the normal `<kind>_<id>.md`, so a blocked draft cannot be mistaken for a shippable one. Pass `--force` to export a `BLOCK` verdict under the normal filename anyway.
 
 To close the research loop, revise a prior deliverable against a fresh panel study's themes and the prior gate's veto reasons:
 
@@ -161,12 +182,17 @@ src/agora/
                   research.py (briefs, segments), personas.py,
                   studies.py (studies, transcripts), insights.py
                   (themes, reports), deliverables.py (marketing + consulting
-                  artifacts)
+                  artifacts), social_pulse.py (saved social pulse digests)
   connectors/     Evidence sources: files.py (txt/md/csv), hackernews.py
                   (Algolia HN search API, no key required), reddit.py
-                  (public search JSON API, no key required, yellow license
-                  tier), github.py (search REST API, optional
-                  GH_TOKEN/GITHUB_TOKEN, green license tier)
+                  (app-only OAuth via REDDIT_CLIENT_ID/REDDIT_CLIENT_SECRET,
+                  yellow license tier, not yet verified against the live
+                  API), github.py (search REST API, optional
+                  GH_TOKEN/GITHUB_TOKEN, green license tier), bluesky.py
+                  (api.bsky.app, no key required), mastodon.py (public
+                  hashtag timelines, no key required), youtube.py (Data API
+                  v3 via YOUTUBE_API_KEY, not yet verified against the live
+                  API)
   pipeline/       brief.py, deep_brief.py (STORM-lite multi-perspective deep
                   brief: perspective discovery, per-perspective Q&A, outline
                   draft/refine, per-section drafting with [n] citations,
@@ -181,7 +207,9 @@ src/agora/
                   table, positioning map, capability table, and battlecard
                   rendering, plus citation and quantification-coverage
                   lints), gates.py (5-dimension marketing and 7-dimension
-                  consulting gate profiles, veto caps)
+                  consulting gate profiles, veto caps), social_pulse.py
+                  (source fetch, code-computed stats, single-call sentiment
+                  and theme digest with verbatim-quote guard)
   prompts/        Markdown templates with {{placeholder}} substitution
                   (agora.prompting.render_prompt); several adapted from
                   TinyTroupe, STORM, and open marketing-skill libraries, see
