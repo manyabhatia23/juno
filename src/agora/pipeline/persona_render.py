@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from agora.prompting import render_prompt
+from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Persona
 
 
@@ -105,4 +105,8 @@ def render_persona_system(persona: Persona) -> str:
         The rendered system prompt instructing the model to answer as the
         persona.
     """
-    return render_prompt("persona_system", profile=serialize_profile(persona.profile))
+    return render_prompt(
+        "persona_system",
+        profile=fence_data(serialize_profile(persona.profile), "PERSONA_PROFILE"),
+        untrusted_rules=UNTRUSTED_RULES,
+    )

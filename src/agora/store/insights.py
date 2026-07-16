@@ -124,6 +124,20 @@ class ThemeStore:
         ).fetchall()
         return [_row_to_theme(row) for row in rows]
 
+    def list_all(self) -> list[Theme]:
+        """Return every theme across all studies, ordered by study then label.
+
+        Returns
+        -------
+        list[Theme]
+            All themes, ordered by ``study_id`` ascending then ``label``
+            ascending (with ``id`` as a final tiebreak).
+        """
+        rows = self._conn.execute(
+            "SELECT * FROM themes ORDER BY study_id ASC, label ASC, id ASC"
+        ).fetchall()
+        return [_row_to_theme(row) for row in rows]
+
 
 class ReportStore:
     """CRUD access to the ``reports`` table.

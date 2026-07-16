@@ -7,8 +7,8 @@ lives separately in :mod:`agora.pipeline.report` (the analog of
 ``ResultsReporter``).
 
 Coding runs multiple independent extractions, drops any quote that is not a
-verbatim substring of the transcript it cites (the verbatim guard), then merges
-equivalent themes across runs so that cross-run agreement can be measured.
+substantial normalized substring of the transcript it cites (the verbatim guard),
+then merges equivalent themes so that cross-run agreement can be measured.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import json
 from collections.abc import Sequence
 
 from agora.llm.base import LLM
-from agora.prompting import render_prompt
+from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Persona, Study, Theme, Transcript, new_id
 
 
@@ -85,14 +85,48 @@ def _turn_text(
     return str(transcript.turns[idx].get("text", ""))
 
 
+def _normalize_text(text: str) -> str:
+    """Collapse whitespace around a quote or turn.
+
+    Parameters
+    ----------
+    text : str
+        Text to normalize.
+
+    Returns
+    -------
+    str
+        Text stripped of edge whitespace with internal whitespace collapsed to
+        single spaces.
+    """
+    return " ".join(text.split())
+
+
+def _is_substantive_quote(text: str) -> bool:
+    """Return whether a normalized quote is long enough to ground a theme.
+
+    Parameters
+    ----------
+    text : str
+        Normalized quote text.
+
+    Returns
+    -------
+    bool
+        ``True`` when the quote has at least 15 characters or at least 3 words.
+    """
+    return len(text) >= 15 or len(text.split()) >= 3
+
+
 def _guard_quotes(
     quotes: object,
     transcripts_by_id: dict[str, Transcript],
 ) -> list[dict[str, object]]:
-    """Keep only quotes whose text is a verbatim substring of the cited turn.
+    """Keep only substantial quotes verified against the cited turn.
 
-    Whitespace is stripped from both the quote and the turn text before the
-    substring comparison. Quotes with empty text or invalid citations are dropped.
+    Quote and turn text are whitespace-normalized before substring matching.
+    The persisted quote text is the exact normalized string that passed the
+    guard. Quotes with invalid citations or micro-fragment text are dropped.
 
     Parameters
     ----------
@@ -116,21 +150,141 @@ def _guard_quotes(
         transcript_id = quote.get("transcript_id")
         turn_idx = quote.get("turn_idx")
         text = quote.get("text")
-        if not isinstance(text, str) or not text.strip():
+        if not isinstance(text, str):
+            continue
+        normalized_text = _normalize_text(text)
+        if not normalized_text or not _is_substantive_quote(normalized_text):
             continue
         turn_text = _turn_text(transcripts_by_id, transcript_id, turn_idx)
         if turn_text is None:
             continue
-        if text.strip() not in turn_text.strip():
+        if normalized_text not in _normalize_text(turn_text):
             continue
         kept.append(
             {
                 "transcript_id": transcript_id,
                 "turn_idx": int(turn_idx),  # type: ignore[arg-type]
-                "text": text,
+                "text": normalized_text,
             }
         )
     return kept
+
+
+def _quote_anchor(quote: object) -> tuple[object, int] | None:
+    """Return the transcript and turn anchor for a guarded quote.
+
+    Parameters
+    ----------
+    quote : object
+        Quote object from a guarded theme.
+
+    Returns
+    -------
+    tuple or None
+        ``(transcript_id, turn_idx)`` when both fields are present and the turn
+        index is coercible to ``int``.
+    """
+    if not isinstance(quote, dict):
+        return None
+    try:
+        turn_idx = int(quote["turn_idx"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return quote.get("transcript_id"), turn_idx
+
+
+def _source_runs_from_anchors(
+    merged_quotes: Sequence[dict[str, object]],
+    tagged_themes: Sequence[dict[str, object]],
+    runs: int,
+) -> set[int]:
+    """Derive source runs by matching merged quote anchors to run themes.
+
+    Parameters
+    ----------
+    merged_quotes : Sequence[dict[str, object]]
+        Guarded quotes from the merged theme.
+    tagged_themes : Sequence[dict[str, object]]
+        Surviving run-level themes that were sent to the merge LLM.
+    runs : int
+        Number of coding runs requested.
+
+    Returns
+    -------
+    set[int]
+        Run indices whose surviving themes share at least one quote anchor with
+        the merged theme.
+    """
+    merged_anchors = {
+        anchor for quote in merged_quotes if (anchor := _quote_anchor(quote)) is not None
+    }
+    if not merged_anchors:
+        return set()
+
+    source_runs: set[int] = set()
+    for theme in tagged_themes:
+        try:
+            run_index = int(theme["run"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if run_index < 0 or run_index >= runs:
+            continue
+        quotes = theme.get("quotes", [])
+        if not isinstance(quotes, list):
+            continue
+        if any(_quote_anchor(quote) in merged_anchors for quote in quotes):
+            source_runs.add(run_index)
+    return source_runs
+
+
+def _fallback_source_runs(source: object, runs: int) -> set[int]:
+    """Read bounded run indices from a merge response fallback source field.
+
+    Parameters
+    ----------
+    source : object
+        Merge LLM ``source`` value.
+    runs : int
+        Number of coding runs requested.
+
+    Returns
+    -------
+    set[int]
+        In-range source run indices.
+    """
+    source_runs: set[int] = set()
+    if not isinstance(source, list):
+        return source_runs
+    for item in source:
+        if not isinstance(item, dict) or "run" not in item:
+            continue
+        try:
+            run_index = int(item["run"])
+        except (TypeError, ValueError):
+            continue
+        if 0 <= run_index < runs:
+            source_runs.add(run_index)
+    return source_runs
+
+
+def _agreement(source_runs: set[int], runs: int) -> float:
+    """Return an agreement fraction clamped to the closed interval [0, 1].
+
+    Parameters
+    ----------
+    source_runs : set[int]
+        Distinct run indices that support a theme.
+    runs : int
+        Number of coding runs requested.
+
+    Returns
+    -------
+    float
+        Bounded agreement fraction.
+    """
+    if runs <= 0:
+        return 0.0
+    return max(0.0, min(1.0, len(source_runs) / runs))
 
 
 def code_transcripts(
@@ -171,11 +325,16 @@ def code_transcripts(
     persona_names = {persona.id: persona.name for persona in personas}
     persona_of_transcript = {transcript.id: transcript.persona_id for transcript in transcripts}
 
-    rendered = _render_transcripts(transcripts, persona_names)
+    rendered = fence_data(_render_transcripts(transcripts, persona_names), "TRANSCRIPTS")
 
     tagged_themes: list[dict[str, object]] = []
     for run_index in range(runs):
-        coding_prompt = render_prompt("thematic_coding", goal=study.goal, transcripts=rendered)
+        coding_prompt = render_prompt(
+            "thematic_coding",
+            goal=study.goal,
+            transcripts=rendered,
+            untrusted_rules=UNTRUSTED_RULES,
+        )
         raw = llm.complete_json(coding_prompt, role="analyst")
         if not isinstance(raw, list):
             continue
@@ -200,7 +359,8 @@ def code_transcripts(
     merge_prompt = render_prompt(
         "theme_merge",
         goal=study.goal,
-        themes=json.dumps(tagged_themes, indent=2, ensure_ascii=False),
+        themes=fence_data(json.dumps(tagged_themes, indent=2, ensure_ascii=False), "THEMES"),
+        untrusted_rules=UNTRUSTED_RULES,
     )
     merged = llm.complete_json(merge_prompt, role="analyst")
     if not isinstance(merged, list):
@@ -214,15 +374,9 @@ def code_transcripts(
         if not guarded:
             continue
 
-        source = entry.get("source")
-        source_runs: set[int] = set()
-        if isinstance(source, list):
-            for item in source:
-                if isinstance(item, dict) and "run" in item:
-                    try:
-                        source_runs.add(int(item["run"]))
-                    except (TypeError, ValueError):
-                        continue
+        source_runs = _source_runs_from_anchors(guarded, tagged_themes, runs)
+        if not source_runs:
+            source_runs = _fallback_source_runs(entry.get("source"), runs)
 
         quote_records: list[dict[str, object]] = []
         persona_ids: set[str] = set()
@@ -240,7 +394,7 @@ def code_transcripts(
                 }
             )
 
-        agreement = len(source_runs) / runs if runs else 0.0
+        agreement = _agreement(source_runs, runs)
         themes.append(
             Theme(
                 id=new_id("thm"),

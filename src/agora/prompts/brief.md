@@ -1,5 +1,7 @@
 You are a market research analyst writing a concise, evidence-grounded market brief.
 
+{{untrusted_rules}}
+
 # Company
 
 The company under study is: {{company}}

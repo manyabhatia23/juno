@@ -111,8 +111,10 @@ def search_hn(query: str, *, limit: int = 30, kind: str = "all") -> list[Evidenc
 
     Raises
     ------
-    RuntimeError
-        If the Algolia API responds with a non-200 status code.
+    requests.HTTPError
+        If the Algolia API responds with a non-200 status code. This is a
+        ``requests.RequestException`` subclass so existing connector error
+        handling in the CLI catches it.
     """
     params: dict[str, Any] = {
         "query": query,
@@ -124,7 +126,7 @@ def search_hn(query: str, *, limit: int = 30, kind: str = "all") -> list[Evidenc
 
     response = requests.get(_SEARCH_URL, params=params, timeout=30)
     if response.status_code != 200:
-        raise RuntimeError(
+        raise requests.HTTPError(
             f"Hacker News search failed with status {response.status_code}: {response.text}"
         )
 

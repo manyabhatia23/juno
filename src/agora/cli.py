@@ -26,15 +26,23 @@ import requests
 from agora.config import Config
 from agora.connectors.files import ingest_paths
 from agora.connectors.hackernews import search_hn
-from agora.llm import ClaudeCLI
+from agora.llm import ClaudeCLI, LLMError
 from agora.llm.base import LLM
 from agora.pipeline.analysis import code_transcripts, saturation_curve
 from agora.pipeline.brief import MAX_BRIEF_EVIDENCE, generate_brief
 from agora.pipeline.calibration import calibrate
+from agora.pipeline.deliverables import (
+    KINDS,
+    MissingContextError,
+    generate_deliverable,
+    panel_test,
+)
 from agora.pipeline.factory import discover_segments, synthesize_personas
+from agora.pipeline.gates import run_gate
 from agora.pipeline.interview import chat_turn, run_study
 from agora.pipeline.report import write_report
 from agora.store.db import connect
+from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
 from agora.store.insights import ReportStore, ThemeStore
 from agora.store.personas import PersonaStore
@@ -444,6 +452,110 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_deliverable_generate(args: argparse.Namespace) -> int:
+    """Generate a deliverable, optionally gate it, and persist it to disk."""
+    kind = args.kind.replace("-", "_")
+    config, conn = _open(args.project)
+    brief = BriefStore(conn).latest()
+    if brief is None:
+        raise CliError("no brief found (run 'agora brief' first)")
+
+    theme_store = ThemeStore(conn)
+    if args.study_ids:
+        themes = []
+        for study_id in args.study_ids:
+            themes.extend(theme_store.list_by_study(study_id))
+    else:
+        themes = theme_store.list_all()
+
+    personas = _resolve_personas(PersonaStore(conn), args.personas)
+    llm = build_llm(config, conn)
+    try:
+        deliverable = generate_deliverable(
+            llm, kind, brief, personas, themes, product_name=args.product
+        )
+    except MissingContextError as error:
+        raise CliError(f"missing context: {', '.join(error.missing)}") from error
+
+    verdict: dict | None = None
+    if not args.no_gate:
+        verdict = run_gate(llm, deliverable, themes, personas)
+        deliverable.gate = verdict
+
+    DeliverableStore(conn).save(deliverable)
+
+    out_dir = Path(config.project_dir) / "deliverables"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{kind}_{deliverable.id}.md"
+    out_path.write_text(deliverable.markdown, encoding="utf-8")
+
+    print(f"Deliverable {deliverable.id} ({kind}) written to {out_path}")
+    if verdict is not None:
+        print(f"Gate: composite={verdict['composite']} verdict={verdict['verdict']}")
+        for veto in verdict.get("vetoes", []):
+            print(f"  veto: {veto}")
+    return 0
+
+
+def _cmd_deliverable_list(args: argparse.Namespace) -> int:
+    """List every saved deliverable with its kind, creation time, and verdict."""
+    _, conn = _open(args.project)
+    deliverables = DeliverableStore(conn).list()
+    if not deliverables:
+        print("No deliverables found.")
+        return 0
+    for deliverable in deliverables:
+        verdict = deliverable.gate.get("verdict") if deliverable.gate else None
+        line = f"{deliverable.id}  {deliverable.kind}  {deliverable.created_at}"
+        if verdict:
+            line += f"  {verdict}"
+        print(line)
+    return 0
+
+
+def _cmd_deliverable_show(args: argparse.Namespace) -> int:
+    """Print a deliverable's markdown, then its gate verdict if one exists."""
+    _, conn = _open(args.project)
+    deliverable = DeliverableStore(conn).get(args.deliverable_id)
+    if deliverable is None:
+        raise CliError(f"deliverable not found: {args.deliverable_id}")
+    print(deliverable.markdown)
+    if deliverable.gate:
+        print()
+        print(json.dumps(deliverable.gate, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _cmd_test_copy(args: argparse.Namespace) -> int:
+    """Panel-test a copy artifact against personas and save the report."""
+    config, conn = _open(args.project)
+    try:
+        artifact_markdown = Path(args.file).expanduser().read_text(encoding="utf-8")
+    except OSError as error:
+        raise CliError(f"cannot read file {args.file}: {error}") from error
+
+    personas = _resolve_personas(PersonaStore(conn), args.personas)
+    llm = build_llm(config, conn)
+    study, themes, report = panel_test(
+        llm,
+        conn,
+        artifact_markdown,
+        personas,
+        goal=args.goal,
+        runs=args.runs,
+        max_probes=args.max_probes,
+    )
+
+    reports_dir = Path(config.project_dir) / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    out_path = reports_dir / f"{study.id}.md"
+    out_path.write_text(report.markdown, encoding="utf-8")
+
+    print(f"Study {study.id}: {len(themes)} theme(s)")
+    print(f"Report written to {out_path}")
+    return 0
+
+
 # --------------------------------------------------------------------------- #
 # Parser construction
 # --------------------------------------------------------------------------- #
@@ -593,6 +705,75 @@ def build_parser() -> argparse.ArgumentParser:
     status_parser = commands.add_parser("status", parents=[common], help="show project counts")
     status_parser.set_defaults(func=_cmd_status)
 
+    # deliverable
+    deliverable_parser = commands.add_parser(
+        "deliverable", help="generate and manage marketing deliverables"
+    )
+    deliverable_parser.set_defaults(func=_require_subcommand(deliverable_parser))
+    deliverable_sub = deliverable_parser.add_subparsers(dest="deliverable_command")
+
+    deliverable_generate = deliverable_sub.add_parser(
+        "generate", parents=[common], help="generate a deliverable from the latest brief"
+    )
+    deliverable_generate.add_argument(
+        "kind", choices=[kind.replace("_", "-") for kind in KINDS], help="deliverable kind"
+    )
+    deliverable_generate.add_argument(
+        "--study",
+        action="append",
+        dest="study_ids",
+        default=None,
+        help="study id to source themes from (repeatable; default: every theme)",
+    )
+    deliverable_generate.add_argument("--product", default=None, help="product name")
+    deliverable_generate.add_argument(
+        "--no-gate", action="store_true", dest="no_gate", help="skip the quality gate"
+    )
+    deliverable_generate.add_argument(
+        "--personas",
+        default="active",
+        help="'active' or a comma-separated list of persona ids (default: active)",
+    )
+    deliverable_generate.set_defaults(func=_cmd_deliverable_generate)
+
+    deliverable_list = deliverable_sub.add_parser(
+        "list", parents=[common], help="list saved deliverables"
+    )
+    deliverable_list.set_defaults(func=_cmd_deliverable_list)
+
+    deliverable_show = deliverable_sub.add_parser(
+        "show", parents=[common], help="show one deliverable in detail"
+    )
+    deliverable_show.add_argument("deliverable_id", help="deliverable id")
+    deliverable_show.set_defaults(func=_cmd_deliverable_show)
+
+    # test
+    test_parser = commands.add_parser("test", help="panel-test copy and artifacts")
+    test_parser.set_defaults(func=_require_subcommand(test_parser))
+    test_sub = test_parser.add_subparsers(dest="test_command")
+
+    test_copy = test_sub.add_parser(
+        "copy", parents=[common], help="panel-test a copy/artifact file against personas"
+    )
+    test_copy.add_argument("--file", required=True, help="path to the markdown artifact to test")
+    test_copy.add_argument(
+        "--personas",
+        default="active",
+        help="'active' or a comma-separated list of persona ids (default: active)",
+    )
+    test_copy.add_argument(
+        "--runs", type=int, default=2, help="independent coding runs (default: %(default)s)"
+    )
+    test_copy.add_argument(
+        "--max-probes",
+        type=int,
+        default=1,
+        dest="max_probes",
+        help="max follow-up probes per question (default: %(default)s)",
+    )
+    test_copy.add_argument("--goal", default="Reaction test", help="panel-test goal")
+    test_copy.set_defaults(func=_cmd_test_copy)
+
     return parser
 
 
@@ -607,13 +788,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        Process exit code: ``0`` on success, ``1`` on an expected failure.
+        Process exit code: ``0`` on success, ``1`` on an expected failure, ``130``
+        on interrupt.
     """
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except CliError as error:
+    except KeyboardInterrupt:
+        return 130
+    except (CliError, LLMError, sqlite3.Error, OSError, RuntimeError, KeyError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 

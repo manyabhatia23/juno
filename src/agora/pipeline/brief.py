@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from agora.llm.base import LLM
-from agora.prompting import render_prompt
+from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Brief, Evidence, new_id
 
 MAX_BRIEF_EVIDENCE = 12
@@ -78,7 +78,8 @@ def generate_brief(
         "brief",
         company=company,
         goal=goal or "(none specified)",
-        evidence=snippets,
+        evidence=fence_data(snippets, "EVIDENCE"),
+        untrusted_rules=UNTRUSTED_RULES,
     )
     markdown = llm.complete(prompt, role="writer")
     return Brief(

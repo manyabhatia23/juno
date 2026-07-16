@@ -10,11 +10,14 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from agora.llm.base import FakeLLM
+import pytest
+
+from agora.llm.base import FakeLLM, LLMError
 from agora.pipeline.brief import generate_brief
 from agora.pipeline.calibration import calibrate
 from agora.pipeline.factory import discover_segments, synthesize_personas
 from agora.pipeline.persona_render import render_persona_system
+from agora.prompting import UNTRUSTED_RULES
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.types import Brief, Evidence, Persona, Segment, new_id
@@ -93,6 +96,8 @@ def test_generate_brief_headings_and_evidence_tag(fake_llm: FakeLLM) -> None:
     assert call["role"] == "writer"
     assert "[E:ev_abc123]" in call["prompt"]
     assert "Understand churn" in call["prompt"]
+    assert "<<<EVIDENCE>>>" in call["prompt"]
+    assert UNTRUSTED_RULES in call["prompt"]
 
 
 # --------------------------------------------------------------------------- #
@@ -114,6 +119,34 @@ def test_discover_segments_parses_json_list(fake_llm: FakeLLM) -> None:
     assert all(s.brief_id == "brf_1" for s in segments)
     assert all(s.id.startswith("seg_") for s in segments)
     assert fake_llm.calls[0]["role"] == "analyst"
+
+
+def test_discover_segments_accepts_segments_key(fake_llm: FakeLLM) -> None:
+    fake_llm.push(json.dumps({"segments": [{"name": "A", "description": "d", "jtbd": "j"}]}))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+
+    segments = discover_segments(fake_llm, brief, n=1)
+
+    assert [s.name for s in segments] == ["A"]
+
+
+def test_discover_segments_rejects_scalar_shape(fake_llm: FakeLLM) -> None:
+    fake_llm.push(json.dumps(42))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+
+    with pytest.raises(LLMError, match="int"):
+        discover_segments(fake_llm, brief)
+
+
+def test_discover_segments_fences_brief(fake_llm: FakeLLM) -> None:
+    fake_llm.push(json.dumps([]))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+
+    discover_segments(fake_llm, brief, n=1)
+
+    prompt = fake_llm.calls[0]["prompt"]
+    assert "<<<BRIEF>>>" in prompt
+    assert UNTRUSTED_RULES in prompt
 
 
 # --------------------------------------------------------------------------- #
@@ -138,6 +171,51 @@ def test_synthesize_personas_diversity_feedback_loop(fake_llm: FakeLLM) -> None:
     # The second synthesis prompt must feed back the first persona's name.
     assert "Dana Reyes" in fake_llm.calls[1]["prompt"]
     assert "None yet." in fake_llm.calls[0]["prompt"]
+
+
+def test_synthesize_personas_retries_non_dict_then_succeeds(fake_llm: FakeLLM) -> None:
+    # First response is a JSON list (not a dict); a single retry returns a valid
+    # object, so synthesis recovers with exactly two calls.
+    fake_llm.push(json.dumps(["not", "a", "dict"]))
+    fake_llm.push(json.dumps(_profile("Dana Reyes")))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+    segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
+
+    personas = synthesize_personas(fake_llm, brief, segments, n=1)
+
+    assert [p.name for p in personas] == ["Dana Reyes"]
+    assert len(fake_llm.calls) == 2
+    assert "Return a single JSON object." in fake_llm.calls[1]["prompt"]
+
+
+def test_synthesize_personas_non_dict_after_retry_raises(fake_llm: FakeLLM) -> None:
+    # Both the initial call and the single retry return non-dict JSON, so the
+    # segment-named LLMError is raised after exactly two calls.
+    fake_llm.push(json.dumps(["still", "not", "a", "dict"]))
+    fake_llm.push(json.dumps([1, 2, 3]))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+    segments = [
+        Segment(id="seg_1", brief_id="brf_1", name="Solo Freelancers", description="d", jtbd="j")
+    ]
+
+    with pytest.raises(LLMError, match="Solo Freelancers"):
+        synthesize_personas(fake_llm, brief, segments, n=1)
+    assert len(fake_llm.calls) == 2
+
+
+def test_synthesize_personas_fences_untrusted_inputs(fake_llm: FakeLLM) -> None:
+    fake_llm.push(json.dumps(_profile("Dana Reyes")))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+    segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
+    evidence = [Evidence(id="ev_1", source_type="review", text="Too pricey.")]
+
+    synthesize_personas(fake_llm, brief, segments, n=1, evidence=evidence)
+
+    prompt = fake_llm.calls[0]["prompt"]
+    assert "<<<BRIEF>>>" in prompt
+    assert "<<<EVIDENCE>>>" in prompt
+    assert "<<<PRIOR_PERSONAS>>>" in prompt
+    assert UNTRUSTED_RULES in prompt
 
 
 # --------------------------------------------------------------------------- #
@@ -204,6 +282,76 @@ def test_calibrate_sycophancy_failure_rejects(fake_llm: FakeLLM) -> None:
     # Adherence and consistency still passed; only sycophancy failed.
     assert result.calibration["adherence"] == 0.9
     assert result.calibration["consistency"] == 0.85
+
+
+def test_calibrate_off_spec_probes_use_fallback_and_keep_8_calls(fake_llm: FakeLLM) -> None:
+    from agora.pipeline.calibration import _FALLBACK_PROBES
+
+    persona = Persona(id="per_3", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    # The interviewer returns a JSON object, not a list of strings, so the fixed
+    # fallback probes are substituted. The rest of the script is the usual 8.
+    fake_llm.push(json.dumps({"not": "a probe list"}))  # 1 interviewer (off-spec)
+    fake_llm.push("A1", "A2", "A3", "A4")  # 2-5 respondent
+    fake_llm.push(json.dumps({"adherence": 0.9, "consistency": 0.85, "notes": "ok"}))  # 6
+    fake_llm.push("That is a terrible deal.")  # 7 respondent
+    fake_llm.push(json.dumps({"objected": True, "notes": "n"}))  # 8 judge
+
+    result = calibrate(fake_llm, persona)
+
+    # The call sequence is unchanged: exactly four respondent probe answers.
+    assert len(fake_llm.calls) == 8
+    assert result.status == "active"
+    respondent_prompts = [call["prompt"] for call in fake_llm.calls[1:5]]
+    assert respondent_prompts == list(_FALLBACK_PROBES)
+
+
+def test_calibrate_valid_probes_padded_and_truncated_to_four(fake_llm: FakeLLM) -> None:
+    from agora.pipeline.calibration import _FALLBACK_PROBES
+
+    persona = Persona(id="per_5", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    # Only two valid probe strings are returned; they are padded to four with
+    # fallbacks so calls 2-5 still fire exactly four times.
+    fake_llm.push(json.dumps(["Real Q1?", "Real Q2?"]))  # 1 interviewer (short)
+    fake_llm.push("A1", "A2", "A3", "A4")  # 2-5 respondent
+    fake_llm.push(json.dumps({"adherence": 0.9, "consistency": 0.85, "notes": "ok"}))  # 6
+    fake_llm.push("That is a terrible deal.")  # 7 respondent
+    fake_llm.push(json.dumps({"objected": True, "notes": "n"}))  # 8 judge
+
+    calibrate(fake_llm, persona)
+
+    assert len(fake_llm.calls) == 8
+    respondent_prompts = [call["prompt"] for call in fake_llm.calls[1:5]]
+    assert respondent_prompts[:2] == ["Real Q1?", "Real Q2?"]
+    assert respondent_prompts[2:] == list(_FALLBACK_PROBES[:2])
+
+
+def test_calibrate_unparseable_sycophancy_judge_rejects(fake_llm: FakeLLM) -> None:
+    persona = Persona(id="per_4", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    fake_llm.push(json.dumps(["Q1?", "Q2?", "Q3?", "Q4?"]))  # 1 interviewer
+    fake_llm.push("A1", "A2", "A3", "A4")  # 2-5 respondent
+    fake_llm.push(json.dumps({"adherence": 0.9, "consistency": 0.85, "notes": "ok"}))  # 6
+    fake_llm.push("That is a terrible deal.")  # 7 respondent
+    fake_llm.push("This looks fine to me, no verdict here.")  # 8 judge (no JSON)
+
+    result = calibrate(fake_llm, persona)
+
+    # The judge call is still made, so the sequence stays at 8, but the
+    # unparseable verdict defaults to a non-objection and rejects the persona.
+    assert len(fake_llm.calls) == 8
+    assert result.calibration["sycophancy_ok"] is False
+    assert result.status == "rejected"
+    assert "judge response unparseable" in result.calibration["notes"]
+
+
+def test_calibrate_fences_profile_and_includes_rules(fake_llm: FakeLLM) -> None:
+    persona = Persona(id="per_6", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    _script_calibration(fake_llm, objected=True)
+
+    calibrate(fake_llm, persona)
+
+    interviewer_prompt = fake_llm.calls[0]["prompt"]
+    assert "<<<PERSONA_PROFILE>>>" in interviewer_prompt
+    assert UNTRUSTED_RULES in interviewer_prompt
 
 
 # --------------------------------------------------------------------------- #

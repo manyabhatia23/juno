@@ -3,8 +3,13 @@
 The store wraps the ``personas`` table defined in ``agora.store.db``.
 JSON-valued columns (``profile``, ``provenance``, ``calibration``) cross the
 boundary through ``json_dumps`` / ``json_loads``. Saving a persona whose id
-already exists with a changed ``profile`` bumps its version, so edits are
-tracked without a separate history table. Every write commits immediately.
+already exists bumps its version whenever any material field changes (name,
+segment_id, profile, provenance, calibration, or status); ``created_at`` is
+excluded from the comparison since callers rarely repeat it verbatim. When a
+row is replaced by a changed save, the prior row is archived as a JSON
+snapshot in the append-only ``persona_versions`` table before being
+overwritten, so the full edit history is retrievable via :meth:`history`.
+Every write commits immediately.
 """
 
 from __future__ import annotations
@@ -12,7 +17,68 @@ from __future__ import annotations
 import sqlite3
 
 from agora.store.db import json_dumps, json_loads
-from agora.types import Persona
+from agora.types import Persona, utcnow
+
+
+def _materially_changed(existing: sqlite3.Row, persona: Persona) -> bool:
+    """Return True if any material field of ``persona`` differs from ``existing``.
+
+    Compares ``name``, ``segment_id``, ``profile``, ``provenance``,
+    ``calibration``, and ``status``. ``created_at`` and ``version`` are
+    deliberately excluded: they are not semantic content, and comparing
+    ``created_at`` would spuriously trigger a bump whenever a caller omits
+    it and a fresh default timestamp is generated.
+
+    Parameters
+    ----------
+    existing : sqlite3.Row
+        The currently stored row for this persona id.
+    persona : Persona
+        The incoming persona to compare against the stored row.
+
+    Returns
+    -------
+    bool
+        True if at least one material field differs.
+    """
+    return (
+        existing["name"] != persona.name
+        or existing["segment_id"] != persona.segment_id
+        or existing["profile"] != json_dumps(persona.profile)
+        or existing["provenance"] != json_dumps(persona.provenance)
+        or existing["calibration"] != json_dumps(persona.calibration)
+        or existing["status"] != persona.status
+    )
+
+
+def _row_snapshot(persona_id: str, row: sqlite3.Row) -> str:
+    """Serialize a stored personas row into a JSON snapshot for archiving.
+
+    Parameters
+    ----------
+    persona_id : str
+        Identifier of the persona the row belongs to.
+    row : sqlite3.Row
+        The row being replaced, as selected from the ``personas`` table.
+
+    Returns
+    -------
+    str
+        JSON text capturing the prior field values, suitable for the
+        ``persona_versions.snapshot`` column.
+    """
+    return json_dumps(
+        {
+            "id": persona_id,
+            "segment_id": row["segment_id"],
+            "name": row["name"],
+            "profile": json_loads(row["profile"], {}),
+            "provenance": json_loads(row["provenance"], []),
+            "calibration": json_loads(row["calibration"], {}),
+            "status": row["status"],
+            "created_at": row["created_at"],
+        }
+    )
 
 
 class PersonaStore:
@@ -29,13 +95,18 @@ class PersonaStore:
         self.conn = conn
 
     def save(self, persona: Persona) -> Persona:
-        """Insert or replace a persona, bumping version on a changed profile.
+        """Insert or replace a persona, bumping version on any material change.
 
-        If a row with the same id already exists and its stored ``profile``
-        differs from ``persona.profile``, the version is set to the existing
-        version plus one. If the profile is unchanged, the existing version is
-        preserved. The passed persona's ``version`` is updated in place to match
-        what is written, so the returned object reflects the stored state.
+        If a row with the same id already exists, its stored ``name``,
+        ``segment_id``, ``profile``, ``provenance``, ``calibration``, and
+        ``status`` are compared against ``persona``'s corresponding fields
+        (``created_at`` is excluded from the comparison). If any of them
+        differ, the version is set to the existing version plus one and the
+        prior row is archived as a JSON snapshot in ``persona_versions``
+        before being overwritten. If nothing material changed, the existing
+        version is preserved and no snapshot is written. The passed
+        persona's ``version`` is updated in place to match what is written,
+        so the returned object reflects the stored state.
 
         Parameters
         ----------
@@ -48,10 +119,22 @@ class PersonaStore:
             The same persona instance, with ``version`` reconciled.
         """
         existing = self.conn.execute(
-            "SELECT version, profile FROM personas WHERE id = ?", (persona.id,)
+            "SELECT version, segment_id, name, profile, provenance, calibration, status, "
+            "created_at FROM personas WHERE id = ?",
+            (persona.id,),
         ).fetchone()
         if existing is not None:
-            if existing["profile"] != json_dumps(persona.profile):
+            if _materially_changed(existing, persona):
+                self.conn.execute(
+                    "INSERT INTO persona_versions(persona_id, version, snapshot, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (
+                        persona.id,
+                        existing["version"],
+                        _row_snapshot(persona.id, existing),
+                        utcnow(),
+                    ),
+                )
                 persona.version = existing["version"] + 1
             else:
                 persona.version = existing["version"]
@@ -73,6 +156,42 @@ class PersonaStore:
         )
         self.conn.commit()
         return persona
+
+    def history(self, persona_id: str) -> list[dict]:
+        """Return archived prior states of a persona, oldest first.
+
+        Each save that changes a material field archives the row being
+        replaced into ``persona_versions`` before overwriting it. This
+        returns those archived snapshots in ascending version order; the
+        current (live) row in ``personas`` is not included.
+
+        Parameters
+        ----------
+        persona_id : str
+            Identifier of the persona whose history is requested.
+
+        Returns
+        -------
+        list of dict
+            One entry per archived version, oldest first. Each entry has
+            keys ``version``, ``snapshot`` (the archived row as a dict with
+            keys ``segment_id``, ``name``, ``profile``, ``provenance``,
+            ``calibration``, ``status``, ``created_at``), and
+            ``created_at`` (when the snapshot was archived).
+        """
+        rows = self.conn.execute(
+            "SELECT version, snapshot, created_at FROM persona_versions "
+            "WHERE persona_id = ? ORDER BY version ASC",
+            (persona_id,),
+        ).fetchall()
+        return [
+            {
+                "version": row["version"],
+                "snapshot": json_loads(row["snapshot"], {}),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
 
     def get(self, persona_id: str) -> Persona | None:
         """Return the persona with ``persona_id`` or ``None`` if absent.

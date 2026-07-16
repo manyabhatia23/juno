@@ -6,6 +6,7 @@ import sqlite3
 from typing import Any
 
 import pytest
+import requests
 
 from agora.connectors.files import ingest_paths
 from agora.connectors.hackernews import search_hn
@@ -334,5 +335,9 @@ class TestSearchHN:
 
         monkeypatch.setattr("agora.connectors.hackernews.requests.get", fake_get)
 
-        with pytest.raises(RuntimeError, match="500"):
+        # A non-200 raises requests.HTTPError, a RequestException subclass, so
+        # the CLI's connector error handling catches it instead of leaking a
+        # RuntimeError traceback.
+        assert issubclass(requests.HTTPError, requests.RequestException)
+        with pytest.raises(requests.HTTPError, match="500"):
             search_hn("query")

@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agora.llm.base import LLM
-from agora.prompting import render_prompt
+from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Persona, Report, Study, Theme, new_id, utcnow
 
 LIMITATIONS_MD = """## Limitations
@@ -127,9 +127,10 @@ def _theme_payload(
         One compact record per theme with stats and quote context.
     """
     payload: list[dict[str, Any]] = []
-    for theme in themes:
+    for index, theme in enumerate(themes, start=1):
         payload.append(
             {
+                "number": str(index),
                 "label": theme.label,
                 "description": theme.description,
                 "agreement": round(theme.agreement, 3),
@@ -162,13 +163,15 @@ def _render_quote(quote: dict[str, Any], persona_names: dict[str, str]) -> str:
     Returns
     -------
     str
-        A two-line blockquote: the verbatim text and a ``(Name, T<idx>)`` citation.
+        A blockquote containing every quote line and a ``(Name, T<idx>)``
+        citation.
     """
     persona_id = quote.get("persona_id", "")
     name = persona_names.get(persona_id, persona_id)
     turn_idx = quote.get("turn_idx", "")
-    text = quote.get("text", "")
-    return f"> {text}\n>\n> ({name}, T{turn_idx})"
+    quote_lines = str(quote.get("text", "")).splitlines() or [""]
+    rendered_quote = "\n".join(f"> {line}" for line in quote_lines)
+    return f"{rendered_quote}\n>\n> ({name}, T{turn_idx})"
 
 
 def write_report(
@@ -214,7 +217,8 @@ def write_report(
     writer_prompt = render_prompt(
         "report_writer",
         goal=study.goal,
-        themes=json.dumps(payload, indent=2, ensure_ascii=False),
+        themes=fence_data(json.dumps(payload, indent=2, ensure_ascii=False), "THEMES"),
+        untrusted_rules=UNTRUSTED_RULES,
     )
     written = llm.complete_json(
         writer_prompt,
@@ -265,7 +269,7 @@ def write_report(
     findings: list[str] = ["## Findings"]
     if not ordered_themes:
         findings.append("No themes met the verbatim grounding bar for this study.")
-    for theme in ordered_themes:
+    for index, theme in enumerate(ordered_themes, start=1):
         section = [
             f"### {theme.label}",
             "",
@@ -274,7 +278,7 @@ def write_report(
         if theme.description:
             section.append("")
             section.append(theme.description)
-        narrative = str(theme_narratives.get(theme.label, "")).strip()
+        narrative = str(theme_narratives.get(str(index), "")).strip()
         if narrative:
             section.append("")
             section.append(narrative)
