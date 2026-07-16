@@ -94,7 +94,7 @@ class PersonaStore:
         """
         self.conn = conn
 
-    def save(self, persona: Persona) -> Persona:
+    def save(self, persona: Persona, *, force: bool = False) -> Persona:
         """Insert or replace a persona, bumping version on any material change.
 
         If a row with the same id already exists, its stored ``name``,
@@ -108,15 +108,31 @@ class PersonaStore:
         persona's ``version`` is updated in place to match what is written,
         so the returned object reflects the stored state.
 
+        If a row already exists and ``persona.version`` is strictly less
+        than the stored version, the incoming persona was loaded before a
+        concurrent writer's save landed; this is rejected with
+        ``ValueError`` unless ``force`` is set, to avoid silently
+        clobbering a newer version with stale data.
+
         Parameters
         ----------
         persona : Persona
             The persona to persist.
+        force : bool, optional
+            When True, bypass the stale-version guard and save anyway. The
+            normal material-change version bump still applies. Defaults to
+            False.
 
         Returns
         -------
         Persona
             The same persona instance, with ``version`` reconciled.
+
+        Raises
+        ------
+        ValueError
+            If a row already exists, ``persona.version`` is older than the
+            stored version, and ``force`` is False.
         """
         existing = self.conn.execute(
             "SELECT version, segment_id, name, profile, provenance, calibration, status, "
@@ -124,6 +140,11 @@ class PersonaStore:
             (persona.id,),
         ).fetchone()
         if existing is not None:
+            if persona.version < existing["version"] and not force:
+                raise ValueError(
+                    f"stale persona save for {persona.id}: stored v{existing['version']} is "
+                    "newer; reload before saving or pass force=True"
+                )
             if _materially_changed(existing, persona):
                 self.conn.execute(
                     "INSERT INTO persona_versions(persona_id, version, snapshot, created_at) "

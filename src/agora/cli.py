@@ -25,13 +25,17 @@ import requests
 
 from agora.config import Config
 from agora.connectors.files import ingest_paths
+from agora.connectors.github import search_github
 from agora.connectors.hackernews import search_hn
+from agora.connectors.reddit import search_reddit
 from agora.llm import ClaudeCLI, LLMError
 from agora.llm.base import LLM
 from agora.pipeline.analysis import code_transcripts, saturation_curve
 from agora.pipeline.brief import MAX_BRIEF_EVIDENCE, generate_brief
 from agora.pipeline.calibration import calibrate
+from agora.pipeline.deep_brief import run_deep_brief
 from agora.pipeline.deliverables import (
+    _REQUIRED_CONTEXT,
     KINDS,
     MissingContextError,
     generate_deliverable,
@@ -48,10 +52,11 @@ from agora.store.insights import ReportStore, ThemeStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Study, new_id
+from agora.types import Deliverable, Persona, Study, Theme, new_id
 
 DEFAULT_PROJECT = "./agora_project"
 MAX_PERSONA_RECENT_EVIDENCE = 12
+DEFAULT_DELIVERABLE_EVIDENCE = 12
 
 
 class CliError(Exception):
@@ -216,6 +221,311 @@ def _resolve_personas(store: PersonaStore, spec: str):
     return personas
 
 
+def _render_gate_header(deliverable: Deliverable) -> str:
+    """Render the quality-gate verdict as a markdown blockquote header.
+
+    Parameters
+    ----------
+    deliverable : Deliverable
+        The gated deliverable; its ``gate`` and ``meta`` supply the header.
+
+    Returns
+    -------
+    str
+        A blockquote block reporting the verdict, composite, per-dimension
+        scores, veto reasons, generation time, and grounding provenance.
+    """
+    gate = deliverable.gate or {}
+    meta = deliverable.meta or {}
+    lines = [
+        "> **Quality gate**",
+        f"> Verdict: {gate.get('verdict', 'UNGATED')}",
+        f"> Composite: {gate.get('composite', 'n/a')}",
+    ]
+    dimensions = gate.get("dimensions")
+    if isinstance(dimensions, dict):
+        for name, entry in dimensions.items():
+            score = entry.get("score") if isinstance(entry, dict) else entry
+            lines.append(f"> - {name}: {score}")
+    vetoes = gate.get("vetoes")
+    if isinstance(vetoes, list):
+        for veto in vetoes:
+            if isinstance(veto, dict):
+                lines.append(f"> veto ({veto.get('dimension', '')}): {veto.get('reason', '')}")
+            else:
+                lines.append(f"> veto: {veto}")
+    lines.append(f"> Generated at: {deliverable.created_at}")
+    lines.append(f"> Brief: {meta.get('brief_id', '-')}")
+    persona_ids = meta.get("persona_ids") or []
+    lines.append(f"> Personas: {', '.join(persona_ids) if persona_ids else '-'}")
+    theme_ids = meta.get("theme_ids") or []
+    lines.append(f"> Themes: {len(theme_ids)}")
+    revision_of = meta.get("revision_of")
+    if revision_of:
+        lines.append(f"> Revision of: {revision_of}")
+    return "\n".join(lines)
+
+
+def _panel_stats(personas: Sequence[Persona]) -> dict[str, object]:
+    """Build the panel-stats note payload the deliverable prompts consume.
+
+    Parameters
+    ----------
+    personas : Sequence[Persona]
+        Personas grounding the deliverable.
+
+    Returns
+    -------
+    dict of str to object
+        Keys ``n_personas``, ``coding_runs``, and ``max_confidence_label``;
+        confidence is capped at Medium below three personas.
+    """
+    count = len(personas)
+    return {
+        "n_personas": count,
+        "coding_runs": "unknown",
+        "max_confidence_label": "High" if count >= 3 else "Medium",
+    }
+
+
+def _deliverable_filename(kind: str, deliverable: Deliverable, *, force: bool) -> str:
+    """Compute the export filename, flagging BLOCK verdicts unless forced.
+
+    Parameters
+    ----------
+    kind : str
+        Deliverable kind, used as the filename prefix.
+    deliverable : Deliverable
+        The deliverable whose gate verdict drives the suffix.
+    force : bool
+        When ``True``, a BLOCK verdict still exports under the normal name.
+
+    Returns
+    -------
+    str
+        ``<kind>_<id>.md`` normally, or ``<kind>_<id>.BLOCKED.md`` for an
+        unforced BLOCK verdict.
+    """
+    verdict = (deliverable.gate or {}).get("verdict")
+    if verdict == "BLOCK" and not force:
+        return f"{kind}_{deliverable.id}.BLOCKED.md"
+    return f"{kind}_{deliverable.id}.md"
+
+
+def _export_deliverable(
+    config: Config, deliverable: Deliverable, kind: str, *, force: bool
+) -> Path:
+    """Write a deliverable to disk with its gate header prepended.
+
+    Parameters
+    ----------
+    config : Config
+        Resolved project configuration (supplies the project directory).
+    deliverable : Deliverable
+        The deliverable to export.
+    kind : str
+        Deliverable kind, used for the filename.
+    force : bool
+        Whether to export a BLOCK verdict under the normal name.
+
+    Returns
+    -------
+    Path
+        The path the deliverable markdown was written to.
+    """
+    out_dir = Path(config.project_dir) / "deliverables"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    body = deliverable.markdown
+    if deliverable.gate:
+        body = f"{_render_gate_header(deliverable)}\n\n{body}"
+    out_path = out_dir / _deliverable_filename(kind, deliverable, force=force)
+    out_path.write_text(body, encoding="utf-8")
+    return out_path
+
+
+def _collect_themes(conn: sqlite3.Connection, study_ids: Sequence[str] | None) -> list[Theme]:
+    """Collect themes from the named studies, or every theme when none given.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open project database connection.
+    study_ids : Sequence of str or None
+        Study ids to source themes from; ``None`` collects every theme.
+
+    Returns
+    -------
+    list of Theme
+        The collected themes.
+    """
+    theme_store = ThemeStore(conn)
+    if study_ids:
+        themes: list[Theme] = []
+        for study_id in study_ids:
+            themes.extend(theme_store.list_by_study(study_id))
+        return themes
+    return theme_store.list_all()
+
+
+def _collect_evidence(
+    conn: sqlite3.Connection, kind: str, evidence_query: str | None, evidence_limit: int
+) -> list:
+    """Resolve grounding evidence for a deliverable kind.
+
+    An explicit ``evidence_query`` searches the evidence store; otherwise, when
+    the kind requires evidence, the most recent items are returned. Kinds that
+    neither require evidence nor carry a query get no evidence.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open project database connection.
+    kind : str
+        Deliverable kind, checked against :data:`_REQUIRED_CONTEXT`.
+    evidence_query : str or None
+        Optional evidence search query.
+    evidence_limit : int
+        Maximum evidence items to include.
+
+    Returns
+    -------
+    list of Evidence
+        The resolved evidence, possibly empty.
+    """
+    store = EvidenceStore(conn)
+    if evidence_query:
+        return store.search(evidence_query, limit=evidence_limit)
+    if "evidence" in _REQUIRED_CONTEXT.get(kind, ()):
+        return store.recent(limit=evidence_limit)
+    return []
+
+
+def _extract_recommendations(markdown: str) -> str:
+    """Return the text under a report's Recommendations heading, if present.
+
+    Parameters
+    ----------
+    markdown : str
+        A study report's markdown.
+
+    Returns
+    -------
+    str
+        The recommendations section body, or an empty string when absent.
+    """
+    captured: list[str] = []
+    capturing = False
+    for line in markdown.splitlines():
+        stripped = line.strip()
+        if stripped.lower().startswith("## recommendation"):
+            capturing = True
+            continue
+        if capturing and stripped.startswith("## "):
+            break
+        if capturing:
+            captured.append(line)
+    return "\n".join(captured).strip()
+
+
+def _recommendations_feed(conn: sqlite3.Connection, themes: Sequence[Theme]) -> str:
+    """Concatenate the recommendations of the latest report per themed study.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open project database connection.
+    themes : Sequence of Theme
+        Themes whose studies are checked for a latest report.
+
+    Returns
+    -------
+    str
+        The concatenated recommendation sections, or an empty string.
+    """
+    study_ids = sorted({theme.study_id for theme in themes if theme.study_id})
+    report_store = ReportStore(conn)
+    parts: list[str] = []
+    for study_id in study_ids:
+        report = report_store.latest_for_study(study_id)
+        if report is None:
+            continue
+        recommendations = _extract_recommendations(report.markdown)
+        if recommendations:
+            parts.append(recommendations)
+    return "\n\n".join(parts)
+
+
+def _render_theme_summary(themes: Sequence[Theme]) -> str:
+    """Render a compact one-line-per-theme summary for revision context.
+
+    Parameters
+    ----------
+    themes : Sequence of Theme
+        Panel-study themes to summarize.
+
+    Returns
+    -------
+    str
+        A bulleted summary, or a placeholder when no themes are present.
+    """
+    if not themes:
+        return "No themes were available from the panel study."
+    lines = [
+        f"- {theme.label}: {theme.description} "
+        f"(agreement {theme.agreement}, support {theme.support})"
+        for theme in themes
+    ]
+    return "\n".join(lines)
+
+
+def _render_vetoes(vetoes: Sequence[object]) -> str:
+    """Render prior gate veto reasons for revision context.
+
+    Parameters
+    ----------
+    vetoes : Sequence of object
+        Veto records from a prior gate verdict.
+
+    Returns
+    -------
+    str
+        A bulleted list of veto reasons, or a placeholder when none exist.
+    """
+    if not vetoes:
+        return "No prior gate vetoes were recorded."
+    lines: list[str] = []
+    for veto in vetoes:
+        if isinstance(veto, dict):
+            lines.append(f"- {veto.get('dimension', '')}: {veto.get('reason', '')}")
+        else:
+            lines.append(f"- {veto}")
+    return "\n".join(lines)
+
+
+def _resolve_deliverable_personas(conn: sqlite3.Connection, kind: str, spec: str) -> list:
+    """Resolve personas for a kind, requiring active ones only when needed.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open project database connection.
+    kind : str
+        Deliverable kind, checked against :data:`_REQUIRED_CONTEXT`.
+    spec : str
+        Persona selection spec (``"active"`` or a comma-separated id list).
+
+    Returns
+    -------
+    list of Persona
+        Resolved personas; empty when the kind does not require personas and
+        none are active.
+    """
+    store = PersonaStore(conn)
+    if "personas" in _REQUIRED_CONTEXT.get(kind, ()):
+        return _resolve_personas(store, spec)
+    return store.list(status="active")
+
+
 # --------------------------------------------------------------------------- #
 # Command handlers
 # --------------------------------------------------------------------------- #
@@ -259,13 +569,79 @@ def _cmd_ingest_hn(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ingest_reddit(args: argparse.Namespace) -> int:
+    """Search Reddit for evidence and report inserted and total counts."""
+    _, conn = _open(args.project)
+    try:
+        items = search_reddit(args.query, subreddit=args.subreddit, limit=args.limit)
+    except requests.RequestException as error:
+        raise CliError(f"Reddit request failed: {error}") from error
+    store = EvidenceStore(conn)
+    inserted = store.add(items)
+    total = store.count()
+    print(f"Ingested {inserted} new evidence item(s) from {len(items)} hits; {total} total.")
+    return 0
+
+
+def _cmd_ingest_github(args: argparse.Namespace) -> int:
+    """Search GitHub for evidence and report inserted and total counts."""
+    _, conn = _open(args.project)
+    kind = "repositories" if args.kind == "repos" else args.kind
+    try:
+        items = search_github(args.query, kind=kind, limit=args.limit)
+    except requests.RequestException as error:
+        raise CliError(f"GitHub request failed: {error}") from error
+    store = EvidenceStore(conn)
+    inserted = store.add(items)
+    total = store.count()
+    print(f"Ingested {inserted} new evidence item(s) from {len(items)} hits; {total} total.")
+    return 0
+
+
 def _cmd_brief(args: argparse.Namespace) -> int:
-    """Generate and persist a market brief, then print its id and markdown."""
+    """Generate and persist a market brief, then print its id and markdown.
+
+    With ``--deep`` the brief is upgraded through the STORM-style multi-stage
+    pipeline: a shallow seed brief (the latest one, or a freshly generated one
+    when none exists) is expanded via perspective-guided research conversations
+    and per-section drafting, and a stage summary is printed.
+    """
     config, conn = _open(args.project)
     evidence_store = EvidenceStore(conn)
+    llm = build_llm(config, conn)
+
+    if getattr(args, "deep", False):
+        seed = BriefStore(conn).latest()
+        if seed is None:
+            query = args.evidence_query or args.company
+            evidence = evidence_store.search(query, limit=args.evidence_limit)
+            seed = generate_brief(llm, args.company, evidence, goal=args.goal)
+        brief = run_deep_brief(
+            llm,
+            evidence_store,
+            seed,
+            n_perspectives=args.perspectives,
+            max_turns=args.turns,
+            dedupe=args.dedupe,
+        )
+        BriefStore(conn).save(brief)
+        meta = brief.meta or {}
+        sources = meta.get("citations")
+        if sources is None:
+            sources = meta.get("sources") or []
+        print(f"Deep brief {brief.id} for {brief.company}")
+        print(
+            f"Perspectives: {len(meta.get('perspectives') or [])}  "
+            f"Conversations: {len(meta.get('conversations') or [])}  "
+            f"Sections: {len(meta.get('sections') or [])}  "
+            f"Sources: {len(sources)}"
+        )
+        print()
+        print(brief.markdown)
+        return 0
+
     query = args.evidence_query or args.company
     evidence = evidence_store.search(query, limit=args.evidence_limit)
-    llm = build_llm(config, conn)
     brief = generate_brief(llm, args.company, evidence, goal=args.goal)
     BriefStore(conn).save(brief)
     print(f"Brief {brief.id} for {brief.company}")
@@ -412,7 +788,7 @@ def _cmd_study_report(args: argparse.Namespace) -> int:
     themes = code_transcripts(llm, study, transcripts, personas, runs=args.runs)
     saturation = saturation_curve(themes, [transcript.id for transcript in transcripts])
     report = write_report(
-        llm, study, personas, themes, saturation, segment_names=_segment_names(conn)
+        llm, study, personas, themes, saturation, segment_names=_segment_names(conn), runs=args.runs
     )
 
     ThemeStore(conn).save_many(themes)
@@ -453,43 +829,120 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
 
 def _cmd_deliverable_generate(args: argparse.Namespace) -> int:
-    """Generate a deliverable, optionally gate it, and persist it to disk."""
+    """Generate a deliverable, optionally gate it, and persist it to disk.
+
+    Personas, themes, and evidence are resolved only when the deliverable kind
+    requires them. When a latest report exists for a themed study, its
+    recommendations are fed forward. The gate verdict is rendered into a header
+    at the top of the exported markdown; a BLOCK verdict exports under a
+    ``.BLOCKED.md`` name unless ``--force`` is passed.
+    """
     kind = args.kind.replace("-", "_")
     config, conn = _open(args.project)
     brief = BriefStore(conn).latest()
     if brief is None:
         raise CliError("no brief found (run 'agora brief' first)")
 
-    theme_store = ThemeStore(conn)
-    if args.study_ids:
-        themes = []
-        for study_id in args.study_ids:
-            themes.extend(theme_store.list_by_study(study_id))
-    else:
-        themes = theme_store.list_all()
+    themes: list[Theme] = []
+    if "themes" in _REQUIRED_CONTEXT.get(kind, ()):
+        themes = _collect_themes(conn, args.study_ids)
+    personas = _resolve_deliverable_personas(conn, kind, args.personas)
+    evidence = _collect_evidence(conn, kind, args.evidence_query, args.evidence_limit)
 
-    personas = _resolve_personas(PersonaStore(conn), args.personas)
+    recommendations_feed = _recommendations_feed(conn, themes)
+    panel_stats = _panel_stats(personas)
+
     llm = build_llm(config, conn)
     try:
         deliverable = generate_deliverable(
-            llm, kind, brief, personas, themes, product_name=args.product
+            llm,
+            kind,
+            brief,
+            personas,
+            themes,
+            evidence,
+            product_name=args.product,
+            recommendations_feed=recommendations_feed,
+            panel_stats=panel_stats,
         )
     except MissingContextError as error:
         raise CliError(f"missing context: {', '.join(error.missing)}") from error
 
     verdict: dict | None = None
     if not args.no_gate:
-        verdict = run_gate(llm, deliverable, themes, personas)
+        verdict = run_gate(llm, deliverable, themes, personas, brief=brief, evidence=evidence)
         deliverable.gate = verdict
 
     DeliverableStore(conn).save(deliverable)
-
-    out_dir = Path(config.project_dir) / "deliverables"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{kind}_{deliverable.id}.md"
-    out_path.write_text(deliverable.markdown, encoding="utf-8")
+    out_path = _export_deliverable(config, deliverable, kind, force=args.force)
 
     print(f"Deliverable {deliverable.id} ({kind}) written to {out_path}")
+    if verdict is not None:
+        print(f"Gate: composite={verdict['composite']} verdict={verdict['verdict']}")
+        for veto in verdict.get("vetoes", []):
+            print(f"  veto: {veto}")
+    return 0
+
+
+def _cmd_deliverable_revise(args: argparse.Namespace) -> int:
+    """Revise a prior deliverable against a panel study and prior gate vetoes.
+
+    Loads the prior deliverable, the named panel study's themes, and the prior
+    gate vetoes, then regenerates the same kind with a fenced revision payload.
+    The result is saved as a new deliverable recording ``revision_of`` in its
+    meta, then gated and exported like ``generate``.
+    """
+    config, conn = _open(args.project)
+    prior = DeliverableStore(conn).get(args.deliverable_id)
+    if prior is None:
+        raise CliError(f"deliverable not found: {args.deliverable_id}")
+
+    brief = BriefStore(conn).latest()
+    if brief is None:
+        raise CliError("no brief found (run 'agora brief' first)")
+
+    kind = prior.kind
+    themes = ThemeStore(conn).list_by_study(args.study)
+    personas = _resolve_deliverable_personas(conn, kind, "active")
+    evidence = _collect_evidence(conn, kind, None, DEFAULT_DELIVERABLE_EVIDENCE)
+
+    prior_vetoes = (prior.gate or {}).get("vetoes", [])
+    revision = {
+        "prior_markdown": prior.markdown,
+        "panel_themes": _render_theme_summary(themes),
+        "gate_vetoes": _render_vetoes(prior_vetoes),
+    }
+    recommendations_feed = _recommendations_feed(conn, themes)
+    panel_stats = _panel_stats(personas)
+
+    llm = build_llm(config, conn)
+    try:
+        deliverable = generate_deliverable(
+            llm,
+            kind,
+            brief,
+            personas,
+            themes,
+            evidence,
+            product_name=args.product,
+            revision=revision,
+            recommendations_feed=recommendations_feed,
+            panel_stats=panel_stats,
+        )
+    except MissingContextError as error:
+        raise CliError(f"missing context: {', '.join(error.missing)}") from error
+
+    deliverable.meta["revision_of"] = prior.id
+
+    verdict: dict | None = None
+    if not args.no_gate:
+        verdict = run_gate(llm, deliverable, themes, personas, brief=brief, evidence=evidence)
+        deliverable.gate = verdict
+
+    DeliverableStore(conn).save(deliverable)
+    out_path = _export_deliverable(config, deliverable, kind, force=args.force)
+
+    print(f"Deliverable {deliverable.id} ({kind}) revised from {prior.id}; written to {out_path}")
     if verdict is not None:
         print(f"Gate: composite={verdict['composite']} verdict={verdict['verdict']}")
         for veto in verdict.get("vetoes", []):
@@ -556,6 +1009,117 @@ def _cmd_test_copy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_run(args: argparse.Namespace) -> int:
+    """Run the full pipeline end to end: brief, personas, study, report, memo.
+
+    Reuses the individual command handlers so behavior stays identical to
+    running each step by hand. Prints a numbered progress line per stage and
+    finishes with the report and deliverable file paths.
+    """
+    project = args.project
+
+    print("[1/5] Generating brief ...")
+    rc = _cmd_brief(
+        argparse.Namespace(
+            project=project,
+            company=args.company,
+            goal=None,
+            evidence_query=None,
+            evidence_limit=MAX_BRIEF_EVIDENCE,
+            deep=args.deep,
+            perspectives=3,
+            turns=3,
+            dedupe=False,
+        )
+    )
+    if rc:
+        return rc
+
+    print("[2/5] Synthesizing personas ...")
+    rc = _cmd_personas_generate(
+        argparse.Namespace(
+            project=project,
+            n=args.n,
+            segments=4,
+            skip_calibration=args.skip_calibration,
+        )
+    )
+    if rc:
+        return rc
+
+    _, conn = _open(project)
+    try:
+        persona_store = PersonaStore(conn)
+        panel = persona_store.list(status="active")
+        if not panel:
+            panel = [persona for persona in persona_store.list() if persona.status != "rejected"]
+    finally:
+        conn.close()
+    if not panel:
+        raise CliError("no personas available to run the study")
+    persona_spec = ",".join(persona.id for persona in panel)
+
+    print("[3/5] Running study ...")
+    rc = _cmd_study_run(
+        argparse.Namespace(
+            project=project,
+            goal=f"{args.company} market research",
+            questions=args.questions,
+            personas=persona_spec,
+            max_probes=args.max_probes,
+            kind="interview",
+        )
+    )
+    if rc:
+        return rc
+
+    config, conn = _open(project)
+    try:
+        study = StudyStore(conn).list()[-1]
+    finally:
+        conn.close()
+
+    print("[4/5] Writing report ...")
+    rc = _cmd_study_report(argparse.Namespace(project=project, study_id=study.id, runs=args.runs))
+    if rc:
+        return rc
+    report_path = Path(config.project_dir) / "reports" / f"{study.id}.md"
+
+    print("[5/5] Generating executive memo ...")
+    rc = _cmd_deliverable_generate(
+        argparse.Namespace(
+            project=project,
+            kind="exec_memo",
+            study_ids=[study.id],
+            product=None,
+            no_gate=False,
+            personas=persona_spec,
+            evidence_query=None,
+            evidence_limit=DEFAULT_DELIVERABLE_EVIDENCE,
+            force=False,
+        )
+    )
+    if rc:
+        return rc
+
+    conn = connect(config.db_path)
+    try:
+        deliverable = DeliverableStore(conn).latest("exec_memo")
+    finally:
+        conn.close()
+    if deliverable is None:  # pragma: no cover - generate just saved one
+        raise CliError("executive memo was not saved")
+    deliverable_path = (
+        Path(config.project_dir)
+        / "deliverables"
+        / _deliverable_filename("exec_memo", deliverable, force=False)
+    )
+
+    print(f"Report:      {report_path}")
+    print(f"Deliverable: {deliverable_path}")
+    return 0
+
+
 # --------------------------------------------------------------------------- #
 # Parser construction
 # --------------------------------------------------------------------------- #
@@ -613,6 +1177,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest_hn.set_defaults(func=_cmd_ingest_hn)
 
+    ingest_reddit = ingest_sub.add_parser("reddit", parents=[common], help="ingest a Reddit search")
+    ingest_reddit.add_argument("--query", required=True, help="search query")
+    ingest_reddit.add_argument("--subreddit", default=None, help="restrict to a subreddit")
+    ingest_reddit.add_argument(
+        "--limit", type=int, default=30, help="max hits (default: %(default)s)"
+    )
+    ingest_reddit.set_defaults(func=_cmd_ingest_reddit)
+
+    ingest_github = ingest_sub.add_parser("github", parents=[common], help="ingest a GitHub search")
+    ingest_github.add_argument("--query", required=True, help="search query")
+    ingest_github.add_argument(
+        "--kind",
+        choices=["issues", "repos"],
+        default="issues",
+        help="search kind (default: %(default)s)",
+    )
+    ingest_github.add_argument(
+        "--limit", type=int, default=30, help="max hits (default: %(default)s)"
+    )
+    ingest_github.set_defaults(func=_cmd_ingest_github)
+
     # brief
     brief_parser = commands.add_parser("brief", parents=[common], help="generate a market brief")
     brief_parser.add_argument("--company", required=True, help="company name or description")
@@ -627,6 +1212,26 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=MAX_BRIEF_EVIDENCE,
         help="max evidence items to ground the brief (default: %(default)s)",
+    )
+    brief_parser.add_argument(
+        "--deep", action="store_true", help="run the multi-stage deep-brief pipeline"
+    )
+    brief_parser.add_argument(
+        "--perspectives",
+        type=int,
+        default=3,
+        help="research perspectives for a deep brief (default: %(default)s)",
+    )
+    brief_parser.add_argument(
+        "--turns",
+        type=int,
+        default=3,
+        help="conversation turns per perspective for a deep brief (default: %(default)s)",
+    )
+    brief_parser.add_argument(
+        "--dedupe",
+        action="store_true",
+        help="run a whole-document dedupe pass on a deep brief",
     )
     brief_parser.set_defaults(func=_cmd_brief)
 
@@ -734,7 +1339,39 @@ def build_parser() -> argparse.ArgumentParser:
         default="active",
         help="'active' or a comma-separated list of persona ids (default: active)",
     )
+    deliverable_generate.add_argument(
+        "--evidence-query", default=None, help="evidence search query for grounding"
+    )
+    deliverable_generate.add_argument(
+        "--evidence-limit",
+        type=int,
+        default=DEFAULT_DELIVERABLE_EVIDENCE,
+        help="max evidence items to ground the deliverable (default: %(default)s)",
+    )
+    deliverable_generate.add_argument(
+        "--force",
+        action="store_true",
+        help="export a BLOCK verdict under the normal filename",
+    )
     deliverable_generate.set_defaults(func=_cmd_deliverable_generate)
+
+    deliverable_revise = deliverable_sub.add_parser(
+        "revise", parents=[common], help="revise a prior deliverable against a panel study"
+    )
+    deliverable_revise.add_argument("deliverable_id", help="prior deliverable id")
+    deliverable_revise.add_argument(
+        "--study", required=True, help="panel study id to source revision themes from"
+    )
+    deliverable_revise.add_argument("--product", default=None, help="product name")
+    deliverable_revise.add_argument(
+        "--no-gate", action="store_true", dest="no_gate", help="skip the quality gate"
+    )
+    deliverable_revise.add_argument(
+        "--force",
+        action="store_true",
+        help="export a BLOCK verdict under the normal filename",
+    )
+    deliverable_revise.set_defaults(func=_cmd_deliverable_revise)
 
     deliverable_list = deliverable_sub.add_parser(
         "list", parents=[common], help="list saved deliverables"
@@ -773,6 +1410,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     test_copy.add_argument("--goal", default="Reaction test", help="panel-test goal")
     test_copy.set_defaults(func=_cmd_test_copy)
+
+    # run
+    run_parser = commands.add_parser(
+        "run", parents=[common], help="run the full pipeline end to end"
+    )
+    run_parser.add_argument("--company", required=True, help="company name or description")
+    run_parser.add_argument("--questions", required=True, help="questions file, one per line")
+    run_parser.add_argument(
+        "-n", type=int, default=4, dest="n", help="personas to synthesize (default: %(default)s)"
+    )
+    run_parser.add_argument(
+        "--deep", action="store_true", help="use the deep-brief pipeline for the brief stage"
+    )
+    run_parser.add_argument(
+        "--skip-calibration", action="store_true", help="skip the persona calibration gate"
+    )
+    run_parser.add_argument(
+        "--runs", type=int, default=3, help="independent coding runs (default: %(default)s)"
+    )
+    run_parser.add_argument(
+        "--max-probes",
+        type=int,
+        default=2,
+        dest="max_probes",
+        help="max follow-up probes per question (default: %(default)s)",
+    )
+    run_parser.set_defaults(func=_cmd_run)
 
     return parser
 

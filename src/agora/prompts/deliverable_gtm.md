@@ -15,6 +15,10 @@ the brief, and state the evidence behind each recommendation.
 
 {{personas}}
 
+## Evidence (tagged [E:<id>])
+
+{{evidence}}
+
 ## What to produce (markdown)
 
 1. Launch tier selection: choose Tier 1 (major: new product, pivot, or rebrand),
@@ -28,7 +32,13 @@ the brief, and state the evidence behind each recommendation.
    - Community-led: adoption spreads through a community or network
    Explain why the personas point to this motion (buying behavior, reachability,
    willingness to self-serve), citing (persona: NAME).
-3. Channels and sequencing appropriate to the chosen tier and motion.
+3. Phases and sequencing: render as a markdown table with columns: channel,
+   numeric target, decision date, kill-or-pivot criterion. Appropriate to the
+   chosen tier and motion.
+
+[E:] tags may only support claims that restate the tagged snippet. Persona claims
+cite (persona: NAME). Unevidenced business facts (capital requirements, market
+size) are banned unless tagged [assumption: ...].
 
 Do not use em dashes. Do not invent facts about the personas.
 

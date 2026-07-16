@@ -154,13 +154,22 @@ def test_full_pipeline_end_to_end(conn, tmp_path: Path) -> None:
     llm.push(
         json.dumps(
             {
+                "title": "Price is the deciding factor",
+                "governing_thought": "Buyers gate the purchase on price above all else.",
                 "executive_summary": "Pricing is the dominant concern.",
+                "pillars": [
+                    {
+                        "label": "Pricing",
+                        "governing_line": "Price drives the decision.",
+                        "theme_numbers": [1],
+                    }
+                ],
                 "theme_narratives": {"Price sensitivity": "Respondents balk at the price."},
                 "recommendations": ["Validate the price point with real users."],
             }
         )
     )
-    report = write_report(llm, study, active, themes, saturation)
+    report = write_report(llm, study, active, themes, saturation, runs=2)
 
     # The verbatim quote and its transcript-anchored citation reach the report.
     assert "price is too high" in report.markdown

@@ -11,6 +11,10 @@ You must:
   - Anchor every theme in verbatim quotes copied character for character from the
     transcript turns. Never paraphrase, summarize, or invent quote text.
   - Prefer themes that recur across multiple respondents over one-off remarks.
+  - Never state in a description how many respondents share the theme (for
+    example "both personas", "all respondents", "most participants"). Those
+    counts are computed downstream from the surviving quotes; describe the idea,
+    not its prevalence.
   - If no meaningful theme is present, return an empty list.
   - Output JSON only, with no extra text or markdown fences.
 

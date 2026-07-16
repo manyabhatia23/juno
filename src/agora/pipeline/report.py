@@ -11,6 +11,7 @@ every quote a reader sees is provably code-injected and never model-generated.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -174,6 +175,298 @@ def _render_quote(quote: dict[str, Any], persona_names: dict[str, str]) -> str:
     return f"{rendered_quote}\n>\n> ({name}, T{turn_idx})"
 
 
+_EM_DASH_RE = re.compile(r"\s*\u2014\s*")
+_COLLECTIVE_RE = re.compile(r"\b(?:both|all|every)\b", re.IGNORECASE)
+
+
+def _normalize_dashes(text: str) -> str:
+    """Replace em dashes with commas in writer-supplied prose.
+
+    Parameters
+    ----------
+    text : str
+        Prose that may contain em dashes.
+
+    Returns
+    -------
+    str
+        The prose with each em dash (and its surrounding whitespace) collapsed
+        to a comma and a single space.
+    """
+    return _EM_DASH_RE.sub(", ", text)
+
+
+def _reconcile_support(text: str, support: int) -> str:
+    """Drop collective-quantifier sentences that contradict single support.
+
+    When a theme is grounded in only one persona, prose that says "both",
+    "all", or "every" respondent contradicts the computed support count. Any
+    sentence carrying one of those words is dropped so the narrative and the
+    statistics never disagree.
+
+    Parameters
+    ----------
+    text : str
+        A description or narrative sentence block.
+    support : int
+        Number of distinct personas grounding the theme.
+
+    Returns
+    -------
+    str
+        The text unchanged unless ``support == 1`` and it uses a collective
+        quantifier, in which case the offending sentences are removed.
+    """
+    if support != 1 or not text or not _COLLECTIVE_RE.search(text):
+        return text
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    kept = [sentence for sentence in sentences if not _COLLECTIVE_RE.search(sentence)]
+    return " ".join(kept).strip()
+
+
+def _group_into_pillars(
+    ordered_themes: Sequence[Theme],
+    pillars_raw: object,
+) -> list[dict[str, Any]]:
+    """Resolve model-proposed pillar groupings into a MECE partition of themes.
+
+    Every theme is assigned to exactly one pillar: the first model-declared
+    pillar that claims a theme number wins any duplicate claim (code enforces
+    mutual exclusivity even when the model's JSON is not itself ME). Any theme
+    number the model leaves unassigned is collected into a final,
+    code-generated "Additional Findings" pillar so no theme is silently dropped
+    (code enforces collective exhaustiveness).
+
+    Parameters
+    ----------
+    ordered_themes : Sequence[Theme]
+        Themes in their rendered order; numbered from 1.
+    pillars_raw : object
+        The writer's proposed ``pillars`` value (validated here).
+
+    Returns
+    -------
+    list[dict]
+        Pillars, each ``{"label", "governing_line", "theme_numbers"}``, that
+        together partition every theme number exactly once.
+    """
+    numbered = {str(i): theme for i, theme in enumerate(ordered_themes, start=1)}
+    claimed: set[str] = set()
+    pillars: list[dict[str, Any]] = []
+    if isinstance(pillars_raw, list):
+        for raw in pillars_raw:
+            if not isinstance(raw, dict):
+                continue
+            label = str(raw.get("label", "")).strip() or "Untitled pillar"
+            governing_line = str(raw.get("governing_line", "")).strip()
+            numbers: list[str] = []
+            theme_numbers = raw.get("theme_numbers")
+            if isinstance(theme_numbers, list):
+                for number in theme_numbers:
+                    key = str(number)
+                    if key in numbered and key not in claimed:
+                        numbers.append(key)
+                        claimed.add(key)
+            if numbers:
+                pillars.append(
+                    {"label": label, "governing_line": governing_line, "theme_numbers": numbers}
+                )
+    leftover = [key for key in numbered if key not in claimed]
+    if leftover:
+        pillars.append(
+            {"label": "Additional Findings", "governing_line": "", "theme_numbers": leftover}
+        )
+    return pillars
+
+
+def _cell(value: object) -> str:
+    """Render a table cell: normalize dashes, escape pipes, flatten newlines."""
+    text = _normalize_dashes(str(value).strip())
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _recommendations_table(recommendations: Sequence[Any]) -> str:
+    """Render recommendations as a rank-sorted markdown table.
+
+    Each recommendation is an object with ``action``, ``driven_by``,
+    ``priority_rank``, ``first_step``, ``success_metric``, ``kill_criterion``,
+    and ``owner_role``. Legacy plain-string recommendations are wrapped as an
+    ``action`` with an unspecified rank so older writers still render.
+
+    Parameters
+    ----------
+    recommendations : Sequence[Any]
+        Recommendation objects or bare strings.
+
+    Returns
+    -------
+    str
+        A markdown table sorted by ascending priority rank.
+    """
+    columns = [
+        "Rank",
+        "Action",
+        "Driven by",
+        "First step",
+        "Success metric",
+        "Kill criterion",
+        "Owner",
+    ]
+    prepared: list[tuple[int, int, str, dict[str, Any]]] = []
+    for index, rec in enumerate(recommendations):
+        item = rec if isinstance(rec, dict) else {"action": str(rec)}
+        try:
+            rank_value = int(item.get("priority_rank"))  # type: ignore[arg-type]
+            rank_display = str(rank_value)
+        except (TypeError, ValueError):
+            rank_value = 10_000 + index
+            rank_display = "-"
+        prepared.append((rank_value, index, rank_display, item))
+    prepared.sort(key=lambda entry: (entry[0], entry[1]))
+
+    rows = [
+        "| " + " | ".join(columns) + " |",
+        "| " + " | ".join("---" for _ in columns) + " |",
+    ]
+    for _rank_value, _index, rank_display, item in prepared:
+        driven = item.get("driven_by", "")
+        if isinstance(driven, (list, tuple)):
+            driven = ", ".join(str(entry) for entry in driven)
+        cells = [
+            rank_display,
+            _cell(item.get("action", "")),
+            _cell(driven),
+            _cell(item.get("first_step", "")),
+            _cell(item.get("success_metric", "")),
+            _cell(item.get("kill_criterion", "")),
+            _cell(item.get("owner_role", "")),
+        ]
+        rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join(rows)
+
+
+def _support_matrix(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
+    """Render a theme-by-persona support matrix from code.
+
+    Rows are numbered themes; columns are persona names. A check mark marks
+    every persona that grounds the theme through at least one quote. The matrix
+    is derived entirely from ``theme.quotes``, never from model output.
+
+    Parameters
+    ----------
+    themes : Sequence[Theme]
+        Themes in rendered order.
+    personas : Sequence[Persona]
+        Personas enrolled in the study, used as columns.
+
+    Returns
+    -------
+    str
+        A markdown table mapping themes to the personas that support them.
+    """
+    header = ["Theme"] + [persona.name for persona in personas]
+    rows = [
+        "| " + " | ".join(_cell(column) for column in header) + " |",
+        "| " + " | ".join("---" for _ in header) + " |",
+    ]
+    for index, theme in enumerate(themes, start=1):
+        covered = {quote.get("persona_id", "") for quote in theme.quotes}
+        cells = [_cell(f"{index}. {theme.label}")]
+        cells.extend("\u2713" if persona.id in covered else "" for persona in personas)
+        rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join(rows)
+
+
+def _limitations_section(
+    study: Study,
+    personas: Sequence[Persona],
+    themes: Sequence[Theme],
+    runs: int,
+    saturation: list[int],
+) -> str:
+    """Build the report's Limitations section from actual study statistics.
+
+    Unlike the frozen :data:`LIMITATIONS_MD` boilerplate (still exported for
+    deliverables), this section states the study's real exposure: persona
+    count, coding runs, per-persona calibration adherence and consistency when
+    recorded, segments covered, and an honest saturation caveat.
+
+    Parameters
+    ----------
+    study : Study
+        The study being reported on.
+    personas : Sequence[Persona]
+        Personas enrolled in the study.
+    themes : Sequence[Theme]
+        Coded themes surfaced for the study.
+    runs : int
+        Number of independent coding runs.
+    saturation : list[int]
+        Saturation curve; its length is the interview count.
+
+    Returns
+    -------
+    str
+        The rendered ``## Limitations`` section.
+    """
+    n_personas = len(personas)
+    n_interviews = len(saturation)
+    lines = [
+        "## Limitations",
+        "",
+        (
+            f"These findings come from a synthetic {study.kind} study of "
+            f"{n_personas} persona(s), not real people, coded across {runs} "
+            f"independent coding run(s) into {len(themes)} theme(s). Treat every "
+            "theme as a hypothesis to test, not evidence of real user needs."
+        ),
+    ]
+
+    segment_ids = sorted({persona.segment_id for persona in personas if persona.segment_id})
+    if segment_ids:
+        lines.append("")
+        lines.append(f"Segments covered: {len(segment_ids)}.")
+
+    calibration_lines: list[str] = []
+    for persona in personas:
+        calibration = persona.calibration or {}
+        adherence = calibration.get("adherence")
+        consistency = calibration.get("consistency")
+        if adherence is None and consistency is None:
+            continue
+        scores: list[str] = []
+        if adherence is not None:
+            scores.append(f"adherence {float(adherence):.2f}")
+        if consistency is not None:
+            scores.append(f"consistency {float(consistency):.2f}")
+        calibration_lines.append(f"- {persona.name}: {', '.join(scores)}")
+    if calibration_lines:
+        lines.append("")
+        lines.append("Per-persona calibration:")
+        lines.extend(calibration_lines)
+
+    lines.append("")
+    if n_interviews < 3:
+        lines.append(
+            "With fewer than 3 interviews, saturation cannot be assessed; treat "
+            "the theme list as non-exhaustive."
+        )
+    else:
+        lines.append(
+            f"Saturation was tracked across {n_interviews} interviews; see the "
+            "Saturation section above."
+        )
+
+    lines.append("")
+    lines.append(
+        "LLM-driven respondents tend to compress extreme opinions toward the "
+        "middle (a limitation documented in the TinyTroupe empirical validation "
+        "work) and can drift toward sycophantic, agreeable answers. Validate "
+        "these findings with real participants before any high-stakes decision."
+    )
+    return "\n".join(lines)
+
+
 def write_report(
     llm: LLM,
     study: Study,
@@ -182,13 +475,21 @@ def write_report(
     saturation: list[int],
     *,
     segment_names: Mapping[str, str] | None = None,
+    runs: int = 3,
 ) -> Report:
-    """Assemble the consolidated markdown report for a study.
+    """Assemble the consolidated pyramid-principle report for a study.
 
     The document skeleton, method section, persona roster, saturation sentence,
-    per-theme statistics, verbatim quotes, and limitations are built in code. The
-    LLM is called exactly once to produce the executive summary, per-theme
-    narratives, and recommendations; quotes are always injected from code.
+    per-theme statistics, verbatim quotes, support matrix, and limitations are
+    built in code. The LLM is called exactly once to produce a findings-led
+    title, a governing thought, an executive summary, the pillar grouping,
+    per-theme narratives, and structured recommendations; quotes are always
+    injected from code and never model-generated.
+
+    Findings are grouped into MECE pillars (a governing thought at the top, a
+    key line of pillars below, each theme nested one level deeper), matching the
+    Minto Pyramid Principle. Agreement is reported as raw run counts, never a
+    percentage, and prose is reconciled against the computed support counts.
 
     Parameters
     ----------
@@ -204,6 +505,9 @@ def write_report(
         Saturation curve from :func:`agora.pipeline.analysis.saturation_curve`.
     segment_names : Mapping[str, str], optional
         Segment id to name mapping used in the roster table.
+    runs : int, optional
+        Number of coding runs that produced the themes, by default ``3``. Used
+        to render the raw "seen in k/N" agreement counts and the method line.
 
     Returns
     -------
@@ -212,6 +516,7 @@ def write_report(
     """
     persona_names = {persona.id: persona.name for persona in personas}
     ordered_themes = sorted(themes, key=lambda theme: (-theme.agreement, -theme.support))
+    numbered = {str(i): theme for i, theme in enumerate(ordered_themes, start=1)}
 
     payload = _theme_payload(ordered_themes, persona_names)
     writer_prompt = render_prompt(
@@ -223,26 +528,47 @@ def write_report(
     written = llm.complete_json(
         writer_prompt,
         role="writer",
-        required_keys=("executive_summary", "theme_narratives", "recommendations"),
+        required_keys=(
+            "title",
+            "governing_thought",
+            "executive_summary",
+            "pillars",
+            "theme_narratives",
+            "recommendations",
+        ),
     )
 
+    title = ""
+    governing_thought = ""
     executive_summary = ""
     theme_narratives: dict[str, Any] = {}
     recommendations: list[Any] = []
+    pillars_raw: object = None
     if isinstance(written, dict):
-        executive_summary = str(written.get("executive_summary", "")).strip()
+        title = _normalize_dashes(str(written.get("title", "")).strip())
+        governing_thought = _normalize_dashes(str(written.get("governing_thought", "")).strip())
+        executive_summary = _normalize_dashes(str(written.get("executive_summary", "")).strip())
         narratives = written.get("theme_narratives")
         if isinstance(narratives, dict):
             theme_narratives = narratives
         recs = written.get("recommendations")
         if isinstance(recs, list):
             recommendations = recs
+        pillars_raw = written.get("pillars")
+
+    pillars = _group_into_pillars(ordered_themes, pillars_raw)
 
     date = utcnow()
-    parts: list[str] = [
-        f"# Market research report: {study.goal}",
-        f"_Generated {date}. Synthetic {study.kind} study._",
-    ]
+    generated = f"_Generated {date}. Synthetic {study.kind} study._"
+    if title:
+        parts: list[str] = [f"# {title}\n\n_{study.goal}_\n\n{generated}"]
+    else:
+        parts = [f"# Market research report: {study.goal}\n\n{generated}"]
+
+    answer = governing_thought or "Not provided."
+    parts.append(
+        f"> **Answer:** {answer}\n>\n> Synthetic panel (n={len(personas)}), directional only"
+    )
 
     if executive_summary:
         parts.append("## Executive summary\n\n" + executive_summary)
@@ -253,11 +579,13 @@ def write_report(
         f"- Study type: {study.kind}",
         f"- Goal: {study.goal}",
         f"- Personas interviewed: {len(personas)}",
+        f"- Coding runs: {runs}",
         f"- Discussion guide length: {len(study.guide)} question(s)",
         (
-            "- Coding: themes were extracted across independent coding runs. "
-            "**Agreement** is the fraction of runs in which a theme appeared; "
-            "**support** is the number of distinct personas quoted for it."
+            f"- Coding: themes were extracted across {runs} independent coding "
+            "run(s). The 'Seen in k/N coding runs' line reports how many runs "
+            "surfaced a theme; support is the number of distinct personas "
+            "quoted for it."
         ),
     ]
     parts.append("\n".join(method_lines))
@@ -266,36 +594,49 @@ def write_report(
 
     parts.append("## Saturation\n\n" + _saturation_sentence(saturation))
 
-    findings: list[str] = ["## Findings"]
-    if not ordered_themes:
+    findings: list[str] = ["## Key Line"]
+    if not pillars:
         findings.append("No themes met the verbatim grounding bar for this study.")
-    for index, theme in enumerate(ordered_themes, start=1):
-        section = [
-            f"### {theme.label}",
-            "",
-            f"Agreement: {theme.agreement:.0%} | Support: {theme.support} persona(s)",
-        ]
-        if theme.description:
-            section.append("")
-            section.append(theme.description)
-        narrative = str(theme_narratives.get(str(index), "")).strip()
-        if narrative:
-            section.append("")
-            section.append(narrative)
-        for quote in theme.quotes:
-            section.append("")
-            section.append(_render_quote(quote, persona_names))
-        findings.append("\n".join(section))
+    for pillar in pillars:
+        header = f"### {pillar['label']}"
+        if pillar["governing_line"]:
+            header += f"\n\n{_normalize_dashes(pillar['governing_line'])}"
+        findings.append(header)
+        for number in pillar["theme_numbers"]:
+            theme = numbered[number]
+            seen = max(0, min(runs, int(round(theme.agreement * runs))))
+            section = [
+                f"#### {theme.label}",
+                "",
+                f"Seen in {seen}/{runs} coding runs | Support: {theme.support} persona(s)",
+            ]
+            narrative = _normalize_dashes(str(theme_narratives.get(number, "")).strip())
+            narrative = _reconcile_support(narrative, theme.support)
+            if narrative:
+                section.append("")
+                section.append(narrative)
+            elif theme.description:
+                description = _reconcile_support(theme.description, theme.support)
+                if description:
+                    section.append("")
+                    section.append(description)
+            for quote in theme.quotes:
+                section.append("")
+                section.append(_render_quote(quote, persona_names))
+            findings.append("\n".join(section))
     parts.append("\n\n".join(findings))
 
-    rec_lines = ["## Recommendations"]
+    if ordered_themes:
+        parts.append("## Theme support matrix\n\n" + _support_matrix(ordered_themes, personas))
+
+    rec_lines = ["## Recommendations", ""]
     if recommendations:
-        rec_lines.extend(f"- {str(rec).strip()}" for rec in recommendations)
+        rec_lines.append(_recommendations_table(recommendations))
     else:
         rec_lines.append("No recommendations were generated.")
     parts.append("\n".join(rec_lines))
 
-    parts.append(LIMITATIONS_MD.strip())
+    parts.append(_limitations_section(study, personas, ordered_themes, runs, saturation))
 
     markdown = "\n\n".join(parts) + "\n"
     return Report(id=new_id("rep"), study_id=study.id, markdown=markdown)

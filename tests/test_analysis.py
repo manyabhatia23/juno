@@ -111,6 +111,7 @@ def _coding_llm() -> FakeLLM:
                     "turn_idx": 1,
                     "text": "pay more for better support",
                 },
+                {"transcript_id": "t1", "turn_idx": 1, "text": "too high for me"},
                 {
                     "transcript_id": "t1",
                     "turn_idx": 1,
@@ -128,6 +129,20 @@ def _coding_llm() -> FakeLLM:
     return FakeLLM([json.dumps(run0), json.dumps(run1), json.dumps(run2), json.dumps(merge)])
 
 
+def _writer_json(**overrides: object) -> str:
+    """Return a scripted report_writer response carrying the six pyramid keys."""
+    base: dict[str, object] = {
+        "title": "Findings led headline",
+        "governing_thought": "Conditional go: price clears only with proof.",
+        "executive_summary": "",
+        "pillars": [],
+        "theme_narratives": {},
+        "recommendations": [],
+    }
+    base.update(overrides)
+    return json.dumps(base)
+
+
 def test_verbatim_guard_drops_fabricated_quotes_and_themes() -> None:
     """Fabricated quotes are dropped pre and post merge; empty themes vanish."""
     llm = _coding_llm()
@@ -141,7 +156,7 @@ def test_verbatim_guard_drops_fabricated_quotes_and_themes() -> None:
     assert theme.label == "Price sensitivity"
 
     quote_texts = {quote["text"] for quote in theme.quotes}
-    assert quote_texts == {"price is too high", "pay more for better support"}
+    assert quote_texts == {"price is too high", "too high for me", "pay more for better support"}
     assert "a fabricated post merge quote" not in quote_texts
     assert all(t.label != "Ghost theme" for t in themes)
 
@@ -216,6 +231,57 @@ def test_agreement_derived_from_quote_anchors_not_reported_source() -> None:
 
     assert len(themes) == 1
     assert themes[0].agreement == pytest.approx(0.5)
+
+
+def test_agreement_distinguishes_quotes_from_the_same_turn() -> None:
+    """Two different snippets from one turn are distinct cross-run evidence."""
+    transcript = Transcript(
+        id="t1",
+        study_id="stu_1",
+        persona_id="p1",
+        turns=[
+            {"role": "moderator", "text": "How do you feel about it?"},
+            {"role": "persona", "text": "The price is too high and the support is weak."},
+        ],
+    )
+    run0 = [
+        {
+            "label": "Price",
+            "description": "Cost matters.",
+            "quotes": [{"transcript_id": "t1", "turn_idx": 1, "text": "price is too high"}],
+        }
+    ]
+    run1 = [
+        {
+            "label": "Support",
+            "description": "Support matters.",
+            "quotes": [{"transcript_id": "t1", "turn_idx": 1, "text": "support is weak"}],
+        }
+    ]
+    # Both merged themes falsely claim both runs in "source"; anchors must win.
+    both_source = [{"run": 0, "label": "Price"}, {"run": 1, "label": "Support"}]
+    merge = [
+        {
+            "label": "Price",
+            "description": "Price is high.",
+            "source": both_source,
+            "quotes": [{"transcript_id": "t1", "turn_idx": 1, "text": "price is too high"}],
+        },
+        {
+            "label": "Support",
+            "description": "Support is weak.",
+            "source": both_source,
+            "quotes": [{"transcript_id": "t1", "turn_idx": 1, "text": "support is weak"}],
+        },
+    ]
+    llm = FakeLLM([json.dumps(run0), json.dumps(run1), json.dumps(merge)])
+
+    themes = code_transcripts(llm, _study(), [transcript], [_persona("p1", "Alice")], runs=2)
+
+    assert len(themes) == 2
+    by_label = {theme.label: theme for theme in themes}
+    assert by_label["Price"].agreement == pytest.approx(0.5)
+    assert by_label["Support"].agreement == pytest.approx(0.5)
 
 
 def test_agreement_fallback_filters_out_of_range_runs() -> None:
@@ -388,78 +454,101 @@ def test_saturation_curve_hand_built() -> None:
     assert saturation_curve([a, b, c, d, e], order) == [1, 3, 4]
 
 
-def test_write_report_injects_quotes_from_code() -> None:
-    """The report shows verbatim quotes and citations; the LLM is called once."""
-    study = _study()
-    personas = [_persona("p1", "Alice", segment_id="seg_1")]
-    theme = Theme(
+def _report_theme(
+    label: str = "Price sensitivity",
+    description: str = "Cost matters.",
+    *,
+    support: int = 1,
+    agreement: float = 1.0,
+    persona_id: str = "p1",
+    text: str = "too high for me",
+) -> Theme:
+    """Build a single-quote theme for report-rendering tests."""
+    return Theme(
         id="thm_1",
         study_id="stu_1",
-        label="Price sensitivity",
-        description="Cost matters.",
-        quotes=[
+        label=label,
+        description=description,
+        quotes=[{"persona_id": persona_id, "transcript_id": "t1", "turn_idx": 1, "text": text}],
+        support=support,
+        agreement=agreement,
+    )
+
+
+def test_write_report_injects_quotes_from_code() -> None:
+    """The report shows verbatim quotes and pyramid structure; LLM called once."""
+    study = _study()
+    personas = [_persona("p1", "Alice", segment_id="seg_1")]
+    theme = _report_theme(text="the price is too high")
+    writer_response = _writer_json(
+        title="Price is the blocker",
+        governing_thought="Conditional go: pricing is the deciding factor.",
+        executive_summary="Pricing is the dominant concern.",
+        pillars=[
+            {"label": "Pricing", "governing_line": "Pricing blocks trial.", "theme_numbers": ["1"]}
+        ],
+        theme_narratives={"1": "So what: respondents balk at the price."},
+        recommendations=[
             {
-                "persona_id": "p1",
-                "transcript_id": "t1",
-                "turn_idx": 1,
-                "text": "the price is too high",
+                "action": "Validate the price point with real users.",
+                "driven_by": ["1"],
+                "priority_rank": 1,
+                "first_step": "Run a 20 person willingness-to-pay test.",
+                "success_metric": "Conversion at the target price.",
+                "kill_criterion": "Fewer than 20 percent accept.",
+                "owner_role": "Product marketing.",
             }
         ],
-        support=1,
-        agreement=1.0,
     )
-    writer_response = {
-        "executive_summary": "Pricing is the dominant concern.",
-        "theme_narratives": {"1": "Respondents balk at the price."},
-        "recommendations": ["Validate the price point with real users."],
-    }
-    llm = FakeLLM([json.dumps(writer_response)])
+    llm = FakeLLM([writer_response])
 
     report = write_report(llm, study, personas, [theme], saturation=[1])
 
     assert "the price is too high" in report.markdown
     assert "(Alice, T1)" in report.markdown
     assert "## Limitations" in report.markdown
-    assert LIMITATIONS_MD.strip() in report.markdown
     assert report.study_id == "stu_1"
     assert len(llm.calls) == 1
-    assert "Respondents balk at the price." in report.markdown
+    assert "So what: respondents balk at the price." in report.markdown
+    assert "# Price is the blocker" in report.markdown
+    assert "**Answer:** Conditional go: pricing is the deciding factor." in report.markdown
+    assert "Synthetic panel (n=1), directional only" in report.markdown
+    assert "## Key Line" in report.markdown
+    assert "### Pricing" in report.markdown
+    assert "#### Price sensitivity" in report.markdown
+    assert (
+        "| Rank | Action | Driven by | First step | Success metric | Kill criterion | Owner |"
+        in (report.markdown)
+    )
+    assert "Validate the price point with real users." in report.markdown
     writer_prompt = llm.calls[0]["prompt"]
     assert "<<<THEMES>>>" in writer_prompt
     assert '"number": "1"' in writer_prompt
+
+
+def test_write_report_requires_new_writer_keys() -> None:
+    """The writer contract now requires the pyramid keys."""
+    from agora.llm.base import LLMError
+
+    study = _study()
+    personas = [_persona("p1", "Alice")]
+    theme = _report_theme()
+    legacy = json.dumps({"executive_summary": "x", "theme_narratives": {}, "recommendations": []})
+    llm = FakeLLM([legacy])
+    with pytest.raises(LLMError):
+        write_report(llm, study, personas, [theme], saturation=[1])
 
 
 def test_write_report_prefixes_every_multiline_quote_line() -> None:
     """Multi-line quotes keep every text line inside the blockquote."""
     study = _study()
     personas = [_persona("p1", "Alice")]
-    theme = Theme(
-        id="thm_1",
-        study_id="stu_1",
+    theme = _report_theme(
         label="Detailed concern",
         description="The concern has two parts.",
-        quotes=[
-            {
-                "persona_id": "p1",
-                "transcript_id": "t1",
-                "turn_idx": 1,
-                "text": "First line of evidence\nSecond line of evidence",
-            }
-        ],
-        support=1,
-        agreement=1.0,
+        text="First line of evidence\nSecond line of evidence",
     )
-    llm = FakeLLM(
-        [
-            json.dumps(
-                {
-                    "executive_summary": "",
-                    "theme_narratives": {"1": "The concern spans two points."},
-                    "recommendations": [],
-                }
-            )
-        ]
-    )
+    llm = FakeLLM([_writer_json(theme_narratives={"1": "So what: the concern spans two points."})])
 
     report = write_report(llm, study, personas, [theme], saturation=[1])
 
@@ -468,27 +557,185 @@ def test_write_report_prefixes_every_multiline_quote_line() -> None:
 
 
 def test_write_report_missing_narrative_keeps_section() -> None:
-    """A theme with no LLM narrative still gets a rendered section."""
+    """A theme with no LLM narrative still renders, showing its description."""
     study = _study()
     personas = [_persona("p1", "Alice")]
-    theme = Theme(
-        id="thm_1",
-        study_id="stu_1",
-        label="Onboarding friction",
-        description="Setup is hard.",
-        quotes=[
-            {"persona_id": "p1", "transcript_id": "t1", "turn_idx": 1, "text": "too high for me"}
-        ],
-        support=1,
-        agreement=0.5,
-    )
-    llm = FakeLLM(
-        [json.dumps({"executive_summary": "", "theme_narratives": {}, "recommendations": []})]
-    )
+    theme = _report_theme(label="Onboarding friction", description="Setup is hard.", agreement=0.5)
+    llm = FakeLLM([_writer_json()])
 
     report = write_report(llm, study, personas, [theme], saturation=[1])
-    assert "### Onboarding friction" in report.markdown
+    assert "#### Onboarding friction" in report.markdown
+    assert "Setup is hard." in report.markdown
     assert "too high for me" in report.markdown
+
+
+def test_write_report_renders_raw_run_counts_not_percentages() -> None:
+    """Agreement is shown as raw k/N run counts, never a percentage."""
+    study = _study()
+    personas = [_persona("p1", "Alice"), _persona("p2", "Bob")]
+    theme = _report_theme(support=1, agreement=0.5, text="too high")
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(llm, study, personas, [theme], saturation=[1, 2], runs=2)
+
+    assert "Seen in 1/2 coding runs | Support: 1 persona(s)" in report.markdown
+    assert "Agreement:" not in report.markdown
+    assert "- Coding runs: 2" in report.markdown
+
+
+def test_write_report_groups_themes_into_pillars() -> None:
+    """Duplicate pillar claims resolve to one owner; leftovers are collected."""
+    study = _study()
+    personas = [_persona("p1", "Alice")]
+
+    def _theme(number: int, label: str) -> Theme:
+        return Theme(
+            id=f"thm_{number}",
+            study_id="stu_1",
+            label=label,
+            description="",
+            quotes=[
+                {"persona_id": "p1", "transcript_id": "t1", "turn_idx": 1, "text": "a quote here"}
+            ],
+            support=1,
+            agreement=1.0,
+        )
+
+    themes = [_theme(1, "Alpha"), _theme(2, "Beta"), _theme(3, "Gamma"), _theme(4, "Delta")]
+    writer = _writer_json(
+        pillars=[
+            {"label": "First", "governing_line": "First matters.", "theme_numbers": ["1", "2"]},
+            {"label": "Second", "governing_line": "Second matters.", "theme_numbers": ["2", "3"]},
+        ]
+    )
+    llm = FakeLLM([writer])
+
+    report = write_report(llm, study, personas, themes, saturation=[1], runs=1)
+    md = report.markdown
+
+    assert "### First" in md
+    assert "### Second" in md
+    assert "### Additional Findings" in md
+    # Theme 2 (Beta) was claimed twice but rendered once, under First.
+    assert md.count("#### Beta") == 1
+    assert md.index("#### Beta") < md.index("### Second")
+    # Theme 4 (Delta) was unassigned and fell through to Additional Findings.
+    assert md.index("### Additional Findings") < md.index("#### Delta")
+
+
+def test_write_report_reconciles_collective_language_on_single_support() -> None:
+    """A 'both' description contradicting support 1 is reconciled away."""
+    study = _study()
+    personas = [_persona("p1", "Alice")]
+    theme = _report_theme(
+        label="Timeline doubt",
+        description="Both personas doubt the timeline. Pricing remains unclear.",
+        support=1,
+    )
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(llm, study, personas, [theme], saturation=[1], runs=1)
+
+    assert "Both personas" not in report.markdown
+    assert "Pricing remains unclear." in report.markdown
+
+
+def test_write_report_normalizes_em_dashes() -> None:
+    """Em dashes in writer prose are normalized to commas before rendering."""
+    study = _study()
+    personas = [_persona("p1", "Alice")]
+    theme = _report_theme()
+    llm = FakeLLM(
+        [_writer_json(theme_narratives={"1": "So what: pricing blocks trial\u2014publish costs."})]
+    )
+
+    report = write_report(llm, study, personas, [theme], saturation=[1], runs=1)
+
+    assert "\u2014" not in report.markdown
+    assert "pricing blocks trial, publish costs." in report.markdown
+
+
+def test_write_report_limitations_are_dynamic() -> None:
+    """Limitations name the real persona count and coding runs, not boilerplate."""
+    study = _study()
+    personas = [_persona("p1", "Alice"), _persona("p2", "Bob"), _persona("p3", "Cara")]
+    theme = _report_theme()
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(llm, study, personas, [theme], saturation=[1, 2, 3], runs=4)
+
+    assert "of 3 persona(s)" in report.markdown
+    assert "4 independent coding run(s)" in report.markdown
+    assert "saturation cannot be assessed" not in report.markdown
+    assert LIMITATIONS_MD.strip() not in report.markdown
+
+
+def test_write_report_saturation_caveat_when_fewer_than_three() -> None:
+    """With fewer than three interviews, saturation is declared unassessable."""
+    study = _study()
+    personas = [_persona("p1", "Alice")]
+    theme = _report_theme()
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(llm, study, personas, [theme], saturation=[1], runs=1)
+
+    assert "saturation cannot be assessed" in report.markdown
+
+
+def test_write_report_recommendations_table_sorts_and_wraps_legacy() -> None:
+    """Recommendation objects render as a rank-sorted table; strings still work."""
+    study = _study()
+    personas = [_persona("p1", "Alice")]
+    theme = _report_theme()
+    writer = _writer_json(
+        recommendations=[
+            {
+                "action": "Second action",
+                "priority_rank": 2,
+                "driven_by": ["1"],
+                "first_step": "b",
+                "success_metric": "m2",
+                "kill_criterion": "k2",
+                "owner_role": "o2",
+            },
+            {
+                "action": "First action",
+                "priority_rank": 1,
+                "driven_by": ["2"],
+                "first_step": "a",
+                "success_metric": "m1",
+                "kill_criterion": "k1",
+                "owner_role": "o1",
+            },
+            "A legacy plain string recommendation",
+        ]
+    )
+    llm = FakeLLM([writer])
+
+    report = write_report(llm, study, personas, [theme], saturation=[1], runs=1)
+    md = report.markdown
+
+    assert (
+        "| Rank | Action | Driven by | First step | Success metric | Kill criterion | Owner |" in md
+    )
+    assert md.index("First action") < md.index("Second action")
+    assert "A legacy plain string recommendation" in md
+    assert md.index("Second action") < md.index("A legacy plain string recommendation")
+
+
+def test_write_report_renders_support_matrix() -> None:
+    """A theme-by-persona support matrix is generated from quote persona ids."""
+    study = _study()
+    personas = [_persona("p1", "Alice"), _persona("p2", "Bob")]
+    theme = _report_theme(support=1, agreement=1.0)
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(llm, study, personas, [theme], saturation=[1, 2], runs=2)
+    md = report.markdown
+
+    assert "## Theme support matrix" in md
+    assert "| Theme | Alice | Bob |" in md
+    assert "| 1. Price sensitivity | \u2713 |  |" in md
 
 
 def test_theme_and_report_stores_roundtrip(conn) -> None:

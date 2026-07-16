@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from agora.store.personas import PersonaStore
 from agora.types import Persona
 
@@ -144,20 +146,97 @@ def test_snapshot_holds_prior_state_and_history_returns_it(conn: sqlite3.Connect
 
 
 def test_two_successive_edits_produce_two_snapshots(conn: sqlite3.Connection) -> None:
-    """Each material edit archives its own snapshot, in ascending version order."""
+    """Each material edit archives its own snapshot, in ascending version order.
+
+    Sequential editors reload the stored row (or reuse the version-updated
+    object) between saves, per the stale-save contract.
+    """
     store = PersonaStore(conn)
     store.save(
         Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"), status="draft")
     )
-    store.save(
-        Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"), status="active")
-    )
-    store.save(
-        Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"), status="rejected")
-    )
+    promoted = store.get("per_1")
+    promoted.status = "active"
+    store.save(promoted)
+    rejected = store.get("per_1")
+    rejected.status = "rejected"
+    store.save(rejected)
 
     history = store.history("per_1")
     assert [entry["version"] for entry in history] == [1, 2]
     assert [entry["snapshot"]["status"] for entry in history] == ["draft", "active"]
     assert store.get("per_1").version == 3
     assert store.get("per_1").status == "rejected"
+
+
+def test_stale_version_save_raises_without_force(conn: sqlite3.Connection) -> None:
+    """Saving a persona with a version older than the stored one is rejected."""
+    store = PersonaStore(conn)
+    store.save(Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes")))
+    assert store.get("per_1").version == 1
+
+    # A concurrent writer bumps the stored row to version 2.
+    promoted = store.get("per_1")
+    promoted.status = "active"
+    store.save(promoted)
+    assert store.get("per_1").version == 2
+
+    # This caller still holds a stale, version-1 view.
+    stale = Persona(
+        id="per_1",
+        name="Dana Reyes",
+        profile=_profile("Dana Reyes"),
+        version=1,
+        status="rejected",
+    )
+    with pytest.raises(ValueError, match="stale persona save for per_1"):
+        store.save(stale)
+
+    # The stored row is untouched by the rejected save.
+    assert store.get("per_1").version == 2
+    assert store.get("per_1").status == "active"
+
+
+def test_stale_version_save_with_force_bypasses_and_bumps(conn: sqlite3.Connection) -> None:
+    """Passing force=True lets a stale save through and it still bumps normally."""
+    store = PersonaStore(conn)
+    store.save(Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes")))
+
+    promoted = store.get("per_1")
+    promoted.status = "active"
+    store.save(promoted)
+    assert store.get("per_1").version == 2
+
+    stale = Persona(
+        id="per_1",
+        name="Dana Reyes",
+        profile=_profile("Dana Reyes"),
+        version=1,
+        status="rejected",
+    )
+    store.save(stale, force=True)
+
+    assert stale.version == 3
+    assert store.get("per_1").version == 3
+    assert store.get("per_1").status == "rejected"
+
+
+def test_equal_or_newer_version_save_is_unaffected(conn: sqlite3.Connection) -> None:
+    """A save whose version is >= the stored version never hits the stale guard."""
+    store = PersonaStore(conn)
+    store.save(Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes")))
+    assert store.get("per_1").version == 1
+
+    # version explicitly higher than stored: no ValueError, normal bump logic applies.
+    ahead = Persona(
+        id="per_1",
+        name="Dana Reyes",
+        profile=_profile("Dana Reyes"),
+        version=99,
+        status="active",
+    )
+    store.save(ahead)
+
+    assert ahead.version == 2
+    assert store.get("per_1").version == 2
+    assert store.get("per_1").status == "active"
