@@ -1,0 +1,342 @@
+"""Tests for quality gate profile selection and consulting-specific mechanics."""
+
+from __future__ import annotations
+
+import json
+
+from agora.llm.base import FakeLLM
+from agora.pipeline.gates import GATE_PROFILE_BY_KIND, run_gate
+from agora.types import Brief, Deliverable, Evidence, Persona, Theme
+
+
+def _marketing_dims(**overrides: dict[str, object]) -> str:
+    """Serialize a full marketing dimension set with optional per-dimension overrides."""
+    dims: dict[str, dict[str, object]] = {
+        "grounding": {"score": 85, "note": "", "veto": False, "veto_reason": ""},
+        "specificity": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "differentiation_truth": {"score": 75, "note": "", "veto": False, "veto_reason": ""},
+        "actionability": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "internal_consistency": {"score": 85, "note": "", "veto": False, "veto_reason": ""},
+    }
+    for name, entry in overrides.items():
+        dims[name] = entry
+    return json.dumps({"dimensions": dims})
+
+
+def _consulting_dims(**overrides: dict[str, object]) -> str:
+    """Serialize a full consulting dimension set with optional per-dimension overrides."""
+    dims: dict[str, dict[str, object]] = {
+        "answer_first": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "mece_structure": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "quantification_coverage": {"score": 99, "note": "", "veto": False, "veto_reason": ""},
+        "so_what_discipline": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "assumption_transparency": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "grounding": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "internal_consistency": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+    }
+    for name, entry in overrides.items():
+        dims[name] = entry
+    return json.dumps({"dimensions": dims})
+
+
+def _brief() -> Brief:
+    """Build a minimal cited brief."""
+    return Brief(id="bri_1", company="Acme", markdown="Acme has optimized checkout [E:e1].")
+
+
+def _persona(persona_id: str = "per_1", name: str = "Dana") -> Persona:
+    """Build a minimal persona with a TinyTroupe-shaped profile."""
+    return Persona(
+        id=persona_id,
+        name=name,
+        profile={
+            "age": 30,
+            "occupation": "engineer",
+            "role": "IC",
+            "current_tools": ["Excel"],
+        },
+    )
+
+
+def _theme() -> Theme:
+    """Build a theme grounded in one verbatim persona quote."""
+    return Theme(
+        id="the_1",
+        study_id="stu_1",
+        label="Price sensitivity",
+        description="Respondents question the value at the stated price.",
+        quotes=[
+            {
+                "persona_id": "per_1",
+                "transcript_id": "tra_1",
+                "turn_idx": 3,
+                "text": "That price is steep for what it does.",
+            }
+        ],
+        support=1,
+        agreement=1.0,
+    )
+
+
+def _evidence() -> Evidence:
+    """Build a minimal evidence row."""
+    return Evidence(
+        id="ev_1",
+        source_type="manual",
+        text="Checkout optimized for mobile.",
+        url="https://example.com",
+        title="Product Brief",
+    )
+
+
+def _deliverable(
+    kind: str = "positioning", markdown: str = "## Positioning\nWe are fast."
+) -> Deliverable:
+    """Build a minimal deliverable for gate tests."""
+    return Deliverable(id="del_1", kind=kind, markdown=markdown)
+
+
+def test_gate_profile_selected_by_kind_exec_memo_consulting() -> None:
+    """exec_memo uses the consulting profile."""
+    assert GATE_PROFILE_BY_KIND["exec_memo"] == "consulting"
+
+
+def test_gate_profile_selected_by_kind_market_sizing_consulting() -> None:
+    """market_sizing uses the consulting profile."""
+    assert GATE_PROFILE_BY_KIND["market_sizing"] == "consulting"
+
+
+def test_gate_profile_selected_by_kind_competitive_landscape_consulting() -> None:
+    """competitive_landscape uses the consulting profile."""
+    assert GATE_PROFILE_BY_KIND["competitive_landscape"] == "consulting"
+
+
+def test_gate_profile_selected_by_kind_positioning_marketing() -> None:
+    """positioning uses the marketing profile."""
+    assert GATE_PROFILE_BY_KIND["positioning"] == "marketing"
+
+
+def test_gate_profile_selected_by_kind_messaging_marketing() -> None:
+    """messaging uses the marketing profile."""
+    assert GATE_PROFILE_BY_KIND["messaging"] == "marketing"
+
+
+def test_gate_fences_brief_when_provided() -> None:
+    """When brief is provided, it is fenced into the marketing gate prompt."""
+    llm = FakeLLM()
+    llm.push(_marketing_dims())
+    deliverable = _deliverable()
+    brief = _brief()
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()], brief=brief)
+    assert "<<<BRIEF>>>" in llm.calls[0]["prompt"]
+    assert "Acme has optimized checkout" in llm.calls[0]["prompt"]
+    assert verdict["composite"] == 81
+
+
+def test_gate_fences_evidence_when_provided() -> None:
+    """When evidence is provided, it is fenced into the gate prompt."""
+    llm = FakeLLM()
+    llm.push(_marketing_dims())
+    deliverable = _deliverable()
+    evidence = [_evidence()]
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()], evidence=evidence)
+    assert "<<<EVIDENCE>>>" in llm.calls[0]["prompt"]
+    assert "Checkout optimized for mobile" in llm.calls[0]["prompt"]
+    assert verdict["composite"] == 81
+
+
+def test_gate_consulting_uses_consulting_template() -> None:
+    """The consulting profile renders the consulting gate template."""
+    llm = FakeLLM()
+    llm.push(_consulting_dims())
+    deliverable = _deliverable(kind="exec_memo", markdown="## Governing Thought\nGrow now.")
+    run_gate(llm, deliverable, [_theme()], [_persona()])
+    prompt = llm.calls[0]["prompt"]
+    assert "Consulting deliverable quality gate" in prompt
+
+
+def test_gate_consulting_quantification_override_uses_computed_score() -> None:
+    """Consulting profile overrides quantification_coverage with code-computed value.
+
+    The markdown carries four numeric tokens, two of which are followed by a
+    citation tag, so the code-computed coverage score is round(100 * 2 / 4) = 50,
+    overriding the model's self-reported 99.
+    """
+    markdown = (
+        "Revenue is $500K [E:ev_1]. Margin is 20% [assumption: industry median]. "
+        "Headcount is 10. Burn is $50K."
+    )
+    llm = FakeLLM()
+    llm.push(_consulting_dims())
+    deliverable = _deliverable(kind="exec_memo", markdown=markdown)
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["dimensions"]["quantification_coverage"]["score"] == 50
+
+
+def test_gate_consulting_quantification_override_averaged_into_composite() -> None:
+    """The code-computed quantification score replaces the model's in the composite mean."""
+    markdown = (
+        "Revenue is $500K [E:ev_1]. Margin is 20% [assumption: industry median]. "
+        "Headcount is 10. Burn is $50K."
+    )
+    llm = FakeLLM()
+    llm.push(_consulting_dims())
+    deliverable = _deliverable(kind="exec_memo", markdown=markdown)
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    # Six model dims at 80 plus the overridden 50 -> (80*6 + 50) / 7 = 75.71 -> 76.
+    assert verdict["composite"] == 76
+
+
+def test_gate_consulting_quantification_unknown_when_no_numbers() -> None:
+    """When markdown has no quantities, the model's quantification score is kept as-is."""
+    markdown = "We should focus on growth. The market is expanding."
+    llm = FakeLLM()
+    llm.push(_consulting_dims())
+    deliverable = _deliverable(kind="market_sizing", markdown=markdown)
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["dimensions"]["quantification_coverage"]["score"] == 99
+
+
+def test_gate_float_scores_averaged_then_rounded_once() -> None:
+    """Float scores are preserved and averaged before a single final rounding.
+
+    The task's canonical example (79.5 + 80.5 averaged -> 80) is checked, and the
+    stored dimension score is asserted to stay 79.5, proving no per-score
+    truncation to 79 (CodexAudit3 G5).
+    """
+    llm = FakeLLM()
+    llm.push(
+        _marketing_dims(
+            grounding={"score": 79.5, "note": "Float", "veto": False, "veto_reason": ""},
+            specificity={"score": 80.5, "note": "Float", "veto": False, "veto_reason": ""},
+            differentiation_truth={"score": 80, "note": "", "veto": False, "veto_reason": ""},
+            actionability={"score": 80, "note": "", "veto": False, "veto_reason": ""},
+            internal_consistency={"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        )
+    )
+    deliverable = _deliverable()
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["composite"] == 80
+    assert verdict["dimensions"]["grounding"]["score"] == 79.5
+
+
+def test_gate_float_scores_not_truncated_before_averaging() -> None:
+    """All-79.5 scores average to 79.5 and round to 80 (PASS), not 79 (WARN).
+
+    Under the old int-truncating behavior every 79.5 became 79, yielding a
+    composite of 79 and a WARN verdict. Preserving the float raises the mean to
+    79.5, which rounds once to 80 and passes.
+    """
+    llm = FakeLLM()
+    llm.push(
+        _marketing_dims(
+            grounding={"score": 79.5, "note": "", "veto": False, "veto_reason": ""},
+            specificity={"score": 79.5, "note": "", "veto": False, "veto_reason": ""},
+            differentiation_truth={"score": 79.5, "note": "", "veto": False, "veto_reason": ""},
+            actionability={"score": 79.5, "note": "", "veto": False, "veto_reason": ""},
+            internal_consistency={"score": 79.5, "note": "", "veto": False, "veto_reason": ""},
+        )
+    )
+    deliverable = _deliverable()
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["composite"] == 80
+    assert verdict["verdict"] == "PASS"
+
+
+def test_gate_empty_veto_reason_replaced() -> None:
+    """A veto with an empty reason gets 'no reason given'."""
+    llm = FakeLLM()
+    llm.push(
+        _marketing_dims(
+            grounding={"score": 50, "note": "Weak", "veto": True, "veto_reason": ""},
+        )
+    )
+    deliverable = _deliverable()
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["dimensions"]["grounding"]["veto_reason"] == "no reason given"
+    assert verdict["composite"] == 59
+
+
+def test_gate_veto_cap_unchanged() -> None:
+    """Single veto caps composite at 59 and yields BLOCK."""
+    llm = FakeLLM()
+    llm.push(
+        _marketing_dims(
+            grounding={
+                "score": 90,
+                "note": "Strong",
+                "veto": True,
+                "veto_reason": "Contradicted claim",
+            },
+            specificity={"score": 90, "note": "", "veto": False, "veto_reason": ""},
+            differentiation_truth={"score": 90, "note": "", "veto": False, "veto_reason": ""},
+            actionability={"score": 90, "note": "", "veto": False, "veto_reason": ""},
+            internal_consistency={"score": 90, "note": "", "veto": False, "veto_reason": ""},
+        )
+    )
+    deliverable = _deliverable()
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["composite"] == 59
+    assert verdict["verdict"] == "BLOCK"
+
+
+def test_gate_two_vetoes_block_unchanged() -> None:
+    """Two vetoes force BLOCK regardless of scores."""
+    llm = FakeLLM()
+    llm.push(
+        _marketing_dims(
+            grounding={"score": 95, "note": "", "veto": True, "veto_reason": "First problem"},
+            specificity={"score": 95, "note": "", "veto": True, "veto_reason": "Second problem"},
+            differentiation_truth={"score": 95, "note": "", "veto": False, "veto_reason": ""},
+            actionability={"score": 95, "note": "", "veto": False, "veto_reason": ""},
+            internal_consistency={"score": 95, "note": "", "veto": False, "veto_reason": ""},
+        )
+    )
+    deliverable = _deliverable()
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert len(verdict["vetoes"]) == 2
+    assert verdict["verdict"] == "BLOCK"
+
+
+def test_gate_consulting_dimensions_for_exec_memo() -> None:
+    """exec_memo scores all seven consulting dimensions, none of the marketing set."""
+    markdown = "## Governing Thought\nRevenue is $500K [E:ev_1]."
+    llm = FakeLLM()
+    llm.push(
+        _consulting_dims(
+            quantification_coverage={"score": 100, "note": "", "veto": False, "veto_reason": ""}
+        )
+    )
+    deliverable = _deliverable(kind="exec_memo", markdown=markdown)
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    for name in (
+        "answer_first",
+        "mece_structure",
+        "quantification_coverage",
+        "so_what_discipline",
+        "assumption_transparency",
+        "grounding",
+        "internal_consistency",
+    ):
+        assert name in verdict["dimensions"]
+    assert "specificity" not in verdict["dimensions"]
+    assert "differentiation_truth" not in verdict["dimensions"]
+
+
+def test_gate_marketing_dimensions_for_positioning() -> None:
+    """positioning scores the five marketing dimensions, none of the consulting set."""
+    llm = FakeLLM()
+    llm.push(_marketing_dims())
+    deliverable = _deliverable()
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    for name in (
+        "grounding",
+        "specificity",
+        "differentiation_truth",
+        "actionability",
+        "internal_consistency",
+    ):
+        assert name in verdict["dimensions"]
+    assert "answer_first" not in verdict["dimensions"]
+    assert "mece_structure" not in verdict["dimensions"]
+    assert verdict["composite"] == 81

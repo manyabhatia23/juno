@@ -19,11 +19,12 @@ from agora.config import Config
 from agora.llm.base import FakeLLM
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
+from agora.store.evidence import EvidenceStore
 from agora.store.insights import ThemeStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Brief, Persona, Theme
+from agora.types import Brief, Deliverable, Evidence, Persona, Theme
 
 
 def _profile(name: str) -> dict:
@@ -243,7 +244,16 @@ def test_study_run_and_report_end_to_end(tmp_path: Path, monkeypatch: pytest.Mon
         }
     ]
     writer = {
+        "title": "Price is the deciding factor",
+        "governing_thought": "Buyers gate the purchase on price.",
         "executive_summary": "Pricing is the dominant concern.",
+        "pillars": [
+            {
+                "label": "Pricing",
+                "governing_line": "Price drives the decision.",
+                "theme_numbers": [1],
+            }
+        ],
         "theme_narratives": {"Price": "They balk at the price."},
         "recommendations": ["Validate the price point."],
     }
@@ -542,7 +552,10 @@ def test_test_copy_happy_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         "[]",
         json.dumps(
             {
+                "title": "Copy resonates but proof gaps stall signups",
+                "governing_thought": "The copy works once the speed claim carries proof.",
                 "executive_summary": "Reactions were mixed but mostly positive.",
+                "pillars": [],
                 "theme_narratives": {},
                 "recommendations": ["Add proof for the speed claim."],
             }
@@ -623,3 +636,490 @@ def test_llm_error_exits_one_without_traceback(
     assert captured.err.startswith("error:")
     assert "Traceback" not in captured.err
     assert "Traceback" not in captured.out
+
+
+def _marketing_gate(score: int = 85, vetoes: Sequence[tuple[str, str]] = ()) -> dict:
+    """Build a marketing-profile gate response with optional per-dimension vetoes."""
+    dimensions = {
+        name: {"score": score, "note": "", "veto": False, "veto_reason": ""}
+        for name in (
+            "grounding",
+            "specificity",
+            "differentiation_truth",
+            "actionability",
+            "internal_consistency",
+        )
+    }
+    for dimension, reason in vetoes:
+        dimensions[dimension]["veto"] = True
+        dimensions[dimension]["veto_reason"] = reason
+    return {"dimensions": dimensions}
+
+
+def _set_shared_llm(monkeypatch: pytest.MonkeyPatch, responses: Sequence[str]) -> FakeLLM:
+    """Point ``build_llm`` at a single shared FakeLLM whose queue spans stages."""
+    fake = FakeLLM(list(responses))
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: fake)
+    return fake
+
+
+def test_deliverable_export_includes_gate_header(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A gated deliverable export carries a gate blockquote header at the top."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_deliverable_context(project)
+
+    writer = {"markdown": "# Positioning\n\nGrounded in Price sensitivity."}
+    _set_llm(monkeypatch, [json.dumps(writer), json.dumps(_marketing_gate(85))])
+
+    assert cli.main(["deliverable", "generate", "positioning", "-p", str(project)]) == 0
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        deliverable = DeliverableStore(conn).list()[0]
+    finally:
+        conn.close()
+
+    out_path = project / "deliverables" / f"positioning_{deliverable.id}.md"
+    text = out_path.read_text(encoding="utf-8")
+    assert "> **Quality gate**" in text
+    assert "> Verdict: PASS" in text
+    assert "> Composite: 85" in text
+    assert "brf_test" in text
+    assert "> Themes: 1" in text
+    assert "Grounded in Price sensitivity" in text
+
+
+def test_deliverable_block_verdict_naming_and_force(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A BLOCK verdict exports as .BLOCKED.md unless --force restores the name."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_deliverable_context(project)
+    config = Config.load(project)
+
+    vetoes = [("grounding", "unsupported claim"), ("actionability", "not actionable")]
+    writer = {"markdown": "# Positioning\n\nWeak draft."}
+
+    _set_llm(monkeypatch, [json.dumps(writer), json.dumps(_marketing_gate(70, vetoes))])
+    assert cli.main(["deliverable", "generate", "positioning", "-p", str(project)]) == 0
+
+    conn = connect(config.db_path)
+    try:
+        first = DeliverableStore(conn).list()[0]
+    finally:
+        conn.close()
+    blocked = project / "deliverables" / f"positioning_{first.id}.BLOCKED.md"
+    normal = project / "deliverables" / f"positioning_{first.id}.md"
+    assert blocked.exists()
+    assert not normal.exists()
+    assert "> Verdict: BLOCK" in blocked.read_text(encoding="utf-8")
+
+    _set_llm(monkeypatch, [json.dumps(writer), json.dumps(_marketing_gate(70, vetoes))])
+    assert cli.main(["deliverable", "generate", "positioning", "--force", "-p", str(project)]) == 0
+
+    conn = connect(config.db_path)
+    try:
+        second = next(item for item in DeliverableStore(conn).list() if item.id != first.id)
+    finally:
+        conn.close()
+    forced = project / "deliverables" / f"positioning_{second.id}.md"
+    assert forced.exists()
+    assert not (project / "deliverables" / f"positioning_{second.id}.BLOCKED.md").exists()
+    assert "> Verdict: BLOCK" in forced.read_text(encoding="utf-8")
+
+
+def test_deliverable_messaging_without_active_personas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``messaging`` needs no personas, so it succeeds with zero active personas."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        BriefStore(conn).save(Brief(id="brf_msg", company="Acme", markdown="# Brief\n\nText."))
+        ThemeStore(conn).save_many(
+            [
+                Theme(
+                    id="thm_msg",
+                    study_id="stu_msg",
+                    label="Price",
+                    description="cost",
+                    quotes=[
+                        {
+                            "persona_id": "p",
+                            "transcript_id": "t",
+                            "turn_idx": 0,
+                            "text": "too expensive",
+                        }
+                    ],
+                    support=1,
+                    agreement=1.0,
+                )
+            ]
+        )
+    finally:
+        conn.close()
+
+    _set_llm(monkeypatch, [json.dumps({"markdown": "# Messaging\n\nBased on the Price theme."})])
+
+    exit_code = cli.main(["deliverable", "generate", "messaging", "--no-gate", "-p", str(project)])
+
+    assert exit_code == 0
+    conn = connect(config.db_path)
+    try:
+        deliverables = DeliverableStore(conn).list()
+    finally:
+        conn.close()
+    assert len(deliverables) == 1
+    assert deliverables[0].kind == "messaging"
+
+
+def test_deliverable_revise_records_revision_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``deliverable revise`` records revision_of and fences the revision input."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = _seed_deliverable_context(project)
+
+    conn = connect(config.db_path)
+    try:
+        DeliverableStore(conn).save(
+            Deliverable(
+                id="del_prior",
+                kind="positioning",
+                markdown="# Prior positioning\n\nWeak draft.",
+                gate={
+                    "verdict": "WARN",
+                    "composite": 65,
+                    "dimensions": {},
+                    "vetoes": [{"dimension": "grounding", "reason": "thin support"}],
+                },
+                meta={"brief_id": "brf_test"},
+            )
+        )
+        ThemeStore(conn).save_many(
+            [
+                Theme(
+                    id="thm_panel",
+                    study_id="stu_panel",
+                    label="Clarity wins",
+                    description="buyers want clarity",
+                    quotes=[
+                        {
+                            "persona_id": "per_del",
+                            "transcript_id": "tra_del",
+                            "turn_idx": 0,
+                            "text": "too expensive",
+                        }
+                    ],
+                    support=1,
+                    agreement=1.0,
+                )
+            ]
+        )
+    finally:
+        conn.close()
+
+    writer = {"markdown": "# Revised positioning\n\nStronger and clearer."}
+    fake = _set_shared_llm(monkeypatch, [json.dumps(writer), json.dumps(_marketing_gate(88))])
+
+    exit_code = cli.main(
+        ["deliverable", "revise", "del_prior", "--study", "stu_panel", "-p", str(project)]
+    )
+    assert exit_code == 0
+
+    writer_prompt = fake.calls[0]["prompt"]
+    assert "REVISION_INPUT" in writer_prompt
+    assert "# Prior positioning" in writer_prompt
+    assert "Clarity wins" in writer_prompt
+    assert "thin support" in writer_prompt
+
+    conn = connect(config.db_path)
+    try:
+        revised = [d for d in DeliverableStore(conn).list() if d.id != "del_prior"][0]
+    finally:
+        conn.close()
+    assert revised.kind == "positioning"
+    assert revised.meta["revision_of"] == "del_prior"
+
+
+def test_brief_deep_calls_run_deep_brief_with_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``brief --deep`` seeds from the latest brief and calls ``run_deep_brief``."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        BriefStore(conn).save(
+            Brief(id="brf_seed", company="Acme", markdown="# Seed brief\n\nShallow text.")
+        )
+    finally:
+        conn.close()
+
+    captured: dict = {}
+
+    def fake_deep(
+        llm,
+        evidence_store,
+        seed_brief,
+        *,
+        n_perspectives: int = 3,
+        max_turns: int = 3,
+        turn_top_k: int = 5,
+        section_top_k: int = 5,
+        dedupe: bool = False,
+    ) -> Brief:
+        captured["seed_id"] = seed_brief.id
+        captured["n_perspectives"] = n_perspectives
+        captured["max_turns"] = max_turns
+        captured["dedupe"] = dedupe
+        return Brief(
+            id=seed_brief.id,
+            company=seed_brief.company,
+            markdown="# Deep brief\n\nExpanded.",
+            meta={
+                "mode": "deep",
+                "perspectives": ["a", "b"],
+                "conversations": [1, 2],
+                "sections": ["s1", "s2", "s3"],
+                "citations": [{"index": 1}, {"index": 2}, {"index": 3}, {"index": 4}],
+            },
+        )
+
+    monkeypatch.setattr(cli, "run_deep_brief", fake_deep)
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: FakeLLM([]))
+
+    exit_code = cli.main(
+        [
+            "brief",
+            "--company",
+            "Acme",
+            "--deep",
+            "--perspectives",
+            "2",
+            "--turns",
+            "1",
+            "--dedupe",
+            "-p",
+            str(project),
+        ]
+    )
+
+    assert exit_code == 0
+    assert captured["seed_id"] == "brf_seed"
+    assert captured["n_perspectives"] == 2
+    assert captured["max_turns"] == 1
+    assert captured["dedupe"] is True
+
+    out = capsys.readouterr().out
+    assert "Deep brief brf_seed" in out
+    assert "Perspectives: 2" in out
+    assert "Sections: 3" in out
+    assert "Sources: 4" in out
+
+    conn = connect(config.db_path)
+    try:
+        latest = BriefStore(conn).latest()
+    finally:
+        conn.close()
+    assert latest is not None
+    assert latest.markdown == "# Deep brief\n\nExpanded."
+
+
+def test_ingest_reddit_wires_connector(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``ingest reddit`` passes flags to the connector and stores the evidence."""
+    project = tmp_path / "proj"
+    _init(project)
+
+    seen: dict = {}
+
+    def fake_reddit(query: str, *, subreddit: str | None = None, limit: int = 30):
+        seen["query"] = query
+        seen["subreddit"] = subreddit
+        seen["limit"] = limit
+        return [Evidence(id="ev_r1", source_type="reddit", text="Reddit post about pricing.")]
+
+    monkeypatch.setattr(cli, "search_reddit", fake_reddit)
+
+    exit_code = cli.main(
+        ["ingest", "reddit", "--query", "pricing", "--subreddit", "SaaS", "-p", str(project)]
+    )
+
+    assert exit_code == 0
+    assert seen == {"query": "pricing", "subreddit": "SaaS", "limit": 30}
+    assert "1 new evidence item" in capsys.readouterr().out
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        assert EvidenceStore(conn).count() == 1
+    finally:
+        conn.close()
+
+
+def test_ingest_github_maps_repos_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``ingest github --kind repos`` maps to the connector's 'repositories' kind."""
+    project = tmp_path / "proj"
+    _init(project)
+
+    seen: dict = {}
+
+    def fake_github(query: str, *, kind: str = "issues", limit: int = 30):
+        seen["query"] = query
+        seen["kind"] = kind
+        seen["limit"] = limit
+        return [Evidence(id="ev_g1", source_type="github", text="Issue about a bug.")]
+
+    monkeypatch.setattr(cli, "search_github", fake_github)
+
+    exit_code = cli.main(
+        [
+            "ingest",
+            "github",
+            "--query",
+            "bug",
+            "--kind",
+            "repos",
+            "--limit",
+            "7",
+            "-p",
+            str(project),
+        ]
+    )
+
+    assert exit_code == 0
+    assert seen == {"query": "bug", "kind": "repositories", "limit": 7}
+    assert "1 new evidence item" in capsys.readouterr().out
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        assert EvidenceStore(conn).count() == 1
+    finally:
+        conn.close()
+
+
+def test_run_executes_all_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``run`` drives brief, personas, study, report, and memo end to end."""
+    project = tmp_path / "proj"
+    _init(project)
+
+    # Deterministic transcript id so the coding quote resolves against the run.
+    monkeypatch.setattr("agora.pipeline.interview.new_id", lambda prefix: f"{prefix}_run1")
+
+    questions = tmp_path / "guide.txt"
+    questions.write_text("What about pricing?\n", encoding="utf-8")
+
+    quote = {"transcript_id": "tra_run1", "turn_idx": 1, "text": "price is too high"}
+    responses = [
+        "# Market Brief\n\nAcme sells widgets.",
+        json.dumps([{"name": "SMBs", "description": "small businesses", "jtbd": "grow fast"}]),
+        json.dumps(_profile("Panelist")),
+        "The price is too high for me.",
+        json.dumps([{"label": "Price", "description": "cost concern", "quotes": [quote]}]),
+        json.dumps(
+            [
+                {
+                    "label": "Price",
+                    "description": "Buyers balk at price.",
+                    "source": [{"run": 0}],
+                    "quotes": [quote],
+                }
+            ]
+        ),
+        json.dumps(
+            {
+                "title": "Price dominates",
+                "governing_thought": "Price gates adoption.",
+                "executive_summary": "Buyers balk at price.",
+                "pillars": [
+                    {
+                        "label": "Pricing",
+                        "governing_line": "Price gates adoption.",
+                        "theme_numbers": [1],
+                    }
+                ],
+                "theme_narratives": {"1": "They balk at the price."},
+                "recommendations": ["Validate the price point."],
+            }
+        ),
+        json.dumps(
+            {
+                "markdown": (
+                    "# Governing Thought\n\nAct on pricing now.\n\n"
+                    "## Recommendation and Next Steps\n\nPublish a clear pricing page."
+                ),
+                "assumptions": [],
+            }
+        ),
+        json.dumps(
+            {
+                "dimensions": {
+                    name: {"score": 82, "note": "", "veto": False, "veto_reason": ""}
+                    for name in (
+                        "answer_first",
+                        "mece_structure",
+                        "quantification_coverage",
+                        "so_what_discipline",
+                        "assumption_transparency",
+                        "grounding",
+                        "internal_consistency",
+                    )
+                }
+            }
+        ),
+    ]
+    _set_shared_llm(monkeypatch, responses)
+
+    exit_code = cli.main(
+        [
+            "run",
+            "--company",
+            "Acme",
+            "--questions",
+            str(questions),
+            "-n",
+            "1",
+            "--skip-calibration",
+            "--runs",
+            "1",
+            "--max-probes",
+            "0",
+            "-p",
+            str(project),
+        ]
+    )
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        study = StudyStore(conn).list()[-1]
+        deliverable = DeliverableStore(conn).latest("exec_memo")
+    finally:
+        conn.close()
+    assert deliverable is not None
+
+    report_path = project / "reports" / f"{study.id}.md"
+    deliverable_path = project / "deliverables" / f"exec_memo_{deliverable.id}.md"
+    assert report_path.exists()
+    assert deliverable_path.exists()
+    assert str(report_path) in out
+    assert str(deliverable_path) in out

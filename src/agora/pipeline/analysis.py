@@ -170,8 +170,12 @@ def _guard_quotes(
     return kept
 
 
-def _quote_anchor(quote: object) -> tuple[object, int] | None:
-    """Return the transcript and turn anchor for a guarded quote.
+def _quote_anchor(quote: object) -> tuple[object, int, str] | None:
+    """Return the transcript, turn, and text anchor for a guarded quote.
+
+    The whitespace-normalized quote text is part of the anchor so that two
+    distinct snippets drawn from the same transcript turn are treated as
+    separate evidence when deriving cross-run agreement.
 
     Parameters
     ----------
@@ -181,8 +185,9 @@ def _quote_anchor(quote: object) -> tuple[object, int] | None:
     Returns
     -------
     tuple or None
-        ``(transcript_id, turn_idx)`` when both fields are present and the turn
-        index is coercible to ``int``.
+        ``(transcript_id, turn_idx, normalized_text)`` when the fields are
+        present, the turn index is coercible to ``int``, and the text is a
+        string.
     """
     if not isinstance(quote, dict):
         return None
@@ -190,7 +195,10 @@ def _quote_anchor(quote: object) -> tuple[object, int] | None:
         turn_idx = int(quote["turn_idx"])
     except (KeyError, TypeError, ValueError):
         return None
-    return quote.get("transcript_id"), turn_idx
+    text = quote.get("text")
+    if not isinstance(text, str):
+        return None
+    return quote.get("transcript_id"), turn_idx, _normalize_text(text)
 
 
 def _source_runs_from_anchors(
@@ -212,8 +220,8 @@ def _source_runs_from_anchors(
     Returns
     -------
     set[int]
-        Run indices whose surviving themes share at least one quote anchor with
-        the merged theme.
+        Run indices whose surviving themes share at least one quote anchor
+        (transcript id, turn index, and normalized text) with the merged theme.
     """
     merged_anchors = {
         anchor for quote in merged_quotes if (anchor := _quote_anchor(quote)) is not None

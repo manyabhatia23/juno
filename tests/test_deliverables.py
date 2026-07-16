@@ -17,7 +17,7 @@ from agora.pipeline.gates import run_gate
 from agora.store.deliverables import DeliverableStore
 from agora.store.insights import ReportStore, ThemeStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Brief, Deliverable, Persona, Theme
+from agora.types import Brief, Deliverable, Evidence, Persona, Theme
 
 
 def _brief() -> Brief:
@@ -66,8 +66,17 @@ def _deliverable() -> Deliverable:
 
 
 def test_kinds_contract_is_exact() -> None:
-    """The public KINDS tuple matches the shared contract."""
-    assert KINDS == ("positioning", "messaging", "icp", "gtm", "context_pack")
+    """The public KINDS tuple matches the shared contract (8 kinds)."""
+    assert KINDS == (
+        "positioning",
+        "messaging",
+        "icp",
+        "gtm",
+        "context_pack",
+        "exec_memo",
+        "market_sizing",
+        "competitive_landscape",
+    )
 
 
 def test_missing_context_lists_exact_missing_inputs() -> None:
@@ -279,8 +288,17 @@ def test_panel_test_end_to_end(conn, monkeypatch) -> None:
     )
     report_json = json.dumps(
         {
+            "title": "Pricing reaction is favorable",
+            "governing_thought": "Personas accept the price.",
             "executive_summary": "Personas found the price fair.",
-            "theme_narratives": {"Pricing reaction": "They liked the price."},
+            "pillars": [
+                {
+                    "label": "Pricing",
+                    "governing_line": "Price is accepted.",
+                    "theme_numbers": ["1"],
+                }
+            ],
+            "theme_narratives": {"1": "They liked the price."},
             "recommendations": ["Validate pricing with real users."],
         }
     )
@@ -315,3 +333,179 @@ def test_panel_test_end_to_end(conn, monkeypatch) -> None:
     assert first_turn["role"] == "moderator"
     assert "saves you ten hours a week" in first_turn["text"]
     assert "<<<ARTIFACT>>>" in first_turn["text"]
+
+
+def _evidence(evidence_id: str = "ev_1") -> Evidence:
+    """Build a minimal evidence item."""
+    return Evidence(
+        id=evidence_id,
+        source_type="interview",
+        text="Market data: 1000 buyers at $100 each.",
+        title="Market study",
+    )
+
+
+def test_market_sizing_without_evidence_lists_evidence() -> None:
+    """market_sizing without evidence raises MissingContextError listing evidence."""
+    llm = FakeLLM()
+    with pytest.raises(MissingContextError) as excinfo:
+        generate_deliverable(llm, "market_sizing", _brief(), [_persona()], [_theme()], evidence=[])
+    assert "evidence" in excinfo.value.missing
+    assert llm.calls == []
+
+
+def test_competitive_landscape_without_evidence_lists_evidence() -> None:
+    """competitive_landscape without evidence raises MissingContextError listing evidence."""
+    llm = FakeLLM()
+    with pytest.raises(MissingContextError) as excinfo:
+        generate_deliverable(
+            llm, "competitive_landscape", _brief(), [_persona()], [_theme()], evidence=[]
+        )
+    assert "evidence" in excinfo.value.missing
+    assert llm.calls == []
+
+
+def test_exec_memo_appends_ledger_and_evidence_map_one_writer_call() -> None:
+    """exec_memo appends ledger and Evidence Map; one writer call when lint is clean."""
+    written = json.dumps(
+        {
+            "markdown": (
+                "## Governing Thought\nAdopt the plan.\n\n"
+                "## Key Line\n### Pricing works\nBuyers accept price (persona: Dana)."
+            ),
+            "assumptions": [
+                {
+                    "quantity": "Adoption",
+                    "value": "50%",
+                    "basis": "assumption",
+                    "citation": "",
+                    "assumption_text": "segment median",
+                    "sensitivity": "Moderate",
+                }
+            ],
+        }
+    )
+    llm = FakeLLM([written])
+    deliverable = generate_deliverable(
+        llm, "exec_memo", _brief(), [_persona()], [_theme()], product_name="Acme"
+    )
+    assert len(llm.calls) == 1  # lint clean, no retry
+    assert "## Assumptions Ledger" in deliverable.markdown
+    assert "| Quantity | Value | Source | Sensitivity |" in deliverable.markdown
+    assert "## Evidence Map" in deliverable.markdown
+    assert "(persona: Dana)" in deliverable.markdown
+    assert "## Limitations" in deliverable.markdown
+    assert deliverable.meta["citation_warnings"] == []
+
+
+def test_exec_memo_lint_retry_consumes_two_calls() -> None:
+    """A lint violation triggers exactly one retry, consuming two writer calls."""
+    dirty = json.dumps(
+        {
+            "markdown": "## Governing Thought\nThis is proven and verified beyond doubt.",
+            "assumptions": [],
+        }
+    )
+    clean = json.dumps(
+        {
+            "markdown": "## Governing Thought\nThis is strongly supported.",
+            "assumptions": [],
+        }
+    )
+    llm = FakeLLM([dirty, clean])
+    deliverable = generate_deliverable(
+        llm, "exec_memo", _brief(), [_persona()], [_theme()], product_name="Acme"
+    )
+    assert len(llm.calls) == 2  # one retry after lint failure
+    assert "LINT REPORT" in llm.calls[1]["prompt"]
+    assert deliverable.meta["citation_warnings"] == []
+
+
+def test_exec_memo_revision_and_recommendations_fenced_in_prompt() -> None:
+    """revision and recommendations_feed appear fenced in the prompt."""
+    written = json.dumps(
+        {
+            "markdown": "## Governing Thought\nProceed.",
+            "assumptions": [],
+        }
+    )
+    llm = FakeLLM([written])
+    generate_deliverable(
+        llm,
+        "exec_memo",
+        _brief(),
+        [_persona()],
+        [_theme()],
+        product_name="Acme",
+        revision={"prior_markdown": "old draft", "gate_vetoes": ["too vague"]},
+        recommendations_feed="Consider tiered pricing.",
+    )
+    prompt = llm.calls[0]["prompt"]
+    assert "<<<REVISION_INPUT>>>" in prompt
+    assert "old draft" in prompt
+    assert "<<<REPORT_RECOMMENDATIONS>>>" in prompt
+    assert "Consider tiered pricing" in prompt
+
+
+def test_panel_test_records_deliverable_id_and_hash(conn, monkeypatch) -> None:
+    """panel_test records deliverable id and content hash in study meta."""
+    import hashlib
+
+    monkeypatch.setattr("agora.pipeline.interview.new_id", lambda prefix: f"{prefix}_test")
+    persona = _persona()
+    answer = "My reaction: clear and fair."
+    stop = json.dumps({"action": "stop"})
+    coding = json.dumps(
+        [
+            {
+                "label": "Reaction",
+                "description": "General reaction.",
+                "quotes": [{"transcript_id": "tra_test", "turn_idx": 1, "text": "clear and fair"}],
+            }
+        ]
+    )
+    merge = json.dumps(
+        [
+            {
+                "label": "Reaction",
+                "description": "General reaction.",
+                "source": [{"run": 0}],
+                "quotes": [{"transcript_id": "tra_test", "turn_idx": 1, "text": "clear and fair"}],
+            }
+        ]
+    )
+    report_json = json.dumps(
+        {
+            "title": "Reaction favorable",
+            "governing_thought": "Positive reaction.",
+            "executive_summary": "Personas reacted well.",
+            "pillars": [{"label": "R", "governing_line": "Good.", "theme_numbers": ["1"]}],
+            "theme_narratives": {"1": "Positive."},
+            "recommendations": ["Validate."],
+        }
+    )
+    responses: list[str] = []
+    for _ in range(5):
+        responses.append(answer)
+        responses.append(stop)
+    responses.extend([coding, merge, report_json])
+    llm = FakeLLM(responses)
+
+    artifact_md = "# Draft\nOur product is great."
+    deliverable = Deliverable(id="del_99", kind="positioning", markdown=artifact_md)
+    study, _themes, _report = panel_test(
+        llm,
+        conn,
+        artifact_md,
+        [persona],
+        goal="Panel",
+        runs=1,
+        max_probes=1,
+        deliverable=deliverable,
+    )
+
+    stored_study = StudyStore(conn).get(study.id)
+    assert stored_study is not None
+    assert stored_study.meta.get("deliverable_id") == "del_99"
+    expected_hash = hashlib.sha1(artifact_md.encode("utf-8")).hexdigest()
+    assert stored_study.meta.get("deliverable_hash") == expected_hash

@@ -11,6 +11,10 @@ You must:
   - Group themes that express the same underlying idea, even when their labels or
     wording differ, into one merged theme.
   - Keep genuinely distinct ideas as separate merged themes. Do not over-merge.
+  - Never state in a description how many respondents share the theme (for
+    example "both personas", "all respondents", "most participants"). Those
+    counts are computed downstream from the surviving quotes; describe the idea,
+    not its prevalence.
   - Carry every grounding quote from the source themes into the merged theme
     unchanged. Never edit, paraphrase, or invent quote text.
   - Record which run and original label each merged theme was drawn from.

@@ -22,29 +22,59 @@ pre-flight input check common to marketing-skill libraries; prompt content is
 adapted with attribution inside each template file.
 """
 
-from __future__ import annotations
-
+import hashlib
+import re
 import sqlite3
 from collections.abc import Sequence
 
 from agora.llm.base import LLM
+from agora.pipeline import assumptions
 from agora.pipeline.analysis import code_transcripts, saturation_curve
 from agora.pipeline.interview import run_study
 from agora.pipeline.report import LIMITATIONS_MD, write_report
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.insights import ReportStore, ThemeStore
 from agora.store.studies import StudyStore
-from agora.types import Brief, Deliverable, Persona, Report, Study, Theme, new_id
+from agora.types import Brief, Deliverable, Evidence, Persona, Report, Study, Theme, new_id
 
-KINDS: tuple[str, ...] = ("positioning", "messaging", "icp", "gtm", "context_pack")
+KINDS: tuple[str, ...] = (
+    "positioning",
+    "messaging",
+    "icp",
+    "gtm",
+    "context_pack",
+    "exec_memo",
+    "market_sizing",
+    "competitive_landscape",
+)
 
 # Which research inputs each deliverable kind requires before it can be drafted.
 _REQUIRED_CONTEXT: dict[str, tuple[str, ...]] = {
     "positioning": ("brief", "personas", "themes"),
     "messaging": ("brief", "themes"),
-    "icp": ("brief", "personas"),
-    "gtm": ("brief",),
+    "icp": ("brief", "personas", "themes"),
+    "gtm": ("brief", "personas", "themes"),
     "context_pack": ("brief", "personas", "themes"),
+    "exec_memo": ("brief", "personas", "themes"),
+    "market_sizing": ("brief", "personas", "themes", "evidence"),
+    "competitive_landscape": ("brief", "personas", "themes", "evidence"),
+}
+
+_REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
+    "positioning": ("markdown",),
+    "messaging": ("markdown",),
+    "icp": ("markdown",),
+    "gtm": ("markdown",),
+    "context_pack": ("markdown",),
+    "exec_memo": ("markdown", "assumptions"),
+    "market_sizing": ("markdown", "sizing", "assumptions"),
+    "competitive_landscape": (
+        "markdown",
+        "positioning_map",
+        "capabilities",
+        "battlecards",
+        "assumptions",
+    ),
 }
 
 _MAX_QUOTES_PER_THEME = 3
@@ -158,22 +188,159 @@ def render_themes(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
     return "\n\n".join(blocks)
 
 
+def render_evidence(evidence: Sequence) -> str:
+    """Render evidence as tagged snippets for a prompt.
+
+    Mirrors :func:`agora.pipeline.brief.format_evidence_snippets` but returns
+    only the rendered block, not the id list, since this is for deliverables that
+    accept evidence as optional context.
+
+    Parameters
+    ----------
+    evidence : Sequence of Evidence
+        Evidence items to include.
+
+    Returns
+    -------
+    str
+        The rendered snippet block, or a placeholder when empty.
+    """
+    if not evidence:
+        return "No evidence was supplied."
+    lines: list[str] = []
+    snippet_chars = 800
+    for item in evidence:
+        text = item.text.strip().replace("\n", " ")
+        if len(text) > snippet_chars:
+            text = text[:snippet_chars].rstrip() + " ..."
+        title = f" {item.title.strip()}:" if item.title else ""
+        lines.append(f"[E:{item.id}]{title} {text}")
+    return "\n\n".join(lines)
+
+
+_CONSULTING_KINDS = ("exec_memo", "market_sizing", "competitive_landscape")
+
+
+def _assemble_structured(kind: str, written: dict, markdown: str) -> str:
+    """Append code-rendered structured sections at the fixed skeleton positions.
+
+    Parameters
+    ----------
+    kind : str
+        The deliverable kind.
+    written : dict
+        The parsed writer JSON output.
+    markdown : str
+        The narrative markdown extracted from ``written["markdown"]``.
+
+    Returns
+    -------
+    str
+        The markdown with structured sections appended per kind.
+    """
+    if kind == "exec_memo":
+        assumptions_data = written.get("assumptions", [])
+        if assumptions_data:
+            markdown += (
+                f"\n\n## Assumptions Ledger\n\n{assumptions.render_ledger(assumptions_data)}"
+            )
+    elif kind == "market_sizing":
+        sizing_data = written.get("sizing", {})
+        assumptions_data = written.get("assumptions", [])
+        if sizing_data:
+            markdown += f"\n\n{assumptions.render_sizing(sizing_data)}"
+        if assumptions_data:
+            markdown += (
+                f"\n\n## Assumptions Ledger\n\n{assumptions.render_ledger(assumptions_data)}"
+            )
+    elif kind == "competitive_landscape":
+        positioning_map = written.get("positioning_map", {})
+        capabilities = written.get("capabilities", {})
+        battlecards_data = written.get("battlecards", [])
+        assumptions_data = written.get("assumptions", [])
+        if positioning_map:
+            markdown += f"\n\n{assumptions.render_positioning_map(positioning_map)}"
+        if capabilities:
+            markdown += f"\n\n{assumptions.render_capability_table(capabilities)}"
+        if battlecards_data:
+            markdown += f"\n\n## Battlecards\n\n{assumptions.render_battlecards(battlecards_data)}"
+        if assumptions_data:
+            markdown += (
+                f"\n\n## Assumptions Ledger\n\n{assumptions.render_ledger(assumptions_data)}"
+            )
+    return markdown
+
+
+def _append_evidence_map(
+    markdown: str,
+    evidence: Sequence[Evidence],
+    themes: Sequence[Theme],
+    personas: Sequence[Persona],
+) -> str:
+    """Append a code-generated Evidence Map resolving every tag actually used.
+
+    Parameters
+    ----------
+    markdown : str
+        The assembled deliverable markdown.
+    evidence : Sequence[Evidence]
+        Evidence items to resolve ``[E:id]`` tags against.
+    themes : Sequence[Theme]
+        Themes to resolve ``(theme: LABEL)`` tags against.
+    personas : Sequence[Persona]
+        Personas to resolve ``(persona: NAME)`` tags against.
+
+    Returns
+    -------
+    str
+        The markdown with an Evidence Map section appended when any tag resolves.
+    """
+    lines = ["## Evidence Map\n"]
+    evidence_ids = {m.group(1) for m in re.finditer(r"\[E:([^\]]+)\]", markdown)}
+    for eid in sorted(evidence_ids):
+        item = next((e for e in evidence if e.id == eid), None)
+        if item:
+            title = item.title or "Untitled"
+            url = f" ({item.url})" if item.url else ""
+            lines.append(f"- [E:{eid}]: {title}{url}")
+    theme_labels = {m.group(1).strip() for m in re.finditer(r"\(theme:\s*([^)]+)\)", markdown)}
+    for label in sorted(theme_labels):
+        theme = next((t for t in themes if t.label == label), None)
+        if theme:
+            lines.append(f"- (theme: {label}): {theme.description[:80]}...")
+    persona_names = {m.group(1).strip() for m in re.finditer(r"\(persona:\s*([^)]+)\)", markdown)}
+    for name in sorted(persona_names):
+        persona = next((p for p in personas if p.name == name), None)
+        if persona:
+            lines.append(f"- (persona: {name})")
+    if len(lines) > 1:
+        markdown += "\n\n" + "\n".join(lines)
+    return markdown
+
+
 def generate_deliverable(
     llm: LLM,
     kind: str,
     brief: Brief | None,
     personas: Sequence[Persona],
     themes: Sequence[Theme],
+    evidence: Sequence[Evidence] = (),
     *,
     product_name: str | None = None,
+    revision: dict | None = None,
+    recommendations_feed: str = "",
+    panel_stats: dict | None = None,
 ) -> Deliverable:
-    """Draft one research-grounded marketing deliverable in a single LLM call.
+    """Draft one research-grounded deliverable in a single LLM call.
 
     A context-loading gate runs first and raises :class:`MissingContextError`
     (before any LLM call) when a required input for ``kind`` is absent. On
     success, exactly one ``role="writer"`` call renders the kind's template with
-    the fenced brief, themes, and personas plus the standing untrusted-content
-    rules, and the research limitations disclaimer is appended in code.
+    the fenced brief, themes, personas, evidence, and the standing untrusted-content
+    rules. For consulting kinds (exec_memo, market_sizing, competitive_landscape),
+    structured outputs are rendered deterministically in code and appended,
+    an Evidence Map is generated, lint checks run, and the research limitations
+    disclaimer is appended.
 
     Parameters
     ----------
@@ -184,19 +351,32 @@ def generate_deliverable(
     brief : Brief or None
         The cited market brief; required for every kind.
     personas : Sequence[Persona]
-        Calibrated personas; required for ``positioning``, ``icp``, and
-        ``context_pack``.
+        Calibrated personas; required for positioning, icp, context_pack,
+        exec_memo, market_sizing, and competitive_landscape.
     themes : Sequence[Theme]
-        Coded themes; required for ``positioning``, ``messaging``, and
-        ``context_pack``.
+        Coded themes; required for positioning, messaging, context_pack,
+        exec_memo, market_sizing, and competitive_landscape.
+    evidence : Sequence[Evidence], optional
+        Evidence snippets; required for market_sizing and competitive_landscape.
     product_name : str or None, optional
         Product name for the templates; falls back to the brief's company.
+    revision : dict or None, optional
+        Prior markdown, panel themes, and gate vetoes fenced as REVISION_INPUT
+        with instruction to address or rebut every objection.
+    recommendations_feed : str, optional
+        Prior recommendations fenced as REPORT_RECOMMENDATIONS with adopt-or-rebut
+        instruction.
+    panel_stats : dict or None, optional
+        Rendered into a panel_stats note stating n personas, coding runs, and
+        the maximum attainable confidence label.
 
     Returns
     -------
     Deliverable
         The drafted deliverable, with an empty gate and provenance recorded in
-        ``meta`` (brief id, persona ids, theme ids, product name).
+        ``meta`` (brief id, persona ids, theme ids, evidence ids, product name).
+        Citation warnings from lint_artifact are persisted in
+        ``meta['citation_warnings']``.
 
     Raises
     ------
@@ -212,27 +392,92 @@ def generate_deliverable(
         "brief": brief is not None,
         "personas": bool(personas),
         "themes": bool(themes),
+        "evidence": bool(evidence),
     }
     missing = [name for name in _REQUIRED_CONTEXT[kind] if not available[name]]
     if missing:
         raise MissingContextError(missing)
 
-    if brief is None:  # pragma: no cover - guaranteed present by the gate above
+    if brief is None:  # pragma: no cover
         raise MissingContextError(["brief"])
     resolved_name = product_name or brief.company
 
-    prompt = render_prompt(
-        f"deliverable_{kind}",
-        untrusted_rules=UNTRUSTED_RULES,
-        brief=fence_data(brief.markdown, "BRIEF"),
-        themes=fence_data(render_themes(themes, personas), "THEMES"),
-        personas=fence_data(render_personas(personas), "PERSONAS"),
-        product_name=resolved_name,
-    )
-    written = llm.complete_json(prompt, role="writer", required_keys=("markdown",))
+    # Build prompt with all context
+    prompt_vars = {
+        "untrusted_rules": UNTRUSTED_RULES,
+        "brief": fence_data(brief.markdown, "BRIEF"),
+        "themes": fence_data(render_themes(themes, personas), "THEMES"),
+        "personas": fence_data(render_personas(personas), "PERSONAS"),
+        "evidence": fence_data(render_evidence(evidence), "EVIDENCE"),
+        "product_name": resolved_name,
+    }
+    prompt = render_prompt(f"deliverable_{kind}", **prompt_vars)
+
+    # Append optional revision, recommendations, and panel-stats sections in code
+    # (kept out of the templates so they stay single-purpose and every kind can
+    # opt into these inputs without a template change).
+    if revision is not None:
+        prompt += (
+            "\n\n## Revision input\n\nAddress or explicitly rebut every objection below.\n\n"
+            + fence_data(str(revision), "REVISION_INPUT")
+        )
+    if recommendations_feed:
+        prompt += (
+            "\n\n## Report recommendations\n\nAdopt or explicitly rebut each relevant "
+            "recommendation below.\n\n" + fence_data(recommendations_feed, "REPORT_RECOMMENDATIONS")
+        )
+    if panel_stats is not None:
+        n_personas = panel_stats.get("n_personas", len(personas))
+        coding_runs = panel_stats.get("coding_runs", "unknown")
+        max_label = panel_stats.get("max_confidence_label", "Medium")
+        prompt += (
+            f"\n\n## Panel stats\n\nThis study drew on {n_personas} personas over "
+            f"{coding_runs} coding runs; the maximum attainable confidence label is "
+            f"{max_label}. Do not claim a higher confidence than this."
+        )
+
+    required_keys = _REQUIRED_KEYS.get(kind, ("markdown",))
+    written = llm.complete_json(prompt, role="writer", required_keys=required_keys)
+
+    # Extract markdown
     markdown = ""
     if isinstance(written, dict):
         markdown = str(written.get("markdown", "")).strip()
+
+    # For consulting kinds, append code-rendered structured sections, an
+    # Evidence Map, then lint (retry once on warnings) using shared assembly
+    # so the initial and retry paths produce identical structure.
+    citation_warnings: list[str] = []
+    if kind in _CONSULTING_KINDS and isinstance(written, dict):
+        markdown = _assemble_structured(kind, written, markdown)
+        markdown = _append_evidence_map(markdown, evidence, themes, personas)
+
+        theme_labels = tuple(t.label for t in themes)
+        persona_names = tuple(p.name for p in personas)
+        evidence_ids = tuple(e.id for e in evidence)
+        lint_warnings = assumptions.lint_artifact(
+            markdown,
+            theme_labels=theme_labels,
+            persona_names=persona_names,
+            evidence_ids=evidence_ids,
+        )
+        if lint_warnings:
+            lint_report = "\n".join(f"- {w}" for w in lint_warnings)
+            retry_prompt = f"{prompt}\n\nLINT REPORT (address these issues):\n{lint_report}"
+            written = llm.complete_json(retry_prompt, role="writer", required_keys=required_keys)
+            markdown = ""
+            if isinstance(written, dict):
+                markdown = str(written.get("markdown", "")).strip()
+                markdown = _assemble_structured(kind, written, markdown)
+                markdown = _append_evidence_map(markdown, evidence, themes, personas)
+            citation_warnings = assumptions.lint_artifact(
+                markdown,
+                theme_labels=theme_labels,
+                persona_names=persona_names,
+                evidence_ids=evidence_ids,
+            )
+
+    # Append limitations
     markdown = f"{markdown}\n\n{LIMITATIONS_MD.strip()}\n"
 
     return Deliverable(
@@ -245,7 +490,9 @@ def generate_deliverable(
             "brief_id": brief.id,
             "persona_ids": [persona.id for persona in personas],
             "theme_ids": [theme.id for theme in themes],
+            "evidence_ids": [e.id for e in evidence],
             "product_name": resolved_name,
+            "citation_warnings": citation_warnings,
         },
     )
 
@@ -259,6 +506,7 @@ def panel_test(
     goal: str = "Reaction test",
     runs: int = 2,
     max_probes: int = 1,
+    deliverable: Deliverable | None = None,
 ) -> tuple[Study, list[Theme], Report]:
     """Loop a drafted artifact back through the persona panel for a reaction test.
 
@@ -267,8 +515,8 @@ def panel_test(
     specific doubts; strongest objection; would-you-act and what would stop
     them), with the artifact fenced inside the first question. The guide is run
     as an interview study across ``personas``; the transcripts are coded into
-    themes, a saturation curve is computed, a report is written, and the study,
-    themes, and report are persisted.
+    themes, a saturation curve is computed, a report is written with segment names
+    resolved, and the study, themes, and report are persisted.
 
     Parameters
     ----------
@@ -286,6 +534,9 @@ def panel_test(
         Independent coding passes for theme extraction, by default ``2``.
     max_probes : int, optional
         Maximum moderator probes per question, by default ``1``.
+    deliverable : Deliverable or None, optional
+        The deliverable under test; if provided, its id and content hash are
+        recorded in ``study.meta``.
 
     Returns
     -------
@@ -299,20 +550,33 @@ def panel_test(
     )
     guide = [part.strip() for part in rendered.split("[[Q]]")[1:] if part.strip()]
 
+    meta: dict = {"panel_test": True}
+    if deliverable:
+        content_hash = hashlib.sha1(deliverable.markdown.encode("utf-8")).hexdigest()
+        meta["deliverable_id"] = deliverable.id
+        meta["deliverable_hash"] = content_hash
+
     study = Study(
         id=new_id("stu"),
         kind="interview",
         goal=goal,
         guide=guide,
         persona_ids=[persona.id for persona in personas],
-        meta={"panel_test": True},
+        meta=meta,
     )
     StudyStore(conn).create(study)
 
     transcripts = run_study(llm, conn, study, personas, max_probes=max_probes)
     themes = code_transcripts(llm, study, transcripts, personas, runs=runs)
     saturation = saturation_curve(themes, [transcript.id for transcript in transcripts])
-    report = write_report(llm, study, personas, themes, saturation)
+
+    # Build segment_names map
+    segment_names = {}
+    cursor = conn.execute("SELECT id, name FROM segments")
+    for row in cursor:
+        segment_names[row[0]] = row[1]
+
+    report = write_report(llm, study, personas, themes, saturation, segment_names=segment_names)
 
     ThemeStore(conn).save_many(themes)
     ReportStore(conn).save(report)
