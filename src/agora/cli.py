@@ -613,6 +613,10 @@ def _cmd_brief(args: argparse.Namespace) -> int:
     if getattr(args, "deep", False):
         seed = BriefStore(conn).latest()
         if seed is None:
+            if not args.company:
+                raise CliError(
+                    "no existing brief to deepen; pass --company to generate a seed brief"
+                )
             query = args.evidence_query or args.company
             evidence = evidence_store.search(query, limit=args.evidence_limit)
             seed = generate_brief(llm, args.company, evidence, goal=args.goal)
@@ -640,6 +644,8 @@ def _cmd_brief(args: argparse.Namespace) -> int:
         print(brief.markdown)
         return 0
 
+    if not args.company:
+        raise CliError("--company is required (it may be omitted only with --deep)")
     query = args.evidence_query or args.company
     evidence = evidence_store.search(query, limit=args.evidence_limit)
     brief = generate_brief(llm, args.company, evidence, goal=args.goal)
@@ -1200,7 +1206,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     # brief
     brief_parser = commands.add_parser("brief", parents=[common], help="generate a market brief")
-    brief_parser.add_argument("--company", required=True, help="company name or description")
+    brief_parser.add_argument(
+        "--company",
+        default=None,
+        help="company name or description (optional with --deep when a brief already exists)",
+    )
     brief_parser.add_argument("--goal", default=None, help="optional research goal")
     brief_parser.add_argument(
         "--evidence-query",
