@@ -1,0 +1,89 @@
+"""Generate a cited market brief from a company description plus evidence.
+
+The brief is the first pipeline stage: it turns a company name, an optional
+research goal, and a handful of evidence snippets into a structured Markdown
+brief with fixed section headings that downstream stages parse.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from agora.llm.base import LLM
+from agora.prompting import render_prompt
+from agora.types import Brief, Evidence, new_id
+
+MAX_BRIEF_EVIDENCE = 12
+_SNIPPET_CHARS = 800
+
+
+def format_evidence_snippets(evidence: Sequence[Evidence], limit: int) -> tuple[str, list[str]]:
+    """Render evidence as tagged snippets for a prompt.
+
+    Parameters
+    ----------
+    evidence : Sequence of Evidence
+        Evidence items to include, in priority order.
+    limit : int
+        Maximum number of snippets to include.
+
+    Returns
+    -------
+    tuple of (str, list of str)
+        The rendered snippet block (or a placeholder when empty) and the list of
+        evidence ids actually included, in order.
+    """
+    included = list(evidence)[:limit]
+    if not included:
+        return "No evidence was supplied; treat all claims as hypotheses.", []
+    lines: list[str] = []
+    for item in included:
+        text = item.text.strip().replace("\n", " ")
+        if len(text) > _SNIPPET_CHARS:
+            text = text[:_SNIPPET_CHARS].rstrip() + " ..."
+        title = f" {item.title.strip()}:" if item.title else ""
+        lines.append(f"[E:{item.id}]{title} {text}")
+    return "\n\n".join(lines), [item.id for item in included]
+
+
+def generate_brief(
+    llm: LLM,
+    company: str,
+    evidence: Sequence[Evidence] = (),
+    *,
+    goal: str | None = None,
+) -> Brief:
+    """Generate a market brief for a company, grounded in evidence.
+
+    Parameters
+    ----------
+    llm : LLM
+        Completion backend; called once with ``role="writer"``.
+    company : str
+        Name or short description of the company under study.
+    evidence : Sequence of Evidence, optional
+        Source snippets to ground the brief; up to 12 are included, each tagged
+        ``[E:<id>]`` for inline citation.
+    goal : str or None, optional
+        Additional research goal to steer the brief.
+
+    Returns
+    -------
+    Brief
+        The generated brief. ``markdown`` uses the fixed section headings and
+        ``meta["evidence_ids"]`` records which snippets were included.
+    """
+    snippets, evidence_ids = format_evidence_snippets(evidence, MAX_BRIEF_EVIDENCE)
+    prompt = render_prompt(
+        "brief",
+        company=company,
+        goal=goal or "(none specified)",
+        evidence=snippets,
+    )
+    markdown = llm.complete(prompt, role="writer")
+    return Brief(
+        id=new_id("brf"),
+        company=company,
+        markdown=markdown.strip(),
+        meta={"evidence_ids": evidence_ids},
+    )
