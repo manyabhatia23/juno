@@ -1,12 +1,133 @@
-import { EmptyState, PageShell } from '../components/ui';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useDeliverables } from '../lib/queries';
+import type { DeliverableSummary } from '../lib/api';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  PageShell,
+  PillButton,
+  Skeleton,
+  verdictVariant,
+} from '../components/ui';
+
+// The eight deliverable kinds, in the internal (stored) form. Filter pills show
+// the hyphenated public labels while filtering against the stored kind.
+const KINDS = [
+  'positioning',
+  'messaging',
+  'icp',
+  'gtm',
+  'context_pack',
+  'exec_memo',
+  'market_sizing',
+  'competitive_landscape',
+] as const;
+
+function formatDate(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function DeliverableCard({ deliverable }: { deliverable: DeliverableSummary }) {
+  return (
+    <Link to={`/deliverables/${deliverable.id}`} className="block">
+      <Card radius={26} className="transition-shadow hover:shadow-hairline">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[16px] font-semibold leading-[1.35] tracking-[-0.32px] text-ink-black">
+              {deliverable.kind.replace(/_/g, '-')}
+            </span>
+            <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-[1.2] tracking-[-0.24px] text-smoke">
+            <span>composite {deliverable.composite}</span>
+            <span>{formatDate(deliverable.created_at)}</span>
+            {deliverable.revision_of ? (
+              <span>revision of {deliverable.revision_of}</span>
+            ) : null}
+          </div>
+        </div>
+      </Card>
+    </Link>
+  );
+}
 
 export default function Deliverables() {
+  const { data, isLoading, isError, refetch } = useDeliverables();
+  const [activeKind, setActiveKind] = useState<string | null>(null);
+
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    if (activeKind === null) return data;
+    return data.filter((deliverable) => deliverable.kind === activeKind);
+  }, [data, activeKind]);
+
   return (
     <PageShell>
-      <h1 className="font-display text-[48px] leading-none tracking-[-1px] text-ink-black">
+      <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
         Deliverables
       </h1>
-      <EmptyState title="Coming in Round 2" body="Gated deliverables with verdict badges will be listed here." />
+
+      <div className="flex flex-wrap gap-2">
+        <PillButton
+          variant={activeKind === null ? 'primary' : 'ghost'}
+          onClick={() => setActiveKind(null)}
+        >
+          All
+        </PillButton>
+        {KINDS.map((kind) => (
+          <PillButton
+            key={kind}
+            variant={activeKind === kind ? 'primary' : 'ghost'}
+            onClick={() => setActiveKind(kind)}
+          >
+            {kind.replace(/_/g, '-')}
+          </PillButton>
+        ))}
+      </div>
+
+      {isLoading ? (
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-32 w-full" radius={26} />
+          <Skeleton className="h-32 w-full" radius={26} />
+          <Skeleton className="h-32 w-full" radius={26} />
+        </div>
+      ) : isError ? (
+        <div className="flex flex-col items-start gap-4 py-8">
+          <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
+            We could not load the deliverables
+          </h2>
+          <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
+            The shelf is out of reach for a moment. Try the request again.
+          </p>
+          <PillButton variant="ghost" onClick={() => void refetch()}>
+            Retry
+          </PillButton>
+        </div>
+      ) : !data || data.length === 0 ? (
+        <EmptyState
+          title="No deliverables yet"
+          body="Generate a positioning, messaging, or strategy artifact and it will appear here with its quality gate verdict."
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="Nothing of this kind"
+          body="No deliverables match the selected kind. Clear the filter to see everything."
+        />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {filtered.map((deliverable) => (
+            <DeliverableCard key={deliverable.id} deliverable={deliverable} />
+          ))}
+        </div>
+      )}
     </PageShell>
   );
 }
