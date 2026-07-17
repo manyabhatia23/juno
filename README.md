@@ -167,6 +167,18 @@ agora run -p ./agora_project --company "Acme Task Co" --questions guide.txt \
 
 It runs the brief stage (`--deep` selects the deep-brief pipeline), persona synthesis (`-n` personas, `--skip-calibration` to bypass the 8-call gate), a study against `--questions` (`--max-probes` bounds adaptive probing), report coding (`--runs` independent coding runs), and a final `exec_memo` deliverable, reusing the same command handlers as the individual subcommands so behavior is identical either way.
 
+## Web UI
+
+`agora ui` serves a local dashboard over the pipeline (requires the UI extra: `uv pip install -e ".[ui]"`):
+
+```bash
+agora ui -p ./agora_project --port 8787
+```
+
+It starts a FastAPI server that exposes the SQLite stores as a read-oriented REST API and serves a built single-page app from `ui/dist`. Screens: a dashboard (dusk-gradient hero, project stats, latest brief, recent deliverables), the brief with its deep-research trail, a persona gallery, a live persona interview chat, studies with transcripts / themes / report tabs, deliverables with a per-dimension gate scorecard, social pulse with a mentions chart and per-source table, and a run cockpit that launches pipeline jobs as background subprocesses. The Run screen and jobs API only accept the allowlisted `agora` subcommands and inject the project flag server-side.
+
+The interface follows the "Portal" twilight-editorial design system documented in `ui/DESIGN.md`: Playfair Display serif headlines, Inter body, a single `#007aff` accent, full-pill controls, and soft `#f7f7f7` glow-ring elevation instead of drop shadows. The frontend is Vite + React + TypeScript + Tailwind v4; build it with `cd ui && bun install && bun run build`.
+
 
 ## Architecture
 
