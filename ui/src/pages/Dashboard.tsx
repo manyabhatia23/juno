@@ -1,18 +1,290 @@
+import type { ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { DuskHero } from '../components/DuskHero';
-import { EmptyState, PageShell, PillButton } from '../components/ui';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  PageShell,
+  PillButton,
+  Skeleton,
+  StatCapsule,
+  verdictVariant,
+} from '../components/ui';
+import { ApiError, type DeliverableSummary } from '../lib/api';
+import { useBriefLatest, useDeliverables, useStatus } from '../lib/queries';
+
+// Strip common markdown syntax to a plain-text excerpt for the preview card.
+function excerpt(markdown: string, max = 200): string {
+  const text = markdown
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[*_~>#|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? `${text.slice(0, max).trimEnd()}\u2026` : text;
+}
+
+function formatDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+}
+
+// Section label: Inter caption, never serif (serif is display-only at 36px+).
+function ColumnLabel({ children }: { children: ReactNode }) {
+  return (
+    <span className="text-[12px] font-medium uppercase tracking-[-0.24px] text-smoke">
+      {children}
+    </span>
+  );
+}
+
+// Editorial error line with a ghost retry pill, per the loading/error canon.
+function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-graphite">
+        {message}
+      </p>
+      <PillButton variant="ghost" onClick={onRetry}>
+        Try again
+      </PillButton>
+    </div>
+  );
+}
+
+// White-outline ghost pill: canon forbids black text on the gradient, so the
+// hero secondary uses a white border/text ghost rather than the black ghost pill.
+function HeroGhostPill({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center justify-center gap-2 rounded-[50px] border-[1.5px] border-paper-white bg-transparent px-6 py-3 text-[14px] font-medium leading-none tracking-[-0.28px] text-paper-white transition-opacity duration-150 hover:opacity-60"
+    >
+      {children}
+    </button>
+  );
+}
+
+function LatestBriefCard() {
+  const navigate = useNavigate();
+  const briefQ = useBriefLatest();
+  const notFound = briefQ.error instanceof ApiError && briefQ.error.status === 404;
+
+  let body: ReactNode;
+  if (briefQ.isLoading) {
+    body = (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-6 w-40" radius={8} />
+        <Skeleton className="h-20 w-full" radius={12} />
+        <Skeleton className="h-10 w-24" radius={50} />
+      </div>
+    );
+  } else if (notFound || !briefQ.data) {
+    if (briefQ.error && !notFound) {
+      body = (
+        <ErrorRetry
+          message="The latest brief could not be loaded."
+          onRetry={() => void briefQ.refetch()}
+        />
+      );
+    } else {
+      body = (
+        <div className="flex flex-col items-start gap-4">
+          <p className="text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
+            No brief yet.
+          </p>
+          <PillButton variant="primary" onClick={() => navigate('/run')}>
+            Run pipeline
+          </PillButton>
+        </div>
+      );
+    }
+  } else {
+    const brief = briefQ.data;
+    const mode = typeof brief.meta.mode === 'string' ? brief.meta.mode : '';
+    body = (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">
+              {brief.company}
+            </h3>
+            {mode ? <Badge variant="neutral">{mode}</Badge> : null}
+          </div>
+          <span className="text-[12px] tracking-[-0.24px] text-smoke">
+            {formatDate(brief.created_at)}
+          </span>
+        </div>
+        <p className="text-[16px] leading-[1.6] tracking-[-0.32px] text-graphite">
+          {excerpt(brief.markdown)}
+        </p>
+        <div>
+          <PillButton variant="primary" onClick={() => navigate('/brief')}>
+            Read
+          </PillButton>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Card radius={26} className="flex flex-col gap-4">
+      <ColumnLabel>Latest brief</ColumnLabel>
+      {body}
+    </Card>
+  );
+}
+
+function DeliverableRow({ item }: { item: DeliverableSummary }) {
+  return (
+    <Link
+      to={`/deliverables/${item.id}`}
+      className="flex items-center justify-between gap-3 rounded-[16px] py-2 transition-opacity hover:opacity-60"
+    >
+      <div className="flex flex-col gap-1">
+        <span className="text-[16px] font-medium tracking-[-0.32px] text-ink-black">
+          {item.kind}
+        </span>
+        <span className="text-[12px] tracking-[-0.24px] text-smoke">
+          {formatDate(item.created_at)}
+        </span>
+      </div>
+      <Badge variant={verdictVariant(item.verdict)}>{item.verdict}</Badge>
+    </Link>
+  );
+}
+
+function RecentDeliverablesCard() {
+  const deliverablesQ = useDeliverables();
+
+  let body: ReactNode;
+  if (deliverablesQ.isLoading) {
+    body = (
+      <div className="flex flex-col gap-3">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-12 w-full" radius={12} />
+        ))}
+      </div>
+    );
+  } else if (deliverablesQ.error) {
+    body = (
+      <ErrorRetry
+        message="Recent deliverables could not be loaded."
+        onRetry={() => void deliverablesQ.refetch()}
+      />
+    );
+  } else if (!deliverablesQ.data || deliverablesQ.data.length === 0) {
+    body = (
+      <p className="text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
+        No deliverables yet.
+      </p>
+    );
+  } else {
+    body = (
+      <div className="flex flex-col divide-y divide-ash-mist">
+        {deliverablesQ.data.slice(0, 5).map((item) => (
+          <DeliverableRow key={item.id} item={item} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <Card radius={26} className="flex flex-col gap-4">
+      <ColumnLabel>Recent deliverables</ColumnLabel>
+      {body}
+    </Card>
+  );
+}
 
 export default function Dashboard() {
+  const navigate = useNavigate();
+  const statusQ = useStatus();
+  const status = statusQ.data;
+
+  const heroTitle = status?.company ?? 'Agora';
+  const heroAction = (
+    <>
+      <PillButton variant="hero" onClick={() => navigate('/run')}>
+        Run pipeline
+      </PillButton>
+      <HeroGhostPill onClick={() => navigate('/brief')}>View latest brief</HeroGhostPill>
+    </>
+  );
+
+  const isEmpty =
+    status !== undefined &&
+    status.evidence === 0 &&
+    status.briefs === 0 &&
+    status.studies === 0 &&
+    status.deliverables === 0 &&
+    status.pulses === 0 &&
+    status.personas.active === 0 &&
+    status.personas.draft === 0;
+
+  let content: ReactNode;
+  if (statusQ.isLoading) {
+    content = (
+      <>
+        <Skeleton className="h-24 w-full" radius={22} />
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <Skeleton className="h-56 w-full" radius={26} />
+          <Skeleton className="h-56 w-full" radius={26} />
+        </div>
+      </>
+    );
+  } else if (statusQ.error) {
+    content = (
+      <ErrorRetry
+        message="The project status could not be loaded. Check that the Agora backend is running."
+        onRetry={() => void statusQ.refetch()}
+      />
+    );
+  } else if (isEmpty) {
+    content = (
+      <EmptyState
+        title="Nothing here yet"
+        body="This project has no evidence, personas, or briefs. Run the pipeline to synthesize your first market study."
+        cta={{ label: 'Run pipeline', onClick: () => navigate('/run') }}
+      />
+    );
+  } else {
+    content = (
+      <>
+        <div className="grid grid-cols-2 gap-8 md:grid-cols-3 lg:grid-cols-5">
+          <StatCapsule label="Evidence" value={status?.evidence ?? 0} />
+          <StatCapsule label="Personas" value={status?.personas.active ?? 0} />
+          <StatCapsule label="Studies" value={status?.studies ?? 0} />
+          <StatCapsule label="Deliverables" value={status?.deliverables ?? 0} />
+          <StatCapsule label="Pulses" value={status?.pulses ?? 0} />
+        </div>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <LatestBriefCard />
+          <RecentDeliverablesCard />
+        </div>
+      </>
+    );
+  }
+
   return (
     <PageShell>
       <DuskHero
-        title="Agora"
+        title={heroTitle}
         subtitle="Synthetic market research studio"
-        action={<PillButton variant="hero">Run pipeline</PillButton>}
+        action={heroAction}
       />
-      <EmptyState
-        title="Dashboard"
-        body="Coming in Round 2. Live status, briefs, and pipeline runs will land here."
-      />
+      {content}
     </PageShell>
   );
 }

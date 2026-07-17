@@ -1,14 +1,203 @@
 import { useParams } from 'react-router-dom';
-import { EmptyState, PageShell } from '../components/ui';
+import { useDeliverable } from '../lib/queries';
+import { ApiError, type Deliverable } from '../lib/api';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Markdown,
+  PageShell,
+  PillButton,
+  Skeleton,
+  verdictVariant,
+} from '../components/ui';
+
+interface DimensionRow {
+  name: string;
+  score: number | null;
+}
+
+interface VetoRow {
+  dimension: string;
+  reason: string;
+}
+
+function formatDate(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+// The gate is stored as a free-form record. A dimension entry is either a
+// {score, note, veto, veto_reason} object or a bare score, and a score may be
+// the string "unknown" when the model omitted it. Pull just the numeric score.
+function parseDimensions(gate: Record<string, unknown>): DimensionRow[] {
+  const raw = gate.dimensions;
+  if (!raw || typeof raw !== 'object') return [];
+  const rows: DimensionRow[] = [];
+  for (const [name, entry] of Object.entries(raw as Record<string, unknown>)) {
+    const scoreValue =
+      entry && typeof entry === 'object' ? (entry as Record<string, unknown>).score : entry;
+    rows.push({ name, score: typeof scoreValue === 'number' ? scoreValue : null });
+  }
+  return rows;
+}
+
+// Vetoes come back as {dimension, reason} objects, or occasionally bare strings.
+function parseVetoes(gate: Record<string, unknown>): VetoRow[] {
+  const raw = gate.vetoes;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((veto) => {
+    if (veto && typeof veto === 'object') {
+      const record = veto as Record<string, unknown>;
+      return {
+        dimension: typeof record.dimension === 'string' ? record.dimension : 'veto',
+        reason: typeof record.reason === 'string' ? record.reason : '',
+      };
+    }
+    return { dimension: 'veto', reason: String(veto) };
+  });
+}
+
+function DimensionBar({ row }: { row: DimensionRow }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-[14px] font-medium tracking-[-0.28px] text-graphite">
+          {row.name}
+        </span>
+        <span className="text-[14px] font-medium tracking-[-0.28px] text-ink-black">
+          {row.score === null ? 'unknown' : row.score}
+        </span>
+      </div>
+      {row.score !== null ? (
+        <div className="h-2 w-full overflow-hidden rounded-[50px] bg-ash-mist">
+          <div
+            className="h-full rounded-[50px] bg-signal-blue"
+            style={{ width: `${Math.max(0, Math.min(100, row.score))}%` }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Scorecard({ gate }: { gate: Record<string, unknown> }) {
+  const dimensions = parseDimensions(gate);
+  const vetoes = parseVetoes(gate);
+  if (dimensions.length === 0 && vetoes.length === 0) return null;
+
+  return (
+    <Card radius={26}>
+      <div className="flex flex-col gap-5">
+        <h2 className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">
+          Scorecard
+        </h2>
+        {dimensions.length > 0 ? (
+          <div className="flex flex-col gap-4">
+            {dimensions.map((row) => (
+              <DimensionBar key={row.name} row={row} />
+            ))}
+          </div>
+        ) : null}
+        {vetoes.length > 0 ? (
+          <div className="flex flex-col gap-3 border-t border-ash-mist pt-4">
+            {vetoes.map((veto, index) => (
+              <div key={index} className="flex flex-col gap-1.5">
+                <div>
+                  <Badge variant="outline">{veto.dimension}</Badge>
+                </div>
+                {veto.reason ? (
+                  <p className="text-[14px] leading-[1.4] tracking-[-0.28px] text-graphite">
+                    {veto.reason}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
+  const title = deliverable.kind
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
+        {title}
+      </h1>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2">
+          <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
+          <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
+            composite {deliverable.composite}
+          </span>
+        </div>
+        <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
+          {formatDate(deliverable.created_at)}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 export default function DeliverableDetail() {
   const { id } = useParams<{ id: string }>();
+  const { data, isLoading, error, isError, refetch } = useDeliverable(id ?? '');
+
+  if (isLoading) {
+    return (
+      <PageShell>
+        <Skeleton className="h-12 w-1/2" radius={16} />
+        <Skeleton className="h-40 w-full" radius={26} />
+        <Skeleton className="h-64 w-full" radius={22} />
+      </PageShell>
+    );
+  }
+
+  if (isError || !data) {
+    if (error instanceof ApiError && error.status === 404) {
+      return (
+        <PageShell>
+          <EmptyState
+            title="Deliverable not found"
+            body="This artifact does not exist or has been removed."
+          />
+        </PageShell>
+      );
+    }
+    return (
+      <PageShell>
+        <div className="flex flex-col items-start gap-4 py-8">
+          <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
+            Something went sideways
+          </h2>
+          <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
+            We could not load this deliverable just now. Try again in a moment.
+          </p>
+          <PillButton variant="ghost" onClick={() => void refetch()}>
+            Retry
+          </PillButton>
+        </div>
+      </PageShell>
+    );
+  }
+
   return (
     <PageShell>
-      <h1 className="font-display text-[48px] leading-none tracking-[-1px] text-ink-black">
-        Deliverable {id}
-      </h1>
-      <EmptyState title="Coming in Round 2" body="The deliverable markdown and gate detail will render here." />
+      <DeliverableHeader deliverable={data} />
+      <Scorecard gate={data.gate} />
+      <Markdown>{data.markdown}</Markdown>
     </PageShell>
   );
 }
