@@ -1,0 +1,656 @@
+"""FastAPI REST server exposing the Agora pipeline over its SQLite stores.
+
+The server is a thin read-mostly layer over the same stores and pipeline
+helpers the CLI uses. One SQLite connection is opened per request (the stores
+are not safe to share across threads) via a FastAPI dependency that closes the
+connection when the request finishes. Long-running pipeline commands are not
+executed inline; they are spawned as background subprocesses tracked by a
+module-level :class:`JobRegistry` so the HTTP request returns immediately.
+
+When a built frontend bundle exists under ``ui/dist`` (relative to the package
+or the current working directory) it is served at ``/`` with a single-page-app
+fallback so client-side routes resolve to ``index.html``.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import subprocess
+import sys
+import threading
+from collections import Counter, deque
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from agora.config import Config
+from agora.llm.base import LLM
+from agora.pipeline.interview import chat_turn
+from agora.store.db import connect
+from agora.store.deliverables import DeliverableStore
+from agora.store.evidence import EvidenceStore
+from agora.store.insights import ReportStore, ThemeStore
+from agora.store.personas import PersonaStore
+from agora.store.research import BriefStore, SegmentStore
+from agora.store.social_pulse import SocialPulseStore
+from agora.store.studies import StudyStore, TranscriptStore
+from agora.types import Persona, new_id, utcnow
+
+# agora subcommands a job may launch; everything else is rejected so the HTTP
+# surface cannot spawn arbitrary processes.
+ALLOWED_SUBCOMMANDS = frozenset(
+    {"brief", "personas", "study", "deliverable", "test", "social", "ingest", "run"}
+)
+
+CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+MAX_JOB_OUTPUT_LINES = 200
+
+
+def build_llm(config: Config, conn: sqlite3.Connection) -> LLM:
+    """Build the LLM backend used by request handlers that need completions.
+
+    This is the single seam tests monkeypatch to inject a scripted fake, so
+    every handler that needs completions MUST route through it. The Claude CLI
+    adapter is imported lazily so importing the server never forces the LLM
+    dependency chain to load.
+
+    Parameters
+    ----------
+    config : Config
+        Resolved project configuration.
+    conn : sqlite3.Connection
+        Open project database connection, used for the read-through cache.
+
+    Returns
+    -------
+    LLM
+        A :class:`~agora.llm.claude.ClaudeCLI` bound to the project.
+    """
+    from agora.llm import ClaudeCLI
+
+    return ClaudeCLI(config, conn)
+
+
+def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
+    """Yield a per-request SQLite connection, closing it when the request ends.
+
+    The project configuration is read from ``request.app.state.config`` so this
+    dependency can live at module scope (required for annotation resolution
+    under ``from __future__ import annotations``) while still binding to the
+    per-application project directory.
+
+    Parameters
+    ----------
+    request : Request
+        The active request, used to reach the app's bound config.
+
+    Yields
+    ------
+    sqlite3.Connection
+        An open connection with the schema applied.
+    """
+    config: Config = request.app.state.config
+    conn = connect(config.db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+ConnDep = Annotated[sqlite3.Connection, Depends(get_conn)]
+
+
+class JobRegistry:
+    """Thread-safe registry of background pipeline subprocesses.
+
+    Each job runs ``python -m agora <argv> -p <project>`` in a subprocess whose
+    merged stdout/stderr is streamed by a reader thread into a bounded tail
+    buffer. Job records are plain dicts matching the REST contract exactly.
+    """
+
+    def __init__(self) -> None:
+        """Initialize an empty registry guarded by a lock."""
+        self._jobs: dict[str, dict[str, Any]] = {}
+        self._lock = threading.Lock()
+
+    def create(self, argv: list[str], project_dir: Path) -> dict[str, Any]:
+        """Register a job and start its subprocess in a daemon thread.
+
+        Parameters
+        ----------
+        argv : list of str
+            The validated agora argument vector (without the project flag).
+        project_dir : Path
+            Project directory injected as ``-p <project_dir>``.
+
+        Returns
+        -------
+        dict
+            A snapshot of the newly created job record.
+        """
+        job_id = new_id("job")
+        record: dict[str, Any] = {
+            "id": job_id,
+            "argv": list(argv),
+            "status": "running",
+            "returncode": None,
+            "output_tail": "",
+            "started_at": utcnow(),
+            "finished_at": None,
+        }
+        with self._lock:
+            self._jobs[job_id] = record
+        thread = threading.Thread(
+            target=self._run,
+            args=(job_id, list(argv), project_dir),
+            daemon=True,
+        )
+        thread.start()
+        return self.get(job_id)  # type: ignore[return-value]
+
+    def _run(self, job_id: str, argv: list[str], project_dir: Path) -> None:
+        """Run the subprocess, streaming output into the job's tail buffer."""
+        command = [sys.executable, "-m", "agora", *argv, "-p", str(project_dir)]
+        tail: deque[str] = deque(maxlen=MAX_JOB_OUTPUT_LINES)
+        try:
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+        except OSError as error:
+            self._update(
+                job_id,
+                status="failed",
+                returncode=-1,
+                output_tail=str(error),
+                finished_at=utcnow(),
+            )
+            return
+
+        assert process.stdout is not None
+        for line in process.stdout:
+            tail.append(line.rstrip("\n"))
+            self._update(job_id, output_tail="\n".join(tail))
+        process.wait()
+        returncode = process.returncode
+        self._update(
+            job_id,
+            status="completed" if returncode == 0 else "failed",
+            returncode=returncode,
+            output_tail="\n".join(tail),
+            finished_at=utcnow(),
+        )
+
+    def _update(self, job_id: str, **fields: Any) -> None:
+        """Atomically merge ``fields`` into a stored job record."""
+        with self._lock:
+            record = self._jobs.get(job_id)
+            if record is not None:
+                record.update(fields)
+
+    def get(self, job_id: str) -> dict[str, Any] | None:
+        """Return a snapshot of one job record, or ``None`` if unknown."""
+        with self._lock:
+            record = self._jobs.get(job_id)
+            return dict(record) if record is not None else None
+
+    def list(self) -> list[dict[str, Any]]:
+        """Return snapshots of every job, newest first."""
+        with self._lock:
+            return [dict(record) for record in reversed(self._jobs.values())]
+
+
+# Module-level singleton so jobs survive across requests and app instances.
+JOBS = JobRegistry()
+
+
+class ChatRequest(BaseModel):
+    """Request body for the persona chat endpoint."""
+
+    message: str
+    turns: list[dict[str, Any]] = []
+
+
+class JobRequest(BaseModel):
+    """Request body for launching a background pipeline job."""
+
+    argv: list[str]
+
+
+def _resolve_dist_dir() -> Path | None:
+    """Return the built frontend directory, or ``None`` when absent.
+
+    The package-relative location (``<repo>/ui/dist``) is preferred, falling
+    back to ``<cwd>/ui/dist``. Defined at module level so tests can monkeypatch
+    it to point at a temporary bundle.
+
+    Returns
+    -------
+    Path or None
+        The directory containing ``index.html``, or ``None`` if neither
+        candidate holds a bundle.
+    """
+    candidates = [
+        Path(__file__).parent.parent.parent / "ui" / "dist",
+        Path.cwd() / "ui" / "dist",
+    ]
+    for candidate in candidates:
+        if (candidate / "index.html").is_file():
+            return candidate
+    return None
+
+
+def _segment_names(conn: sqlite3.Connection) -> dict[str, str]:
+    """Build a mapping of segment id to segment name across every brief.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open project database connection.
+
+    Returns
+    -------
+    dict of str to str
+        Segment id keyed to its display name.
+    """
+    names: dict[str, str] = {}
+    brief_store = BriefStore(conn)
+    segment_store = SegmentStore(conn)
+    for brief in brief_store.list():
+        for segment in segment_store.list_by_brief(brief.id):
+            names[segment.id] = segment.name
+    return names
+
+
+def _occupation(profile: dict[str, Any]) -> Any:
+    """Extract a persona's occupation from a profile dict.
+
+    The synthesis profile stores occupation either as a plain string or as a
+    ``{"title", "description"}`` object; this returns the display title.
+
+    Parameters
+    ----------
+    profile : dict
+        The persona profile sheet.
+
+    Returns
+    -------
+    Any
+        The occupation title (str) or ``None`` when absent.
+    """
+    occupation = profile.get("occupation")
+    if isinstance(occupation, dict):
+        return occupation.get("title") or occupation.get("name")
+    return occupation
+
+
+def _persona_summary(persona: Persona, segment_names: dict[str, str]) -> dict[str, Any]:
+    """Build the list-view payload for one persona."""
+    profile = persona.profile or {}
+    return {
+        "id": persona.id,
+        "name": persona.name,
+        "status": persona.status,
+        "version": persona.version,
+        "segment_name": segment_names.get(persona.segment_id or "") if persona.segment_id else None,
+        "occupation": _occupation(profile),
+        "age": profile.get("age"),
+        "calibration": persona.calibration or {},
+    }
+
+
+def _brief_full(brief: Any) -> dict[str, Any]:
+    """Build the full-detail payload for one brief."""
+    return {
+        "id": brief.id,
+        "company": brief.company,
+        "markdown": brief.markdown,
+        "created_at": brief.created_at,
+        "meta": brief.meta or {},
+    }
+
+
+def create_app(project_dir: str | Path) -> FastAPI:
+    """Build the FastAPI application bound to a project directory.
+
+    Parameters
+    ----------
+    project_dir : str or Path
+        The Agora project directory holding ``agora.db``.
+
+    Returns
+    -------
+    FastAPI
+        The configured application implementing the REST contract.
+    """
+    project_dir = Path(project_dir).expanduser()
+    config = Config.load(project_dir)
+
+    app = FastAPI(title="Agora", description="Local dashboard over the Agora pipeline.")
+    app.state.config = config
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # ----------------------------------------------------------------- status
+    @app.get("/api/status")
+    def status(conn: ConnDep) -> dict[str, Any]:
+        """Return counts across every store plus project identity."""
+        personas = PersonaStore(conn).list()
+        by_status = Counter(persona.status for persona in personas)
+        brief = BriefStore(conn).latest()
+        return {
+            "evidence": EvidenceStore(conn).count(),
+            "briefs": len(BriefStore(conn).list()),
+            "personas": {
+                "active": by_status.get("active", 0),
+                "draft": by_status.get("draft", 0),
+                "rejected": by_status.get("rejected", 0),
+            },
+            "studies": len(StudyStore(conn).list()),
+            "transcripts": int(
+                conn.execute("SELECT COUNT(*) AS n FROM transcripts").fetchone()["n"]
+            ),
+            "themes": int(conn.execute("SELECT COUNT(*) AS n FROM themes").fetchone()["n"]),
+            "reports": int(conn.execute("SELECT COUNT(*) AS n FROM reports").fetchone()["n"]),
+            "deliverables": len(DeliverableStore(conn).list()),
+            "pulses": len(SocialPulseStore(conn).list()),
+            "project": str(config.project_dir),
+            "company": brief.company if brief is not None else None,
+        }
+
+    # ----------------------------------------------------------------- briefs
+    @app.get("/api/briefs")
+    def briefs(conn: ConnDep) -> list[dict[str, Any]]:
+        """List every brief with its mode (from ``meta.mode`` or shallow)."""
+        return [
+            {
+                "id": brief.id,
+                "company": brief.company,
+                "created_at": brief.created_at,
+                "mode": (brief.meta or {}).get("mode", "shallow"),
+            }
+            for brief in BriefStore(conn).list()
+        ]
+
+    @app.get("/api/briefs/latest")
+    def brief_latest(conn: ConnDep) -> dict[str, Any]:
+        """Return the most recent brief in full, or 404 when none exist."""
+        brief = BriefStore(conn).latest()
+        if brief is None:
+            raise HTTPException(status_code=404, detail="no briefs found")
+        return _brief_full(brief)
+
+    @app.get("/api/briefs/{brief_id}")
+    def brief_detail(brief_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return one brief in full, or 404 when it is unknown."""
+        brief = BriefStore(conn).get(brief_id)
+        if brief is None:
+            raise HTTPException(status_code=404, detail=f"brief not found: {brief_id}")
+        return _brief_full(brief)
+
+    # --------------------------------------------------------------- personas
+    @app.get("/api/personas")
+    def personas(conn: ConnDep, status: str | None = None) -> list[dict[str, Any]]:
+        """List personas, optionally filtered by lifecycle status."""
+        segment_names = _segment_names(conn)
+        return [
+            _persona_summary(persona, segment_names)
+            for persona in PersonaStore(conn).list(status=status)
+        ]
+
+    @app.get("/api/personas/{persona_id}")
+    def persona_detail(persona_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return one persona in full, or 404 when it is unknown."""
+        persona = PersonaStore(conn).get(persona_id)
+        if persona is None:
+            raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
+        payload = _persona_summary(persona, _segment_names(conn))
+        payload["profile"] = persona.profile or {}
+        payload["provenance"] = persona.provenance or []
+        return payload
+
+    @app.post("/api/personas/{persona_id}/chat")
+    def persona_chat(
+        persona_id: str,
+        body: ChatRequest,
+        conn: ConnDep,
+    ) -> dict[str, Any]:
+        """Advance a free-form chat with a persona by one exchange."""
+        persona = PersonaStore(conn).get(persona_id)
+        if persona is None:
+            raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
+        llm = build_llm(config, conn)
+        reply, turns = chat_turn(llm, persona, list(body.turns), body.message)
+        return {"reply": reply, "turns": turns}
+
+    # ---------------------------------------------------------------- studies
+    @app.get("/api/studies")
+    def studies(conn: ConnDep) -> list[dict[str, Any]]:
+        """List studies with panel size, transcript count, and report flag."""
+        report_store = ReportStore(conn)
+        transcript_store = TranscriptStore(conn)
+        result: list[dict[str, Any]] = []
+        for study in StudyStore(conn).list():
+            transcripts = transcript_store.list_by_study(study.id)
+            result.append(
+                {
+                    "id": study.id,
+                    "kind": study.kind,
+                    "goal": study.goal,
+                    "status": study.status,
+                    "created_at": study.created_at,
+                    "persona_count": len(study.persona_ids),
+                    "transcript_count": len(transcripts),
+                    "has_report": report_store.latest_for_study(study.id) is not None,
+                }
+            )
+        return result
+
+    @app.get("/api/studies/{study_id}")
+    def study_detail(study_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return a study with its transcripts, or 404 when unknown."""
+        study = StudyStore(conn).get(study_id)
+        if study is None:
+            raise HTTPException(status_code=404, detail=f"study not found: {study_id}")
+        transcripts = TranscriptStore(conn).list_by_study(study.id)
+        persona_store = PersonaStore(conn)
+        report_store = ReportStore(conn)
+        names: dict[str, str] = {}
+        for persona_id in study.persona_ids:
+            persona = persona_store.get(persona_id)
+            if persona is not None:
+                names[persona_id] = persona.name
+        return {
+            "study": {
+                "id": study.id,
+                "kind": study.kind,
+                "goal": study.goal,
+                "status": study.status,
+                "created_at": study.created_at,
+                "guide": study.guide,
+                "persona_ids": study.persona_ids,
+                "persona_count": len(study.persona_ids),
+                "transcript_count": len(transcripts),
+                "has_report": report_store.latest_for_study(study.id) is not None,
+                "meta": study.meta or {},
+            },
+            "transcripts": [
+                {
+                    "id": transcript.id,
+                    "persona_id": transcript.persona_id,
+                    "persona_name": names.get(transcript.persona_id, transcript.persona_id),
+                    "turns": transcript.turns,
+                    "status": transcript.status,
+                }
+                for transcript in transcripts
+            ],
+        }
+
+    @app.get("/api/studies/{study_id}/themes")
+    def study_themes(study_id: str, conn: ConnDep) -> list[dict[str, Any]]:
+        """Return the coded themes for a study."""
+        return [
+            {
+                "id": theme.id,
+                "label": theme.label,
+                "description": theme.description,
+                "support": theme.support,
+                "agreement": theme.agreement,
+                "quotes": theme.quotes,
+            }
+            for theme in ThemeStore(conn).list_by_study(study_id)
+        ]
+
+    @app.get("/api/studies/{study_id}/report")
+    def study_report(study_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return the latest report for a study, or 404 when none exists."""
+        report = ReportStore(conn).latest_for_study(study_id)
+        if report is None:
+            raise HTTPException(status_code=404, detail=f"no report for study: {study_id}")
+        return {
+            "id": report.id,
+            "markdown": report.markdown,
+            "created_at": report.created_at,
+        }
+
+    # ----------------------------------------------------------- deliverables
+    @app.get("/api/deliverables")
+    def deliverables(conn: ConnDep) -> list[dict[str, Any]]:
+        """List deliverables newest first with gate verdict and composite."""
+        result: list[dict[str, Any]] = []
+        for deliverable in DeliverableStore(conn).list():
+            gate = deliverable.gate or {}
+            meta = deliverable.meta or {}
+            result.append(
+                {
+                    "id": deliverable.id,
+                    "kind": deliverable.kind,
+                    "created_at": deliverable.created_at,
+                    "verdict": gate.get("verdict"),
+                    "composite": gate.get("composite"),
+                    "revision_of": meta.get("revision_of"),
+                }
+            )
+        return result
+
+    @app.get("/api/deliverables/{deliverable_id}")
+    def deliverable_detail(deliverable_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return one deliverable in full, or 404 when it is unknown."""
+        deliverable = DeliverableStore(conn).get(deliverable_id)
+        if deliverable is None:
+            raise HTTPException(status_code=404, detail=f"deliverable not found: {deliverable_id}")
+        gate = deliverable.gate or {}
+        meta = deliverable.meta or {}
+        return {
+            "id": deliverable.id,
+            "kind": deliverable.kind,
+            "created_at": deliverable.created_at,
+            "verdict": gate.get("verdict"),
+            "composite": gate.get("composite"),
+            "revision_of": meta.get("revision_of"),
+            "study_id": deliverable.study_id,
+            "markdown": deliverable.markdown,
+            "gate": gate,
+            "meta": meta,
+        }
+
+    # ---------------------------------------------------------------- pulses
+    @app.get("/api/pulses")
+    def pulses(conn: ConnDep) -> list[dict[str, Any]]:
+        """List social pulses newest first with relevance and directional flag."""
+        result: list[dict[str, Any]] = []
+        for pulse in SocialPulseStore(conn).list():
+            stats = pulse.stats or {}
+            result.append(
+                {
+                    "id": pulse.id,
+                    "query": pulse.query,
+                    "window_days": pulse.window_days,
+                    "created_at": pulse.created_at,
+                    "total_relevant": stats.get("total_mentions_deduped"),
+                    "directional": bool(stats.get("directional")),
+                }
+            )
+        return result
+
+    @app.get("/api/pulses/{pulse_id}")
+    def pulse_detail(pulse_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return one social pulse in full, or 404 when it is unknown."""
+        pulse = SocialPulseStore(conn).get(pulse_id)
+        if pulse is None:
+            raise HTTPException(status_code=404, detail=f"pulse not found: {pulse_id}")
+        return {
+            "id": pulse.id,
+            "query": pulse.query,
+            "compare_query": pulse.compare_query,
+            "window_days": pulse.window_days,
+            "created_at": pulse.created_at,
+            "stats": pulse.stats or {},
+            "markdown": pulse.markdown,
+            "evidence_ids": pulse.evidence_ids or [],
+            "meta": pulse.meta or {},
+        }
+
+    # ------------------------------------------------------------------ jobs
+    @app.post("/api/jobs")
+    def create_job(body: JobRequest) -> dict[str, Any]:
+        """Validate an argv and launch a background pipeline job."""
+        argv = list(body.argv)
+        if not argv:
+            raise HTTPException(status_code=400, detail="argv must not be empty")
+        if argv[0] not in ALLOWED_SUBCOMMANDS:
+            raise HTTPException(status_code=400, detail=f"subcommand not allowed: {argv[0]}")
+        for token in argv:
+            if token == "--project" or token.startswith("--project=") or token.startswith("-p"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="the -p/--project flag is injected by the server",
+                )
+        record = JOBS.create(argv, config.project_dir)
+        return {"id": record["id"], "argv": record["argv"], "status": record["status"]}
+
+    @app.get("/api/jobs")
+    def list_jobs() -> list[dict[str, Any]]:
+        """Return every job newest first."""
+        return JOBS.list()
+
+    @app.get("/api/jobs/{job_id}")
+    def job_detail(job_id: str) -> dict[str, Any]:
+        """Return one job record, or 404 when it is unknown."""
+        record = JOBS.get(job_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"job not found: {job_id}")
+        return record
+
+    # ---------------------------------------------------------- static / SPA
+    dist_dir = _resolve_dist_dir()
+    if dist_dir is not None:
+        assets_dir = dist_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def spa_fallback(full_path: str) -> FileResponse:
+            """Serve a real static file or fall back to ``index.html``."""
+            if full_path.startswith("api"):
+                raise HTTPException(status_code=404, detail="not found")
+            candidate = dist_dir / full_path
+            if full_path and candidate.is_file():
+                return FileResponse(str(candidate))
+            return FileResponse(str(dist_dir / "index.html"))
+
+    return app

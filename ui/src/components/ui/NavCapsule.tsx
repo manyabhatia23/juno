@@ -1,0 +1,54 @@
+import { NavLink } from 'react-router-dom';
+import { cn } from '../../lib/cn';
+
+interface NavItem {
+  label: string;
+  to: string;
+}
+
+// Links render in the Product-style order from the spec.
+const ITEMS: NavItem[] = [
+  { label: 'Dashboard', to: '/' },
+  { label: 'Brief', to: '/brief' },
+  { label: 'Personas', to: '/personas' },
+  { label: 'Studies', to: '/studies' },
+  { label: 'Deliverables', to: '/deliverables' },
+  { label: 'Pulse', to: '/pulse' },
+  { label: 'Run', to: '/run' },
+];
+
+export function NavCapsule() {
+  return (
+    <nav
+      className={cn(
+        'sticky top-4 z-10 mx-auto flex w-fit items-center gap-6',
+        // Floating white capsule: radius 22px, 1px border + 5px ash glow ring.
+        'rounded-[22px] border border-ash-mist bg-paper-white px-4 py-2 shadow-glow',
+      )}
+    >
+      <div className="flex items-center gap-2">
+        {/* Brand: gradient circle mark + serif-free wordmark. */}
+        <span className="bg-dusk-mark h-6 w-6 rounded-full" aria-hidden="true" />
+        <span className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">Agora</span>
+      </div>
+      <ul className="flex items-center gap-5">
+        {ITEMS.map((item) => (
+          <li key={item.to}>
+            <NavLink
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) =>
+                cn(
+                  'text-[14px] font-medium tracking-[-0.28px] transition-opacity',
+                  isActive ? 'text-signal-blue' : 'text-ink-black hover:opacity-60',
+                )
+              }
+            >
+              {item.label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}

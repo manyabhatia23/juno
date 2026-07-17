@@ -1263,6 +1263,30 @@ def _cmd_social_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ui(args: argparse.Namespace) -> int:
+    """Serve the local web dashboard over the project.
+
+    The FastAPI app and uvicorn server are imported lazily so the ``ui`` extra
+    is only required when this command is actually run.
+    """
+    project = Path(args.project).expanduser()
+    if not project.exists():
+        raise CliError(f"project not found: {project} (run 'agora init' first)")
+    try:
+        import uvicorn
+
+        from agora.server import create_app
+    except ImportError as error:
+        raise CliError(
+            'the web UI needs extra packages; install them with pip install "agora[ui]"'
+        ) from error
+
+    app = create_app(project)
+    print(f"Serving Agora UI at http://{args.host}:{args.port} (project: {project})")
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
 # --------------------------------------------------------------------------- #
 # Parser construction
 # --------------------------------------------------------------------------- #
@@ -1631,6 +1655,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="max follow-up probes per question (default: %(default)s)",
     )
     run_parser.set_defaults(func=_cmd_run)
+
+    # ui
+    ui_parser = commands.add_parser("ui", parents=[common], help="serve the local web dashboard")
+    ui_parser.add_argument("--host", default="127.0.0.1", help="bind host (default: %(default)s)")
+    ui_parser.add_argument(
+        "--port", type=int, default=8787, help="bind port (default: %(default)s)"
+    )
+    ui_parser.set_defaults(func=_cmd_ui)
 
     return parser
 

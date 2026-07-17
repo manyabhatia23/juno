@@ -10,3 +10,4 @@ dist/
 demo_project/
 uv.lock
 .vendor/
+node_modules/
