@@ -1,6 +1,7 @@
 import { useParams } from 'react-router-dom';
 import { useDeliverable } from '../lib/queries';
 import { ApiError, type Deliverable } from '../lib/api';
+import { humanizeCriterion, humanizeKind } from '../lib/labels';
 import {
   Badge,
   Card,
@@ -68,7 +69,7 @@ function DimensionBar({ row }: { row: DimensionRow }) {
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-4">
         <span className="text-[14px] font-medium tracking-[-0.28px] text-graphite">
-          {row.name}
+          {humanizeCriterion(row.name)}
         </span>
         <span className="text-[14px] font-medium tracking-[-0.28px] text-ink-black">
           {row.score === null ? 'unknown' : row.score}
@@ -109,7 +110,7 @@ function Scorecard({ gate }: { gate: Record<string, unknown> }) {
             {vetoes.map((veto, index) => (
               <div key={index} className="flex flex-col gap-1.5">
                 <div>
-                  <Badge variant="outline">{veto.dimension}</Badge>
+                  <Badge variant="outline">{humanizeCriterion(veto.dimension)}</Badge>
                 </div>
                 {veto.reason ? (
                   <p className="text-[14px] leading-[1.4] tracking-[-0.28px] text-graphite">
@@ -126,10 +127,7 @@ function Scorecard({ gate }: { gate: Record<string, unknown> }) {
 }
 
 function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
-  const title = deliverable.kind
-    .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+  const title = humanizeKind(deliverable.kind);
 
   return (
     <div className="flex flex-col gap-4">

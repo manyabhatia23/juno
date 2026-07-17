@@ -73,6 +73,14 @@ function formatDate(iso: string): string {
   });
 }
 
+// Time-of-day for the pulse selector captions. Two pulses of the same query on
+// the same day are told apart by their creation time.
+function formatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
 // Editorial error block: a plain-spoken sentence and a ghost retry pill.
 function ErrorBlock({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -318,33 +326,37 @@ export default function Pulse() {
           {list.map((pulse) => {
             const active = pulse.id === selectedId;
             return (
-              <button
+              <Card
                 key={pulse.id}
-                type="button"
+                interactive
+                radius={22}
+                role="button"
+                tabIndex={0}
+                aria-pressed={active}
                 onClick={() => setSelectedId(pulse.id)}
-                className="w-full text-left"
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setSelectedId(pulse.id);
+                  }
+                }}
+                className={cn(
+                  'flex flex-col gap-3',
+                  active && 'outline outline-1 outline-signal-blue',
+                )}
               >
-                <Card
-                  radius={22}
-                  className={cn(
-                    'flex flex-col gap-3 transition',
-                    active && 'ring-2 ring-signal-blue',
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-[16px] font-semibold leading-tight tracking-[-0.32px] text-ink-black">
-                      {pulse.query}
-                    </span>
-                    {Boolean(pulse.directional) ? (
-                      <Badge variant="neutral">directional</Badge>
-                    ) : null}
-                  </div>
-                  <span className="text-[12px] tracking-[-0.24px] text-smoke">
-                    last {pulse.window_days}d &middot; {formatDate(pulse.created_at)}
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-[16px] font-semibold leading-tight tracking-[-0.32px] text-ink-black">
+                    {pulse.query}
                   </span>
-                  <StatCapsule label="total relevant" value={pulse.total_relevant.toLocaleString()} />
-                </Card>
-              </button>
+                  {pulse.directional ? <Badge variant="neutral">directional</Badge> : null}
+                </div>
+                <span className="text-[12px] tracking-[-0.24px] text-smoke">
+                  last {pulse.window_days}d &middot; {formatDate(pulse.created_at)} &middot;{' '}
+                  {formatTime(pulse.created_at)}
+                </span>
+                <StatCapsule label="total relevant" value={pulse.total_relevant.toLocaleString()} />
+              </Card>
             );
           })}
         </div>

@@ -462,3 +462,189 @@ def test_spa_fallback_serves_index(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     # /api paths still resolve to JSON, not the SPA shell.
     assert client.get("/api/status").json()["briefs"] == 1
     assert client.get("/api/unknown").status_code == 404
+
+
+def test_spa_fallback_blocks_path_traversal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Crafted paths cannot escape the dist dir; real assets still serve."""
+    from urllib.parse import quote
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<!doctype html><title>Agora</title>", encoding="utf-8")
+    (dist / "app.js").write_text("REAL_ASSET", encoding="utf-8")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOPSECRET", encoding="utf-8")
+    monkeypatch.setattr(server, "_resolve_dist_dir", lambda: dist)
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)
+    client = TestClient(create_app(project))
+
+    # A real asset inside dist is served (containment must not over-block).
+    asset = client.get("/app.js")
+    assert asset.status_code == 200
+    assert asset.text == "REAL_ASSET"
+
+    # Absolute-path injection (models ``//etc/passwd``): leading slash makes the
+    # joined candidate absolute, escaping dist. It must fall back to index.
+    absolute = client.get("/" + quote(str(secret), safe=""))
+    assert "TOPSECRET" not in absolute.text
+    assert "Agora" in absolute.text
+
+    # Dot-dot traversal to a sibling of dist must also fall back to index.
+    traversal = client.get("/" + quote("../secret.txt", safe=""))
+    assert "TOPSECRET" not in traversal.text
+    assert "Agora" in traversal.text
+
+    # A genuine system file is never leaked either.
+    passwd = client.get("/" + quote("//etc/passwd", safe=""))
+    assert "root:" not in passwd.text
+    assert "Agora" in passwd.text
+
+    # /api guard still returns 404 for unknown api paths.
+    assert client.get("/api/unknown").status_code == 404
+
+
+def _seed_ordering(project: Path) -> None:
+    """Seed several records per store with explicit ascending ``created_at``.
+
+    Stores persist ascending; the HTTP handlers must reverse to newest-first.
+    The 2023 briefs share a timestamp to exercise the ``id`` descending
+    tiebreak.
+    """
+    from agora.types import SocialPulse, Study
+
+    conn = connect(project / "agora.db")
+    try:
+        brief_store = BriefStore(conn)
+        for brief_id, when in [
+            ("brf_old", "2020-01-01T00:00:00Z"),
+            ("brf_new", "2022-01-01T00:00:00Z"),
+            ("brf_mid", "2021-01-01T00:00:00Z"),
+            ("brf_a", "2023-01-01T00:00:00Z"),
+            ("brf_b", "2023-01-01T00:00:00Z"),
+        ]:
+            brief_store.save(Brief(id=brief_id, company=brief_id, markdown="#", created_at=when))
+
+        study_store = StudyStore(conn)
+        for study_id, when in [
+            ("stu_old", "2020-01-01T00:00:00Z"),
+            ("stu_new", "2022-01-01T00:00:00Z"),
+            ("stu_mid", "2021-01-01T00:00:00Z"),
+        ]:
+            study_store.create(
+                Study(
+                    id=study_id,
+                    kind="interview",
+                    goal="g",
+                    guide=["q"],
+                    persona_ids=[],
+                    status="complete",
+                    created_at=when,
+                )
+            )
+
+        deliverable_store = DeliverableStore(conn)
+        for del_id, when in [
+            ("del_old", "2020-01-01T00:00:00Z"),
+            ("del_new", "2022-01-01T00:00:00Z"),
+            ("del_mid", "2021-01-01T00:00:00Z"),
+        ]:
+            deliverable_store.save(
+                Deliverable(id=del_id, kind="exec_memo", markdown="#", created_at=when)
+            )
+
+        pulse_store = SocialPulseStore(conn)
+        for pulse_id, when in [
+            ("sop_old", "2020-01-01T00:00:00Z"),
+            ("sop_new", "2022-01-01T00:00:00Z"),
+            ("sop_mid", "2021-01-01T00:00:00Z"),
+        ]:
+            pulse_store.save(SocialPulse(id=pulse_id, query="q", markdown="#", created_at=when))
+    finally:
+        conn.close()
+
+
+def test_list_endpoints_return_newest_first(tmp_path: Path) -> None:
+    """Briefs, studies, deliverables, and pulses list newest first (id tiebreak)."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed_ordering(project)
+    client = TestClient(create_app(project))
+
+    briefs = [row["id"] for row in client.get("/api/briefs").json()]
+    assert briefs == ["brf_b", "brf_a", "brf_new", "brf_mid", "brf_old"]
+
+    studies = [row["id"] for row in client.get("/api/studies").json()]
+    assert studies == ["stu_new", "stu_mid", "stu_old"]
+
+    deliverables = [row["id"] for row in client.get("/api/deliverables").json()]
+    assert deliverables == ["del_new", "del_mid", "del_old"]
+
+    pulses = [row["id"] for row in client.get("/api/pulses").json()]
+    assert pulses == ["sop_new", "sop_mid", "sop_old"]
+
+
+def test_study_themes_deduped_by_id(
+    seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Duplicate themes (from data or query) collapse to first occurrence."""
+    from agora.types import Theme
+
+    dup = Theme(id="thm_1", study_id="stu_1", label="First", description="d")
+    later = Theme(id="thm_1", study_id="stu_1", label="Second", description="d")
+    other = Theme(id="thm_2", study_id="stu_1", label="Other", description="d")
+    monkeypatch.setattr(
+        server.ThemeStore,
+        "list_by_study",
+        lambda self, study_id: [dup, later, other],
+    )
+
+    themes = seeded_client.get("/api/studies/stu_1/themes").json()
+    assert [theme["id"] for theme in themes] == ["thm_1", "thm_2"]
+    # First occurrence wins.
+    assert themes[0]["label"] == "First"
+
+
+def test_jobs_registry_caps_at_max_jobs() -> None:
+    """The registry evicts oldest finished jobs down to ``MAX_JOBS``."""
+    registry = server.JobRegistry()
+    for index in range(server.MAX_JOBS + 50):
+        job_id = f"job_{index:04d}"
+        registry._jobs[job_id] = {"id": job_id, "status": "completed"}
+    registry._evict_locked()
+
+    assert len(registry._jobs) == server.MAX_JOBS
+    # Oldest evicted, newest retained.
+    assert "job_0000" not in registry._jobs
+    assert f"job_{server.MAX_JOBS + 49:04d}" in registry._jobs
+    assert list(registry._jobs)[0] == "job_0050"
+
+
+def test_jobs_registry_never_evicts_running_jobs() -> None:
+    """Running jobs are preserved even when that leaves the registry over cap."""
+    registry = server.JobRegistry()
+    for index in range(server.MAX_JOBS):
+        job_id = f"done_{index:04d}"
+        registry._jobs[job_id] = {"id": job_id, "status": "completed"}
+    for index in range(5):
+        job_id = f"run_{index}"
+        registry._jobs[job_id] = {"id": job_id, "status": "running"}
+    registry._evict_locked()
+
+    assert len(registry._jobs) == server.MAX_JOBS
+    # All running jobs survive; oldest completed ones were evicted first.
+    assert all(f"run_{index}" in registry._jobs for index in range(5))
+    assert "done_0000" not in registry._jobs
+
+    # When only running jobs remain, the cap is intentionally exceeded rather
+    # than dropping live state.
+    only_running = server.JobRegistry()
+    for index in range(server.MAX_JOBS + 10):
+        job_id = f"run_{index:04d}"
+        only_running._jobs[job_id] = {"id": job_id, "status": "running"}
+    only_running._evict_locked()
+    assert len(only_running._jobs) == server.MAX_JOBS + 10

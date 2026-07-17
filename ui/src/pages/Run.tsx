@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { Badge, Card, PageShell, PillButton, Skeleton } from '../components/ui';
+import { Card, PageShell, PillButton, Skeleton, StatusBadge } from '../components/ui';
 import { useCreateJob, useJobs } from '../lib/queries';
-import type { JobStatus } from '../lib/api';
+import { humanizeKind } from '../lib/labels';
 import { cn } from '../lib/cn';
 
 type ActionType = 'run' | 'brief' | 'personas' | 'study' | 'deliverable' | 'social';
@@ -27,7 +27,7 @@ const KIND_OPTIONS = [
   'exec-memo',
   'market-sizing',
   'competitive-landscape',
-].map((kind) => ({ value: kind, label: kind.replace(/-/g, ' ') }));
+].map((kind) => ({ value: kind, label: humanizeKind(kind) }));
 
 const STUDY_KINDS = [
   { value: 'interview', label: 'Interview' },
@@ -36,9 +36,9 @@ const STUDY_KINDS = [
 ];
 
 const INPUT =
-  'w-full rounded-[50px] border border-ash-mist bg-paper-white px-5 py-3 text-[14px] tracking-[-0.28px] text-graphite placeholder:text-smoke focus:border-signal-blue focus:outline-none';
+  'w-full rounded-[50px] border border-ash-mist bg-paper-white px-5 py-3 text-[14px] tracking-[-0.28px] text-graphite placeholder:text-smoke focus:border-signal-blue';
 const TEXTAREA =
-  'w-full rounded-[22px] border border-ash-mist bg-paper-white px-5 py-3 text-[14px] leading-[1.5] tracking-[-0.28px] text-graphite placeholder:text-smoke focus:border-signal-blue focus:outline-none';
+  'w-full resize-none rounded-[22px] border border-ash-mist bg-paper-white px-5 py-3 text-[14px] leading-[1.5] tracking-[-0.28px] text-graphite placeholder:text-smoke focus:border-signal-blue';
 
 function Field({
   label,
@@ -70,15 +70,28 @@ function Toggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 text-[14px] tracking-[-0.28px] text-graphite">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-4 w-4 accent-signal-blue"
-      />
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex items-center gap-3 text-[14px] tracking-[-0.28px] text-graphite"
+    >
+      <span
+        className={cn(
+          'relative inline-flex h-6 w-11 flex-none items-center rounded-full transition-colors',
+          checked ? 'bg-signal-blue' : 'bg-ash-mist',
+        )}
+      >
+        <span
+          className={cn(
+            'inline-block h-5 w-5 rounded-full bg-paper-white shadow-button transition-transform',
+            checked ? 'translate-x-[22px]' : 'translate-x-0.5',
+          )}
+        />
+      </span>
       {label}
-    </label>
+    </button>
   );
 }
 
@@ -112,16 +125,6 @@ function PillSelect({
   );
 }
 
-function StatusBadge({ status }: { status: JobStatus }) {
-  if (status === 'completed') return <Badge variant="blue-tint">completed</Badge>;
-  if (status === 'failed') return <Badge variant="outline">failed</Badge>;
-  return (
-    <Badge variant="neutral" className="animate-pulse">
-      running
-    </Badge>
-  );
-}
-
 export default function Run() {
   const jobs = useJobs();
   const createJob = useCreateJob();
@@ -144,63 +147,70 @@ export default function Run() {
 
   // Build the exact argv array for the selected action, matching the argparse
   // command tree in src/agora/cli.py. No invented flags.
-  function buildJob(): { argv: string[]; valid: boolean } {
+  function buildJob(): { argv: string[]; valid: boolean; missing: string | null } {
     switch (action) {
       case 'run': {
-        const argv = [
-          'run',
-          '--company',
-          company.trim(),
-          '--questions',
-          questionsPath.trim(),
-          '-n',
-          String(nCount),
-        ];
+        const argv = ['run'];
+        if (company.trim()) argv.push('--company', company.trim());
+        if (questionsPath.trim()) argv.push('--questions', questionsPath.trim());
+        argv.push('-n', String(nCount));
         if (deep) argv.push('--deep');
         if (skipCalibration) argv.push('--skip-calibration');
-        return { argv, valid: Boolean(company.trim()) && Boolean(questionsPath.trim()) };
+        const missing = !company.trim()
+          ? 'Company'
+          : !questionsPath.trim()
+            ? 'Questions file path'
+            : null;
+        return { argv, valid: missing === null, missing };
       }
       case 'brief': {
         const argv = ['brief'];
         if (company.trim()) argv.push('--company', company.trim());
         if (goal.trim()) argv.push('--goal', goal.trim());
         if (deep) argv.push('--deep');
-        return { argv, valid: Boolean(company.trim()) || deep };
+        const valid = Boolean(company.trim()) || deep;
+        return { argv, valid, missing: valid ? null : 'Company (or enable Deep brief)' };
       }
       case 'personas': {
         const argv = ['personas', 'generate', '-n', String(nCount)];
         if (segments > 0) argv.push('--segments', String(segments));
         if (skipCalibration) argv.push('--skip-calibration');
-        return { argv, valid: nCount >= 1 };
+        return {
+          argv,
+          valid: nCount >= 1,
+          missing: nCount >= 1 ? null : 'A persona count of at least 1',
+        };
       }
       case 'study': {
-        const argv = [
-          'study',
-          'run',
-          '--goal',
-          goal.trim(),
-          '--questions',
-          questionsPath.trim(),
-        ];
+        const argv = ['study', 'run'];
+        if (goal.trim()) argv.push('--goal', goal.trim());
+        if (questionsPath.trim()) argv.push('--questions', questionsPath.trim());
         const spec = personasSpec.trim();
         if (spec && spec !== 'active') argv.push('--personas', spec);
         if (studyKind !== 'interview') argv.push('--kind', studyKind);
-        return { argv, valid: Boolean(goal.trim()) && Boolean(questionsPath.trim()) };
+        const missing = !goal.trim()
+          ? 'Goal'
+          : !questionsPath.trim()
+            ? 'Questions file path'
+            : null;
+        return { argv, valid: missing === null, missing };
       }
       case 'deliverable': {
         const argv = ['deliverable', 'generate', kind];
         if (product.trim()) argv.push('--product', product.trim());
-        return { argv, valid: Boolean(kind) };
+        return { argv, valid: Boolean(kind), missing: kind ? null : 'Kind' };
       }
       case 'social': {
-        const argv = ['social', 'pulse', '--query', query.trim(), '--days', String(days)];
+        const argv = ['social', 'pulse'];
+        if (query.trim()) argv.push('--query', query.trim());
+        argv.push('--days', String(days));
         if (hashtag.trim()) argv.push('--mastodon-hashtag', hashtag.trim());
-        return { argv, valid: Boolean(query.trim()) };
+        return { argv, valid: Boolean(query.trim()), missing: query.trim() ? null : 'Query' };
       }
     }
   }
 
-  const { argv, valid } = buildJob();
+  const { argv, valid, missing } = buildJob();
 
   function onSubmit() {
     if (!valid || createJob.isPending) return;
@@ -350,14 +360,26 @@ export default function Run() {
                     placeholder="/path/to/questions.txt"
                   />
                 </Field>
-                <Field label="Personas" helper="'active' or a comma-separated list of persona ids.">
-                  <input
-                    className={INPUT}
-                    value={personasSpec}
-                    onChange={(event) => setPersonasSpec(event.target.value)}
-                    placeholder="active"
+                <Field label="Personas">
+                  <PillSelect
+                    value={personasSpec === 'active' ? 'active' : 'ids'}
+                    onChange={(value) => setPersonasSpec(value === 'active' ? 'active' : '')}
+                    options={[
+                      { value: 'active', label: 'Active personas' },
+                      { value: 'ids', label: 'Specific ids' },
+                    ]}
                   />
                 </Field>
+                {personasSpec !== 'active' ? (
+                  <Field label="Persona ids" helper="Comma-separated persona ids.">
+                    <input
+                      className={INPUT}
+                      value={personasSpec}
+                      onChange={(event) => setPersonasSpec(event.target.value)}
+                      placeholder="per_ab12, per_cd34"
+                    />
+                  </Field>
+                ) : null}
                 <Field label="Kind">
                   <PillSelect value={studyKind} onChange={setStudyKind} options={STUDY_KINDS} />
                 </Field>
@@ -415,6 +437,11 @@ export default function Run() {
             <PillButton variant="primary" onClick={onSubmit} disabled={!valid || createJob.isPending}>
               {createJob.isPending ? 'Launching...' : 'Launch job'}
             </PillButton>
+            {!valid && missing ? (
+              <p className="text-[12px] leading-[1.4] tracking-[-0.24px] text-smoke">
+                {missing} is required to launch.
+              </p>
+            ) : null}
             <code className="rounded-[7px] bg-ash-mist px-2 py-1.5 font-mono text-[12px] leading-[1.4] text-graphite break-all">
               agora {argv.join(' ')}
             </code>

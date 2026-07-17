@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { ChevronDown } from 'lucide-react';
+import { cn } from '../lib/cn';
+import { humanizeKind } from '../lib/labels';
 import { useStudy, useStudyReport, useStudyThemes } from '../lib/queries';
 import { ApiError, type ChatTurn, type Study, type Theme, type Transcript } from '../lib/api';
 import {
@@ -10,26 +13,10 @@ import {
   PageShell,
   PillButton,
   Skeleton,
+  StatusBadge,
 } from '../components/ui';
 
 type Pane = 'transcripts' | 'themes' | 'report';
-
-function StatusBadge({ status }: { status: string }) {
-  switch (status) {
-    case 'completed':
-      return <Badge variant="blue-tint">completed</Badge>;
-    case 'running':
-      return (
-        <Badge variant="neutral" className="animate-pulse">
-          running
-        </Badge>
-      );
-    case 'failed':
-      return <Badge variant="outline">failed</Badge>;
-    default:
-      return <Badge variant="neutral">{status}</Badge>;
-  }
-}
 
 // A single chat turn. Moderator questions read as smoke italic prefixed with a
 // bold Q; persona replies are graphite body copy.
@@ -60,13 +47,15 @@ function TranscriptCard({
       <button
         type="button"
         onClick={onToggle}
-        className="flex w-full items-center justify-between gap-4 text-left"
+        aria-expanded={open}
+        className="-mx-3 flex w-[calc(100%+1.5rem)] items-center justify-between gap-4 rounded-[16px] px-3 py-2 text-left transition-colors hover:bg-ash-mist"
       >
         <span className="text-[16px] font-semibold leading-[1.35] tracking-[-0.32px] text-ink-black">
           {transcript.persona_name}
         </span>
-        <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
-          {open ? 'Hide' : `${transcript.turns.length} turns`}
+        <span className="flex items-center gap-2 text-[12px] font-medium tracking-[-0.24px] text-smoke">
+          {transcript.turns.length} turns
+          <ChevronDown size={16} className={cn('transition-transform', open && 'rotate-180')} />
         </span>
       </button>
       {open ? (
@@ -118,26 +107,6 @@ function TranscriptsPane({ transcripts }: { transcripts: Transcript[] }) {
   );
 }
 
-// The typed contract declares quotes as strings, but the backend attaches
-// verbatim quotes as objects carrying persona and transcript anchors. Normalize
-// both shapes so the reading column renders regardless of the payload form.
-function normalizeQuote(quote: unknown): { text: string; attribution?: string } {
-  if (typeof quote === 'string') return { text: quote };
-  if (quote && typeof quote === 'object') {
-    const record = quote as Record<string, unknown>;
-    const text =
-      typeof record.text === 'string' ? record.text : JSON.stringify(record);
-    const attribution =
-      typeof record.persona_name === 'string'
-        ? record.persona_name
-        : typeof record.persona_id === 'string'
-          ? record.persona_id
-          : undefined;
-    return { text, attribution };
-  }
-  return { text: String(quote) };
-}
-
 function ThemeCard({ theme }: { theme: Theme }) {
   return (
     <Card radius={26}>
@@ -156,24 +125,18 @@ function ThemeCard({ theme }: { theme: Theme }) {
         </div>
         {theme.quotes.length > 0 ? (
           <div className="mt-1 flex flex-col gap-3">
-            {theme.quotes.map((raw, index) => {
-              const quote = normalizeQuote(raw);
-              return (
-                <div
-                  key={index}
-                  className="rounded-[22px] bg-ash-mist p-4"
-                >
-                  <p className="text-[16px] italic leading-[1.5] tracking-[-0.32px] text-graphite">
-                    {quote.text}
+            {theme.quotes.map((quote, index) => (
+              <div key={index} className="rounded-[22px] bg-ash-mist p-4">
+                <p className="text-[16px] italic leading-[1.5] tracking-[-0.32px] text-graphite">
+                  {quote.text}
+                </p>
+                {quote.persona_id ? (
+                  <p className="mt-2 font-mono text-[12px] tracking-[-0.24px] text-smoke">
+                    {quote.persona_id}
                   </p>
-                  {quote.attribution ? (
-                    <p className="mt-2 text-[12px] font-medium tracking-[-0.24px] text-smoke">
-                      {quote.attribution}
-                    </p>
-                  ) : null}
-                </div>
-              );
-            })}
+                ) : null}
+              </div>
+            ))}
           </div>
         ) : null}
       </div>
@@ -274,7 +237,7 @@ function StudyHeader({ study }: { study: Study }) {
         {study.goal}
       </h1>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="neutral">{study.kind}</Badge>
+        <Badge variant="neutral">{humanizeKind(study.kind)}</Badge>
         <StatusBadge status={study.status} />
       </div>
     </div>

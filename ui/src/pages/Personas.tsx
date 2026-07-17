@@ -1,6 +1,13 @@
-import { useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Badge, Card, EmptyState, PageShell, PillButton, Skeleton } from '../components/ui';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Badge,
+  CalibrationBadges,
+  Card,
+  EmptyState,
+  PageShell,
+  PillButton,
+  Skeleton,
+} from '../components/ui';
 import type { BadgeVariant } from '../components/ui';
 import { usePersonas } from '../lib/queries';
 import type { PersonaStatus, PersonaSummary } from '../lib/api';
@@ -23,61 +30,6 @@ const STATUS_VARIANT: Record<PersonaStatus, BadgeVariant> = {
   draft: 'neutral',
   rejected: 'outline',
 };
-
-// The live backend serializes `calibration` as an object with these fields
-// (agora.pipeline.calibration.calibrate). The shared api.ts types it as
-// `string | null`, which is frozen, so we parse defensively here: an object is
-// used directly, a JSON string is parsed, anything else yields no badges.
-interface Calibration {
-  adherence?: number;
-  consistency?: number;
-  sycophancy_ok?: boolean;
-  passed?: boolean;
-  notes?: string;
-}
-
-function parseCalibration(raw: unknown): Calibration | null {
-  if (!raw) return null;
-  if (typeof raw === 'string') {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? (parsed as Calibration) : null;
-    } catch {
-      return null;
-    }
-  }
-  if (typeof raw === 'object') return raw as Calibration;
-  return null;
-}
-
-function CalibrationBadges({ raw }: { raw: unknown }) {
-  const cal = parseCalibration(raw);
-  if (!cal) return null;
-  const badges: ReactNode[] = [];
-  if (typeof cal.adherence === 'number') {
-    badges.push(
-      <Badge key="adh" variant="neutral">
-        adherence {cal.adherence.toFixed(2)}
-      </Badge>,
-    );
-  }
-  if (typeof cal.consistency === 'number') {
-    badges.push(
-      <Badge key="con" variant="neutral">
-        consistency {cal.consistency.toFixed(2)}
-      </Badge>,
-    );
-  }
-  if (cal.sycophancy_ok === true) {
-    badges.push(
-      <Badge key="syc" variant="blue-tint">
-        objects honestly
-      </Badge>,
-    );
-  }
-  if (badges.length === 0) return null;
-  return <div className="flex flex-wrap gap-2">{badges}</div>;
-}
 
 function metaLine(persona: PersonaSummary): string | null {
   const parts: string[] = [];
@@ -111,7 +63,7 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
         <Badge variant={STATUS_VARIANT[persona.status]}>{persona.status}</Badge>
       </div>
 
-      <CalibrationBadges raw={persona.calibration} />
+      <CalibrationBadges calibration={persona.calibration} />
 
       <div className="mt-auto pt-2">
         <PillButton variant="primary" onClick={() => navigate(`/personas/${persona.id}`)}>
@@ -133,9 +85,25 @@ function CardGridSkeleton() {
 }
 
 export default function Personas() {
-  const [filter, setFilter] = useState<Filter>('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // The ?status= query param is the source of truth so filters deep-link and the
+  // browser back and forward buttons restore prior selections. Unknown values
+  // read as the "all" filter.
+  const statusParam = searchParams.get('status');
+  const filter: Filter =
+    statusParam === 'active' || statusParam === 'draft' || statusParam === 'rejected'
+      ? statusParam
+      : 'all';
   const status = filter === 'all' ? undefined : filter;
   const { data, isLoading, isError, refetch } = usePersonas(status);
+
+  function setFilter(next: Filter) {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'all') params.delete('status');
+    else params.set('status', next);
+    setSearchParams(params);
+  }
 
   return (
     <PageShell>

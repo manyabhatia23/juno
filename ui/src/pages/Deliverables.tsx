@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useDeliverables } from '../lib/queries';
 import type { DeliverableSummary } from '../lib/api';
+import { humanizeKind } from '../lib/labels';
 import {
   Badge,
   Card,
@@ -42,7 +43,7 @@ function DeliverableCard({ deliverable }: { deliverable: DeliverableSummary }) {
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[16px] font-semibold leading-[1.35] tracking-[-0.32px] text-ink-black">
-              {deliverable.kind.replace(/_/g, '-')}
+              {humanizeKind(deliverable.kind)}
             </span>
             <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
           </div>
@@ -61,7 +62,21 @@ function DeliverableCard({ deliverable }: { deliverable: DeliverableSummary }) {
 
 export default function Deliverables() {
   const { data, isLoading, isError, refetch } = useDeliverables();
-  const [activeKind, setActiveKind] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // The ?kind= query param is the source of truth so filters deep-link and the
+  // browser back and forward buttons restore prior selections. Unknown values
+  // read as no filter.
+  const kindParam = searchParams.get('kind');
+  const activeKind =
+    kindParam && (KINDS as readonly string[]).includes(kindParam) ? kindParam : null;
+
+  function setActiveKind(next: string | null) {
+    const params = new URLSearchParams(searchParams);
+    if (next === null) params.delete('kind');
+    else params.set('kind', next);
+    setSearchParams(params);
+  }
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -88,7 +103,7 @@ export default function Deliverables() {
             variant={activeKind === kind ? 'primary' : 'ghost'}
             onClick={() => setActiveKind(kind)}
           >
-            {kind.replace(/_/g, '-')}
+            {humanizeKind(kind)}
           </PillButton>
         ))}
       </div>

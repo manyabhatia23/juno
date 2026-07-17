@@ -34,6 +34,7 @@ export function PillButton({
         'inline-flex items-center justify-center gap-2 rounded-[50px]',
         'px-6 py-3 text-[14px] leading-none tracking-[-0.28px]',
         'transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-blue',
         VARIANTS[variant],
         className,
       )}

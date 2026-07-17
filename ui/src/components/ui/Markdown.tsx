@@ -1,11 +1,64 @@
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import type { Plugin } from 'unified';
+import type { Root } from 'mdast';
 import { cn } from '../../lib/cn';
 
 interface MarkdownProps {
   children: string;
   className?: string;
 }
+
+// Minimal mutable view of the mdast nodes this plugin touches. The frozen demo
+// DB holds stale artifacts (empty list items, headings with no section body);
+// this keeps the traversal self-contained without pulling transitive helpers.
+interface MdNode {
+  type: string;
+  depth?: number;
+  value?: string;
+  children?: MdNode[];
+}
+
+// Concatenate every text value in a subtree, used to spot whitespace-only items.
+function collectText(node: MdNode): string {
+  let text = typeof node.value === 'string' ? node.value : '';
+  if (node.children) {
+    for (const child of node.children) {
+      text += collectText(child);
+    }
+  }
+  return text;
+}
+
+// Recursively drop empty list items, now-empty lists, and headings whose section
+// has no body (immediately followed by a same-or-higher-level heading). Valid
+// content is never touched.
+function prune(parent: MdNode): void {
+  if (!parent.children) return;
+  const interim: MdNode[] = [];
+  for (const child of parent.children) {
+    prune(child);
+    if (child.type === 'list' && child.children) {
+      child.children = child.children.filter((item) => collectText(item).trim() !== '');
+      if (child.children.length === 0) continue;
+    }
+    interim.push(child);
+  }
+  parent.children = interim.filter((child, index) => {
+    if (child.type !== 'heading') return true;
+    const next = interim[index + 1];
+    const isEmptySection =
+      next?.type === 'heading' &&
+      typeof next.depth === 'number' &&
+      typeof child.depth === 'number' &&
+      next.depth <= child.depth;
+    return !isEmptySection;
+  });
+}
+
+const remarkSanitizeStale: Plugin<[], Root> = () => (tree) => {
+  prune(tree as unknown as MdNode);
+};
 
 // Editorial rendering: serif display headings at 36px+, Inter body in graphite,
 // hairline tables, and blockquotes styled as white cards.
@@ -78,7 +131,7 @@ const COMPONENTS: Components = {
 export function Markdown({ children, className }: MarkdownProps) {
   return (
     <div className={cn('max-w-[720px]', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkSanitizeStale]} components={COMPONENTS}>
         {children}
       </ReactMarkdown>
     </div>
