@@ -37,6 +37,33 @@
   background: linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e8a87c 100%);
 }
 
+/*
+ * Global keyboard focus affordance: a single signal-blue outline on every
+ * interactive element. Replaces the user-agent focus ring (which renders its own
+ * non-palette blue, a de-facto second accent) with the one canon accent.
+ */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid var(--color-signal-blue);
+  outline-offset: 2px;
+}
+
+/*
+ * Reusable hover affordance for clickable cards: rests on a hairline outline and
+ * lifts to the 5px ash-mist glow ring on hover. Elevation stays a ring, never a
+ * drop shadow.
+ */
+.card-hover {
+  transition: box-shadow 200ms ease;
+}
+
+.card-hover:hover {
+  box-shadow: var(--shadow-glow);
+}
+
 @layer base {
   html,
   body {

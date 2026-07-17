@@ -1,27 +1,8 @@
 import { Link } from 'react-router-dom';
 import { useStudies } from '../lib/queries';
 import type { StudySummary } from '../lib/api';
-import { Badge, Card, EmptyState, PageShell, PillButton, Skeleton } from '../components/ui';
-
-// Map a study run status to its canon badge. completed reads as the single
-// chromatic accent, running stays neutral but pulses, failed is an outlined
-// ghost pill. No red/green semantics anywhere.
-function StatusBadge({ status }: { status: string }) {
-  switch (status) {
-    case 'completed':
-      return <Badge variant="blue-tint">completed</Badge>;
-    case 'running':
-      return (
-        <Badge variant="neutral" className="animate-pulse">
-          running
-        </Badge>
-      );
-    case 'failed':
-      return <Badge variant="outline">failed</Badge>;
-    default:
-      return <Badge variant="neutral">{status}</Badge>;
-  }
-}
+import { Badge, Card, EmptyState, PageShell, PillButton, Skeleton, StatusBadge } from '../components/ui';
+import { humanizeKind } from '../lib/labels';
 
 function formatDate(iso: string): string {
   const parsed = new Date(iso);
@@ -39,7 +20,7 @@ function StudyCard({ study }: { study: StudySummary }) {
       <Card radius={26} className="transition-shadow hover:shadow-hairline">
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="neutral">{study.kind}</Badge>
+            <Badge variant="neutral">{humanizeKind(study.kind)}</Badge>
             <StatusBadge status={study.status} />
             {study.has_report ? <Badge variant="blue-tint">Reported</Badge> : null}
           </div>

@@ -39,7 +39,8 @@ export function NavCapsule() {
               end={item.to === '/'}
               className={({ isActive }) =>
                 cn(
-                  'text-[14px] font-medium tracking-[-0.28px] transition-opacity',
+                  'rounded-[50px] text-[14px] font-medium tracking-[-0.28px] transition-opacity',
+                  'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal-blue',
                   isActive ? 'text-signal-blue' : 'text-ink-black hover:opacity-60',
                 )
               }

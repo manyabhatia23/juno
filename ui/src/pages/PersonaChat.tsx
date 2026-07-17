@@ -1,65 +1,12 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { Badge, Card, PageShell, PillButton, Skeleton } from '../components/ui';
+import { CalibrationBadges, Card, PageShell, PillButton, Skeleton } from '../components/ui';
 import { usePersona, useChat } from '../lib/queries';
 import type { ChatTurn, Persona } from '../lib/api';
 
 // Dusk gradient (hero-only accent) reused for the persona avatar disc.
 const DUSK =
   'linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e8a87c 100%)';
-
-// The live backend serializes `calibration` as an object; the frozen api.ts
-// types it as `string | null`. Parse defensively so both shapes render.
-interface Calibration {
-  adherence?: number;
-  consistency?: number;
-  sycophancy_ok?: boolean;
-  passed?: boolean;
-  notes?: string;
-}
-
-function parseCalibration(raw: unknown): Calibration | null {
-  if (!raw) return null;
-  if (typeof raw === 'string') {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? (parsed as Calibration) : null;
-    } catch {
-      return null;
-    }
-  }
-  if (typeof raw === 'object') return raw as Calibration;
-  return null;
-}
-
-function CalibrationBadges({ raw }: { raw: unknown }) {
-  const cal = parseCalibration(raw);
-  if (!cal) return null;
-  const badges: ReactNode[] = [];
-  if (typeof cal.adherence === 'number') {
-    badges.push(
-      <Badge key="adh" variant="neutral">
-        adherence {cal.adherence.toFixed(2)}
-      </Badge>,
-    );
-  }
-  if (typeof cal.consistency === 'number') {
-    badges.push(
-      <Badge key="con" variant="neutral">
-        consistency {cal.consistency.toFixed(2)}
-      </Badge>,
-    );
-  }
-  if (cal.sycophancy_ok === true) {
-    badges.push(
-      <Badge key="syc" variant="blue-tint">
-        objects honestly
-      </Badge>,
-    );
-  }
-  if (badges.length === 0) return null;
-  return <div className="flex flex-wrap gap-2">{badges}</div>;
-}
 
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -91,15 +38,24 @@ function HeaderCard({ persona }: { persona: Persona }) {
             {meta.join(', ')}
           </span>
         ) : null}
-        <CalibrationBadges raw={persona.calibration} />
+        <CalibrationBadges calibration={persona.calibration} />
       </div>
     </Card>
   );
 }
 
-function IntroCard({ name }: { name: string }) {
+// Opening prompts offered on the intro card. Selecting one fills the input draft
+// so the interviewer can edit before sending; it never auto-sends.
+const SUGGESTED_QUESTIONS = [
+  'What problem are you solving?',
+  'What do you use today?',
+  'What would make you switch?',
+  'How do you decide what to buy?',
+];
+
+function IntroCard({ name, onPick }: { name: string; onPick: (question: string) => void }) {
   return (
-    <Card radius={26} className="flex flex-col gap-3">
+    <Card radius={26} className="flex flex-col gap-4">
       <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
         Interview {name}
       </h2>
@@ -107,6 +63,18 @@ function IntroCard({ name }: { name: string }) {
         Ask a question to begin. This persona answers in character, drawing on its synthesized
         profile, beliefs, and backstory.
       </p>
+      <div className="flex flex-col gap-2">
+        <span className="text-[12px] font-medium uppercase tracking-[-0.24px] text-smoke">
+          Try asking
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {SUGGESTED_QUESTIONS.map((question) => (
+            <PillButton key={question} variant="ghost" onClick={() => onPick(question)}>
+              {question}
+            </PillButton>
+          ))}
+        </div>
+      </div>
     </Card>
   );
 }
@@ -198,11 +166,10 @@ export default function PersonaChat() {
 
   return (
     <PageShell>
-      <HeaderCard persona={persona} />
-
       <div className="flex w-full max-w-[720px] flex-col gap-4">
+        <HeaderCard persona={persona} />
         {visible.length === 0 ? (
-          <IntroCard name={persona.name} />
+          <IntroCard name={persona.name} onPick={setDraft} />
         ) : (
           visible.map((turn, i) => <MessageBubble key={i} turn={turn} />)
         )}
@@ -224,7 +191,7 @@ export default function PersonaChat() {
             onChange={(e) => setDraft(e.target.value)}
             placeholder={`Ask ${persona.name} a question`}
             disabled={chat.isPending}
-            className="min-w-0 flex-1 rounded-[50px] bg-paper-white px-5 py-3 text-[14px] leading-none tracking-[-0.28px] text-ink-black shadow-hairline outline-none placeholder:text-smoke focus:shadow-glow disabled:opacity-60"
+            className="min-w-0 flex-1 rounded-[50px] bg-paper-white px-5 py-3 text-[14px] leading-none tracking-[-0.28px] text-ink-black shadow-button outline-none placeholder:text-smoke focus:shadow-glow disabled:opacity-60"
           />
           <PillButton type="submit" variant="primary" disabled={chat.isPending || !draft.trim()}>
             {chat.isPending ? <span className="animate-pulse">Thinking</span> : 'Send'}

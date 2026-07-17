@@ -13,6 +13,7 @@ import {
 } from '../components/ui';
 import { ApiError, type DeliverableSummary } from '../lib/api';
 import { useBriefLatest, useDeliverables, useStatus } from '../lib/queries';
+import { humanizeKind } from '../lib/labels';
 
 // Strip common markdown syntax to a plain-text excerpt for the preview card.
 function excerpt(markdown: string, max = 200): string {
@@ -150,17 +151,17 @@ function DeliverableRow({ item }: { item: DeliverableSummary }) {
   return (
     <Link
       to={`/deliverables/${item.id}`}
-      className="flex items-center justify-between gap-3 rounded-[16px] py-2 transition-opacity hover:opacity-60"
+      className="flex flex-col gap-1.5 rounded-[16px] py-2.5 transition-opacity hover:opacity-60"
     >
-      <div className="flex flex-col gap-1">
-        <span className="text-[16px] font-medium tracking-[-0.32px] text-ink-black">
-          {item.kind}
-        </span>
+      <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">
+        {humanizeKind(item.kind)}
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-[12px] tracking-[-0.24px] text-smoke">
           {formatDate(item.created_at)}
         </span>
+        <Badge variant={verdictVariant(item.verdict)}>{item.verdict}</Badge>
       </div>
-      <Badge variant={verdictVariant(item.verdict)}>{item.verdict}</Badge>
     </Link>
   );
 }

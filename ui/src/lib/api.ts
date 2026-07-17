@@ -58,6 +58,14 @@ export interface Brief {
   meta: Record<string, unknown>;
 }
 
+export interface Calibration {
+  adherence?: number;
+  consistency?: number;
+  sycophancy_ok?: boolean;
+  passed?: boolean;
+  notes?: string;
+}
+
 export type PersonaStatus = 'active' | 'draft' | 'rejected';
 
 export interface PersonaSummary {
@@ -68,12 +76,12 @@ export interface PersonaSummary {
   segment_name: string | null;
   occupation: string | null;
   age: number | null;
-  calibration: string | null;
+  calibration: Calibration | null;
 }
 
 export interface Persona extends PersonaSummary {
   profile: Record<string, unknown>;
-  provenance: Record<string, unknown>;
+  provenance: string[];
 }
 
 export type ChatRole = 'moderator' | 'persona';
@@ -129,13 +137,20 @@ export interface StudyDetail {
   transcripts: Transcript[];
 }
 
+export interface ThemeQuote {
+  persona_id: string;
+  transcript_id: string;
+  turn_idx: number;
+  text: string;
+}
+
 export interface Theme {
   id: string;
   label: string;
   description: string;
   support: number;
   agreement: number;
-  quotes: string[];
+  quotes: ThemeQuote[];
 }
 
 export interface Report {
@@ -167,7 +182,7 @@ export interface PulseSummary {
   window_days: number;
   created_at: string;
   total_relevant: number;
-  directional: string;
+  directional: boolean;
 }
 
 export interface Pulse extends PulseSummary {

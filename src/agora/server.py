@@ -52,6 +52,10 @@ CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 MAX_JOB_OUTPUT_LINES = 200
 
+# Upper bound on retained job records; oldest completed jobs are evicted first
+# so the in-memory registry cannot grow without bound.
+MAX_JOBS = 100
+
 
 def build_llm(config: Config, conn: sqlite3.Connection) -> LLM:
     """Build the LLM backend used by request handlers that need completions.
@@ -147,6 +151,7 @@ class JobRegistry:
         }
         with self._lock:
             self._jobs[job_id] = record
+            self._evict_locked()
         thread = threading.Thread(
             target=self._run,
             args=(job_id, list(argv), project_dir),
@@ -154,6 +159,24 @@ class JobRegistry:
         )
         thread.start()
         return self.get(job_id)  # type: ignore[return-value]
+
+    def _evict_locked(self) -> None:
+        """Evict oldest finished jobs so at most ``MAX_JOBS`` are retained.
+
+        The caller MUST hold ``self._lock``. Running jobs are never evicted;
+        only completed or failed records are dropped, oldest first (insertion
+        order). If the cap cannot be met without dropping running jobs, the
+        registry is left slightly over the cap rather than losing live state.
+        """
+        while len(self._jobs) > MAX_JOBS:
+            evicted = False
+            for job_id, record in self._jobs.items():
+                if record["status"] != "running":
+                    del self._jobs[job_id]
+                    evicted = True
+                    break
+            if not evicted:
+                break
 
     def _run(self, job_id: str, argv: list[str], project_dir: Path) -> None:
         """Run the subprocess, streaming output into the job's tail buffer."""
@@ -319,6 +342,26 @@ def _brief_full(brief: Any) -> dict[str, Any]:
     }
 
 
+def _newest_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sort mapped list rows newest first by ``created_at`` then ``id``.
+
+    The underlying stores stay ascending for deterministic tests; only the
+    HTTP response ordering is reversed here so the UI surfaces the most recent
+    record first.
+
+    Parameters
+    ----------
+    rows : list of dict
+        Mapped response rows, each carrying ``created_at`` and ``id`` keys.
+
+    Returns
+    -------
+    list of dict
+        The same rows sorted by ``created_at`` descending, ``id`` descending.
+    """
+    return sorted(rows, key=lambda row: (row["created_at"], row["id"]), reverse=True)
+
+
 def create_app(project_dir: str | Path) -> FastAPI:
     """Build the FastAPI application bound to a project directory.
 
@@ -376,15 +419,17 @@ def create_app(project_dir: str | Path) -> FastAPI:
     @app.get("/api/briefs")
     def briefs(conn: ConnDep) -> list[dict[str, Any]]:
         """List every brief with its mode (from ``meta.mode`` or shallow)."""
-        return [
-            {
-                "id": brief.id,
-                "company": brief.company,
-                "created_at": brief.created_at,
-                "mode": (brief.meta or {}).get("mode", "shallow"),
-            }
-            for brief in BriefStore(conn).list()
-        ]
+        return _newest_first(
+            [
+                {
+                    "id": brief.id,
+                    "company": brief.company,
+                    "created_at": brief.created_at,
+                    "mode": (brief.meta or {}).get("mode", "shallow"),
+                }
+                for brief in BriefStore(conn).list()
+            ]
+        )
 
     @app.get("/api/briefs/latest")
     def brief_latest(conn: ConnDep) -> dict[str, Any]:
@@ -458,7 +503,7 @@ def create_app(project_dir: str | Path) -> FastAPI:
                     "has_report": report_store.latest_for_study(study.id) is not None,
                 }
             )
-        return result
+        return _newest_first(result)
 
     @app.get("/api/studies/{study_id}")
     def study_detail(study_id: str, conn: ConnDep) -> dict[str, Any]:
@@ -502,18 +547,29 @@ def create_app(project_dir: str | Path) -> FastAPI:
 
     @app.get("/api/studies/{study_id}/themes")
     def study_themes(study_id: str, conn: ConnDep) -> list[dict[str, Any]]:
-        """Return the coded themes for a study."""
-        return [
-            {
-                "id": theme.id,
-                "label": theme.label,
-                "description": theme.description,
-                "support": theme.support,
-                "agreement": theme.agreement,
-                "quotes": theme.quotes,
-            }
-            for theme in ThemeStore(conn).list_by_study(study_id)
-        ]
+        """Return the coded themes for a study, deduped by theme id.
+
+        First occurrence of each theme id wins, guarding the UI against
+        duplicate-theme rendering whether the duplication comes from the data
+        or the query.
+        """
+        result: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for theme in ThemeStore(conn).list_by_study(study_id):
+            if theme.id in seen:
+                continue
+            seen.add(theme.id)
+            result.append(
+                {
+                    "id": theme.id,
+                    "label": theme.label,
+                    "description": theme.description,
+                    "support": theme.support,
+                    "agreement": theme.agreement,
+                    "quotes": theme.quotes,
+                }
+            )
+        return result
 
     @app.get("/api/studies/{study_id}/report")
     def study_report(study_id: str, conn: ConnDep) -> dict[str, Any]:
@@ -545,7 +601,7 @@ def create_app(project_dir: str | Path) -> FastAPI:
                     "revision_of": meta.get("revision_of"),
                 }
             )
-        return result
+        return _newest_first(result)
 
     @app.get("/api/deliverables/{deliverable_id}")
     def deliverable_detail(deliverable_id: str, conn: ConnDep) -> dict[str, Any]:
@@ -585,7 +641,7 @@ def create_app(project_dir: str | Path) -> FastAPI:
                     "directional": bool(stats.get("directional")),
                 }
             )
-        return result
+        return _newest_first(result)
 
     @app.get("/api/pulses/{pulse_id}")
     def pulse_detail(pulse_id: str, conn: ConnDep) -> dict[str, Any]:
@@ -645,12 +701,18 @@ def create_app(project_dir: str | Path) -> FastAPI:
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def spa_fallback(full_path: str) -> FileResponse:
-            """Serve a real static file or fall back to ``index.html``."""
+            """Serve a real static file or fall back to ``index.html``.
+
+            The candidate is resolved and confined to ``dist_dir`` so a
+            crafted path such as ``//etc/passwd`` or ``../../secret`` can never
+            escape the built frontend directory.
+            """
             if full_path.startswith("api"):
                 raise HTTPException(status_code=404, detail="not found")
-            candidate = dist_dir / full_path
-            if full_path and candidate.is_file():
+            candidate = (dist_dir / full_path).resolve()
+            root = dist_dir.resolve()
+            if full_path and root in candidate.parents and candidate.is_file():
                 return FileResponse(str(candidate))
-            return FileResponse(str(dist_dir / "index.html"))
+            return FileResponse(str(root / "index.html"))
 
     return app
