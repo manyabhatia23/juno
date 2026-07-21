@@ -1439,23 +1439,27 @@ def run_social_pulse(
     compare_posts_by_source: dict[str, list[Evidence]] | None = None
     if compare is not None:
         compare_posts_by_source = {}
-        for source in effective_sources:
-            try:
-                compare_posts = _fetch_source(
-                    compare,
-                    compare,
-                    days=days,
-                    per_source_limit=per_source_limit,
-                    subreddit=subreddit,
-                    mastodon_hashtag=mastodon_hashtag,
-                    mastodon_instance=mastodon_instance,
-                    reddit_client_id=reddit_client_id,
-                    reddit_client_secret=reddit_client_secret,
-                    youtube_api_key=youtube_api_key,
-                    bluesky_handle=bluesky_handle,
-                    bluesky_app_password=bluesky_app_password,
-                )
-            except (requests.RequestException, ValueError):
+
+        def _dispatch_compare_source(source: str) -> tuple[str, list[Evidence], str | None]:
+            return _fetch_one_source(
+                source,
+                compare,
+                days=days,
+                per_source_limit=per_source_limit,
+                subreddit=subreddit,
+                mastodon_hashtag=mastodon_hashtag,
+                mastodon_instance=mastodon_instance,
+                reddit_client_id=reddit_client_id,
+                reddit_client_secret=reddit_client_secret,
+                youtube_api_key=youtube_api_key,
+                bluesky_handle=bluesky_handle,
+                bluesky_app_password=bluesky_app_password,
+            )
+
+        compare_fetch_results = parallel_map(_dispatch_compare_source, effective_sources)
+
+        for source, compare_posts, error in compare_fetch_results:
+            if error is not None:
                 compare_posts_by_source[source] = []
                 continue
             compare_posts_by_source[source] = compare_posts

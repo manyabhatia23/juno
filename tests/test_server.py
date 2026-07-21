@@ -9,6 +9,8 @@ jobs run real ``python -m agora`` subprocesses against the seeded project.
 
 from __future__ import annotations
 
+import logging
+import threading
 import time
 from pathlib import Path
 
@@ -428,6 +430,71 @@ def test_job_rejects_injected_project_flag(seeded_client: TestClient) -> None:
     assert long_flag.status_code == 400
 
 
+def test_job_schema_validation_blocks_path_traversal(seeded_client: TestClient) -> None:
+    """Schema validation blocks path traversal via ingest file subcommand."""
+    # The original bug: ["ingest", "file", "/etc/passwd"] bypassed the check
+    response = seeded_client.post("/api/jobs", json={"argv": ["ingest", "file", "/etc/passwd"]})
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "file ingestion disabled via API" in detail or "only accepts" in detail
+
+    # Also block relative paths
+    response = seeded_client.post("/api/jobs", json={"argv": ["ingest", "file", "../secrets"]})
+    assert response.status_code == 400
+
+    # And absolute paths with multiple files
+    response = seeded_client.post(
+        "/api/jobs", json={"argv": ["ingest", "file", "/tmp/a", "/tmp/b"]}
+    )
+    assert response.status_code == 400
+
+
+def test_job_schema_validation_allows_valid_patterns(seeded_client: TestClient) -> None:
+    """Schema validation allows legitimate command patterns."""
+    # Valid patterns should be accepted
+    valid_argvs = [
+        ["personas", "list"],
+        ["personas", "generate", "-n", "5"],
+        ["brief", "init"],
+        ["brief", "update"],
+        ["social", "pulse"],
+        ["social", "pulse", "--compare", "competitor"],
+        ["study", "run"],
+        ["deliverable", "list"],
+        ["test", "copy"],
+        ["ingest", "hn"],
+        ["ingest", "reddit"],
+        ["ingest", "github"],
+        ["run"],
+    ]
+
+    for argv in valid_argvs:
+        response = seeded_client.post("/api/jobs", json={"argv": argv})
+        assert (
+            response.status_code == 200
+        ), f"argv {argv} should be accepted but got {response.status_code}: {response.json()}"
+
+
+def test_job_schema_validation_rejects_invalid_patterns(seeded_client: TestClient) -> None:
+    """Schema validation rejects malformed or unexpected argument patterns."""
+    invalid_argvs = [
+        ["personas", "hack"],  # Invalid subcommand
+        ["personas", "generate", "-n", "not-a-number"],  # Invalid -n value
+        ["personas", "generate", "-n", "-1"],  # Negative -n
+        ["brief", "hack"],  # Invalid brief subcommand
+        ["social", "hack"],  # Invalid social subcommand
+        ["ingest", "file"],  # File ingestion blocked
+        ["run", "extra"],  # Run doesn't accept args
+        ["unknown"],  # Unknown subcommand
+    ]
+
+    for argv in invalid_argvs:
+        response = seeded_client.post("/api/jobs", json={"argv": argv})
+        assert (
+            response.status_code == 400
+        ), f"argv {argv} should be rejected but got {response.status_code}"
+
+
 def test_cors_preflight_allows_dev_origin(seeded_client: TestClient) -> None:
     """A CORS preflight from the Vite dev origin is allowed."""
     response = seeded_client.options(
@@ -824,3 +891,79 @@ def test_prime_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert client.get("/api/personas/prime").json()["state"] == "priming"
     client.post("/api/personas/prime")
     assert len(fake.created) == 1
+
+
+def test_prime_loop_aborts_on_persistent_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A generate job that keeps failing aborts the loop after two rounds."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)  # seeds a brief and a below-target pool
+    monkeypatch.setattr(server, "_prime_failed", False)
+    monkeypatch.setattr(server, "_prime_error", None)
+
+    class _FailingJobs(_FakeJobs):
+        """create() records the round; the job finishes failed, pool unchanged."""
+
+        def create(self, argv: list[str], project_dir: Path) -> dict:
+            self.created.append(list(argv))
+            return {
+                "id": f"job_{len(self.created)}",
+                "argv": list(argv),
+                "status": "failed",
+                "output_tail": "claude: command not found",
+            }
+
+        def list(self) -> list[dict]:
+            return []  # never a running job at decision time
+
+        def get(self, job_id: str) -> dict | None:
+            return {
+                "id": job_id,
+                "status": "failed",
+                "output_tail": "claude: command not found",
+            }
+
+    fake = _FailingJobs()
+    with caplog.at_level(logging.ERROR, logger="agora.server"):
+        server._prime_loop(Config.load(project), fake, poll_s=0.0, backoff_base_s=0.0)
+
+    assert len(fake.created) == server.PRIME_MAX_CONSECUTIVE_FAILURES
+    assert server._prime_failed is True
+    assert server._prime_error is not None
+    assert "claude: command not found" in server._prime_error
+    assert "claude: command not found" in caplog.text
+    # The UI-facing status now reports failed so the frontend stops polling.
+    failed = server._prime_status([_persona("p1", "draft")], [])
+    assert failed["state"] == "failed"
+    assert failed["error"] == server._prime_error
+
+
+def test_prime_loop_survives_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An exception in the round launcher is caught, not fatal, and surfaced."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)
+    monkeypatch.setattr(server, "_prime_failed", False)
+    monkeypatch.setattr(server, "_prime_error", None)
+
+    def _boom(config: Config, jobs: object = None) -> dict:
+        raise RuntimeError("prime backend exploded")
+
+    monkeypatch.setattr(server, "_launch_prime", _boom)
+
+    thread = threading.Thread(
+        target=server._prime_loop, args=(Config.load(project),), daemon=True
+    )
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive()  # the daemon thread did not crash the app
+
+    assert server._prime_failed is True
+    assert server._prime_error == "prime backend exploded"
+    status = server._prime_status([], [])
+    assert status["state"] == "failed"
+    assert status["error"] == "prime backend exploded"

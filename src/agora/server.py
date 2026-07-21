@@ -14,6 +14,7 @@ fallback so client-side routes resolve to ``index.html``.
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import subprocess
@@ -44,11 +45,137 @@ from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.types import Persona, new_id, utcnow
 
-# agora subcommands a job may launch; everything else is rejected so the HTTP
-# surface cannot spawn arbitrary processes.
-ALLOWED_SUBCOMMANDS = frozenset(
-    {"brief", "personas", "study", "deliverable", "test", "social", "ingest", "run"}
-)
+logger = logging.getLogger(__name__)
+
+# Schema defining allowed argv patterns for job subcommands.
+# Each entry maps a subcommand to a validator function that returns True if valid.
+# This prevents path traversal and argument abuse while allowing legitimate CLI patterns.
+def _validate_argv_schema(argv: list[str]) -> tuple[bool, str]:
+    """Validate argv against allowed patterns.
+
+    Parameters
+    ----------
+    argv : list of str
+        The argument vector to validate.
+
+    Returns
+    -------
+    tuple of (bool, str)
+        (is_valid, error_message). error_message is empty if valid.
+    """
+    if not argv:
+        return False, "argv must not be empty"
+
+    subcommand = argv[0]
+
+    # Define allowed patterns per subcommand
+    # Format: subcommand -> (allowed_patterns, description)
+    allowed_patterns: dict[str, tuple[set[tuple[str, ...]], str]] = {
+        # brief: only "init" or "update" subcommands
+        "brief": (
+            {("init",), ("update",)},
+            "brief only accepts 'init' or 'update' subcommands",
+        ),
+        # personas: "list", "show", or "generate" with optional -n flag
+        "personas": (
+            {
+                ("list",),
+                ("show",),
+                ("generate",),
+                ("generate", "-n"),
+            },
+            "personas only accepts 'list', 'show', or 'generate' (optionally with -n <int>)",
+        ),
+        # study: "run" or "report" with optional flags
+        "study": (
+            {("run",), ("report",)},
+            "study only accepts 'run' or 'report' subcommands",
+        ),
+        # deliverable: "generate", "list", "show", or "revise"
+        "deliverable": (
+            {
+                ("generate",),
+                ("list",),
+                ("show",),
+                ("revise",),
+            },
+            "deliverable only accepts 'generate', 'list', 'show', or 'revise' subcommands",
+        ),
+        # social: only "pulse" with optional --compare flag
+        "social": (
+            {("pulse",), ("pulse", "--compare")},
+            "social only accepts 'pulse' (optionally with --compare <query>)",
+        ),
+        # test: only "copy"
+        "test": (
+            {("copy",)},
+            "test only accepts 'copy' subcommand",
+        ),
+        # ingest: NO FILE PATHS ALLOWED (prevent path traversal)
+        # Only allow connector-based ingestion: hn, reddit, github
+        "ingest": (
+            {("hn",), ("reddit",), ("github",)},
+            "ingest only accepts 'hn', 'reddit', or 'github' subcommands "
+            "(file ingestion disabled via API)",
+        ),
+        # run: standalone command, no subcommands
+        "run": (
+            {()},
+            "run accepts no additional arguments",
+        ),
+    }
+
+    if subcommand not in allowed_patterns:
+        return False, f"subcommand not allowed: {subcommand}"
+
+    patterns, error_msg = allowed_patterns[subcommand]
+
+    # Check for --project flag injection
+    for token in argv:
+        if token == "--project" or token.startswith("--project=") or token.startswith("-p"):
+            return False, "the -p/--project flag is injected by the server"
+
+    # Extract the non-flag arguments after the subcommand
+    args_after_subcommand = argv[1:]
+
+    # For empty patterns, ensure no additional args
+    if () in patterns and not args_after_subcommand:
+        return True, ""
+
+    # Match against allowed patterns
+    for pattern in patterns:
+        if len(pattern) == 0:
+            continue
+
+        # Check if args match the pattern
+        if len(args_after_subcommand) >= len(pattern):
+            # Check if the pattern prefix matches
+            pattern_matches = all(
+                args_after_subcommand[i] == pattern[i] for i in range(len(pattern))
+            )
+
+            if pattern_matches:
+                # For patterns with flags that take values (like -n, --compare)
+                # allow exactly one more argument
+                if pattern and pattern[-1] in {"-n", "--compare"}:
+                    if len(args_after_subcommand) == len(pattern) + 1:
+                        # Validate the value if needed
+                        value = args_after_subcommand[len(pattern)]
+                        if pattern[-1] == "-n":
+                            # Must be a positive integer
+                            try:
+                                if int(value) > 0:
+                                    return True, ""
+                            except ValueError:
+                                continue
+                        else:
+                            # --compare value can be any non-empty string
+                            if value:
+                                return True, ""
+                elif len(args_after_subcommand) == len(pattern):
+                    return True, ""
+
+    return False, error_msg
 
 CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
@@ -71,6 +198,25 @@ PRIME_MAX_TOTAL = max(
 
 # Serializes the check-and-launch so two callers cannot both spawn a round.
 _PRIME_LOCK = threading.Lock()
+
+# Abort the background primer after this many consecutive rounds that either
+# fail outright or fail to grow the pool. A persistent ``personas generate``
+# failure (bad auth, missing ``claude`` CLI, a calibration gate that always
+# rejects) would otherwise leave the pool below target so every round reports
+# ``needed`` and spawns yet another doomed subprocess, up to PRIME_MAX_TOTAL of
+# them on a single ``agora ui`` start.
+PRIME_MAX_CONSECUTIVE_FAILURES = 2
+
+# Base seconds for the exponential backoff between failed priming rounds
+# (2s, 4s, ...), so a flapping backend is not hammered.
+PRIME_BACKOFF_BASE_S = 2.0
+
+# Set by the primer thread when it gives up on a persistent failure or crashes
+# with an unexpected exception. The read-only status endpoint surfaces this so
+# the UI can stop polling instead of waiting forever for a pool that will
+# never become ready.
+_prime_failed: bool = False
+_prime_error: str | None = None
 
 
 def build_llm(config: Config, conn: sqlite3.Connection) -> LLM:
@@ -280,16 +426,20 @@ def _prime_status(personas: list[Persona], jobs: list[dict[str, Any]]) -> dict[s
     dict
         ``state`` is one of ``ready`` (>= target active personas), ``priming``
         (a generate job is running), ``capped`` (hit the total cap before
-        reaching target), or ``needed`` (a top-up round should run). The
-        ``no_brief`` state is layered on by callers holding a connection, since
-        a pool cannot be synthesized before a brief exists. Counts and the
-        running ``job_id`` ride along for the UI.
+        reaching target), ``failed`` (the background primer gave up or crashed;
+        an ``error`` string rides along and the UI should stop polling), or
+        ``needed`` (a top-up round should run). The ``no_brief`` state is
+        layered on by callers holding a connection, since a pool cannot be
+        synthesized before a brief exists. Counts and the running ``job_id``
+        ride along for the UI.
     """
     counts = Counter(persona.status for persona in personas)
     active = counts.get("active", 0)
     total = len(personas)
     job_id = _running_prime_job(jobs)
-    if active >= PRIME_TARGET:
+    if _prime_failed:
+        state = "failed"
+    elif active >= PRIME_TARGET:
         state = "ready"
     elif job_id is not None:
         state = "priming"
@@ -297,7 +447,7 @@ def _prime_status(personas: list[Persona], jobs: list[dict[str, Any]]) -> dict[s
         state = "capped"
     else:
         state = "needed"
-    return {
+    status: dict[str, Any] = {
         "state": state,
         "active": active,
         "draft": counts.get("draft", 0),
@@ -307,6 +457,9 @@ def _prime_status(personas: list[Persona], jobs: list[dict[str, Any]]) -> dict[s
         "max_total": PRIME_MAX_TOTAL,
         "job_id": job_id,
     }
+    if _prime_failed:
+        status["error"] = _prime_error
+    return status
 
 
 def _launch_prime(config: Config, jobs: JobRegistry | None = None) -> dict[str, Any]:
@@ -340,27 +493,86 @@ def _launch_prime(config: Config, jobs: JobRegistry | None = None) -> dict[str, 
         return status
 
 
-def _prime_loop(config: Config, jobs: JobRegistry | None = None, *, poll_s: float = 1.0) -> None:
+def _prime_loop(
+    config: Config,
+    jobs: JobRegistry | None = None,
+    *,
+    poll_s: float = 1.0,
+    backoff_base_s: float = PRIME_BACKOFF_BASE_S,
+) -> None:
     """Top the persona pool up to target in the background until ready or capped.
 
-    Runs at most ``PRIME_MAX_TOTAL`` rounds (each round adds at least one
-    persona) so it always terminates, and waits for each generate job to finish
-    before re-evaluating so rounds never overlap. This is the authoritative
-    driver: it reaches a ready pool with no browser open. The UI only observes.
+    Runs at most ``PRIME_MAX_TOTAL`` rounds (each successful round adds at least
+    one persona) so it always terminates, and waits for each generate job to
+    finish before re-evaluating so rounds never overlap. This is the
+    authoritative driver: it reaches a ready pool with no browser open. The UI
+    only observes.
+
+    A round that finishes ``failed`` or fails to grow the pool is counted; after
+    :data:`PRIME_MAX_CONSECUTIVE_FAILURES` such rounds the loop logs the last
+    job's output tail and aborts, so a persistent failure cannot spawn a runaway
+    series of doomed subprocesses. The whole body runs under a guard so an
+    unexpected exception is logged and surfaced rather than silently killing the
+    daemon thread; either terminal condition sets the module-level
+    :data:`_prime_failed` flag and :data:`_prime_error` string that
+    :func:`_prime_status` reports to the UI.
+
+    Parameters
+    ----------
+    config : Config
+        Resolved project configuration.
+    jobs : JobRegistry, optional
+        Job registry to drive; defaults to the module singleton.
+    poll_s : float, optional
+        Seconds between polls while waiting for a round's job to finish.
+    backoff_base_s : float, optional
+        Base seconds for the exponential backoff between failed rounds.
     """
+    global _prime_failed, _prime_error
+    _prime_failed = False
+    _prime_error = None
     registry = jobs if jobs is not None else JOBS
-    for _ in range(PRIME_MAX_TOTAL + 1):
-        status = _launch_prime(config, registry)
-        if status["state"] in {"ready", "capped", "no_brief"}:
-            return
-        job_id = status.get("job_id")
-        if status["state"] != "priming" or not job_id:
-            return
-        while True:
+    consecutive_failures = 0
+    try:
+        for _ in range(PRIME_MAX_TOTAL + 1):
+            status = _launch_prime(config, registry)
+            if status["state"] in {"ready", "capped", "no_brief"}:
+                return
+            job_id = status.get("job_id")
+            if status["state"] != "priming" or not job_id:
+                return
+            pre_total = int(status.get("total", 0))
             record = registry.get(job_id)
-            if record is None or record.get("status") != "running":
-                break
-            time.sleep(poll_s)
+            while record is not None and record.get("status") == "running":
+                time.sleep(poll_s)
+                record = registry.get(job_id)
+            conn = connect(config.db_path)
+            try:
+                post_total = len(PersonaStore(conn).list())
+            finally:
+                conn.close()
+            failed = record is None or record.get("status") == "failed"
+            grew = post_total > pre_total
+            if not failed and grew:
+                consecutive_failures = 0
+                continue
+            consecutive_failures += 1
+            if consecutive_failures >= PRIME_MAX_CONSECUTIVE_FAILURES:
+                tail = (record.get("output_tail") if record else "") or ""
+                logger.error(
+                    "persona priming aborted after %d consecutive failed rounds; "
+                    "last job output:\n%s",
+                    consecutive_failures,
+                    tail,
+                )
+                _prime_failed = True
+                _prime_error = tail or "persona priming failed"
+                return
+            time.sleep(backoff_base_s * (2 ** (consecutive_failures - 1)))
+    except Exception as error:  # noqa: BLE001 - daemon thread guard
+        logger.exception("persona priming thread crashed")
+        _prime_failed = True
+        _prime_error = str(error)
 
 
 class ChatRequest(BaseModel):
@@ -822,16 +1034,9 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
     def create_job(body: JobRequest) -> dict[str, Any]:
         """Validate an argv and launch a background pipeline job."""
         argv = list(body.argv)
-        if not argv:
-            raise HTTPException(status_code=400, detail="argv must not be empty")
-        if argv[0] not in ALLOWED_SUBCOMMANDS:
-            raise HTTPException(status_code=400, detail=f"subcommand not allowed: {argv[0]}")
-        for token in argv:
-            if token == "--project" or token.startswith("--project=") or token.startswith("-p"):
-                raise HTTPException(
-                    status_code=400,
-                    detail="the -p/--project flag is injected by the server",
-                )
+        is_valid, error_msg = _validate_argv_schema(argv)
+        if not is_valid:
+            raise HTTPException(status_code=400, detail=error_msg)
         record = JOBS.create(argv, config.project_dir)
         return {"id": record["id"], "argv": record["argv"], "status": record["status"]}
 

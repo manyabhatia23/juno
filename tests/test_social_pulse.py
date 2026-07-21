@@ -670,6 +670,54 @@ class TestRunSocialPulse:
         assert "reddit" in pulse2.stats["sources"]
         assert calls == ["reddit"]
 
+    def test_compare_fetch_dispatches_per_source_with_compare_query(
+        self, conn: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify compare fetches use the compare query (not main query) per source."""
+        queries_received: list[tuple[str, str]] = []
+
+        def hn(query: str, *a: Any, **k: Any) -> list[Evidence]:
+            queries_received.append(("hackernews", query))
+            if query == "agora":
+                return [
+                    _ev("hackernews", "agora rocks", "ev_main_1", points=3),
+                    _ev("hackernews", "agora rules", "ev_main_2", points=5),
+                ]
+            elif query == "competitor":
+                return [_ev("hackernews", "competitor news", "ev_comp_1", points=2)]
+            return []
+
+        def bsky(query: str, *a: Any, **k: Any) -> list[Evidence]:
+            queries_received.append(("bluesky", query))
+            if query == "agora":
+                return [_ev("bluesky", "agora mention", "ev_bsky_main", likes=10)]
+            elif query == "competitor":
+                return [
+                    _ev("bluesky", "competitor A", "ev_bsky_comp_1", likes=5),
+                    _ev("bluesky", "competitor B", "ev_bsky_comp_2", likes=7),
+                ]
+            return []
+
+        _patch_connectors(monkeypatch, hn=hn, bsky=bsky)
+        store = EvidenceStore(conn)
+
+        pulse = run_social_pulse(
+            None, store, "agora", compare="competitor", skip_digest=True
+        )
+
+        # Verify both sources were queried with both the main query and compare query
+        assert ("hackernews", "agora") in queries_received
+        assert ("hackernews", "competitor") in queries_received
+        assert ("bluesky", "agora") in queries_received
+        assert ("bluesky", "competitor") in queries_received
+
+        # Verify share of voice stats reflect the correct compare mentions
+        sov = pulse.stats["share_of_voice"]
+        assert sov is not None
+        assert sov["query_mentions"] == 3  # 2 from HN + 1 from Bluesky
+        assert sov["compare_mentions"] == 3  # 1 from HN + 2 from Bluesky
+        assert sov["query_share"] == pytest.approx(0.5)
+
 
 class TestRunSocialPulseConcurrency:
     """Per-source fetches run through ``parallel_map``; verify isolation and
