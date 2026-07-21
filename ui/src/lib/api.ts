@@ -41,6 +41,7 @@ export interface Status {
   pulses: number;
   project: string;
   company: string | null;
+  auto_prime: boolean;
 }
 
 export interface BriefSummary {
@@ -82,6 +83,21 @@ export interface PersonaSummary {
 export interface Persona extends PersonaSummary {
   profile: Record<string, unknown>;
   provenance: string[];
+}
+
+// Background persona-priming status (GET/POST /personas/prime).
+export type PrimeState = 'no_brief' | 'ready' | 'priming' | 'capped' | 'needed';
+
+export interface PrimeStatus {
+  state: PrimeState;
+  active: number;
+  draft: number;
+  rejected: number;
+  total: number;
+  target: number;
+  max_total: number;
+  job_id: string | null;
+  auto_prime: boolean;
 }
 
 export type ChatRole = 'moderator' | 'persona';
@@ -268,6 +284,8 @@ export const api = {
   getPersona: (id: string): Promise<Persona> => get<Persona>(`/personas/${encodeURIComponent(id)}`),
   chat: (id: string, req: ChatRequest): Promise<ChatResponse> =>
     post<ChatResponse>(`/personas/${encodeURIComponent(id)}/chat`, req),
+  getPrimeStatus: (): Promise<PrimeStatus> => get<PrimeStatus>('/personas/prime'),
+  prime: (): Promise<PrimeStatus> => post<PrimeStatus>('/personas/prime', {}),
 
   listStudies: (): Promise<StudySummary[]> => get<StudySummary[]>('/studies'),
   getStudy: (id: string): Promise<StudyDetail> =>

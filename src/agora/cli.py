@@ -1288,8 +1288,10 @@ def _cmd_ui(args: argparse.Namespace) -> int:
             'the web UI needs extra packages; install them with pip install "agora[ui]"'
         ) from error
 
-    app = create_app(project)
+    app = create_app(project, auto_prime=not args.no_prime)
     print(f"Serving Agora UI at http://{args.host}:{args.port} (project: {project})")
+    if not args.no_prime:
+        print("Priming a calibrated persona pool in the background ...")
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -1668,6 +1670,11 @@ def build_parser() -> argparse.ArgumentParser:
     ui_parser.add_argument("--host", default="127.0.0.1", help="bind host (default: %(default)s)")
     ui_parser.add_argument(
         "--port", type=int, default=8787, help="bind port (default: %(default)s)"
+    )
+    ui_parser.add_argument(
+        "--no-prime",
+        action="store_true",
+        help="do not auto-generate a calibrated persona pool in the background",
     )
     ui_parser.set_defaults(func=_cmd_ui)
 

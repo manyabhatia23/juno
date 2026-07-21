@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import agora.server as server
+from agora.config import Config
 from agora.llm.base import FakeLLM
 from agora.server import create_app
 from agora.store.db import connect
@@ -648,3 +649,178 @@ def test_jobs_registry_never_evicts_running_jobs() -> None:
         only_running._jobs[job_id] = {"id": job_id, "status": "running"}
     only_running._evict_locked()
     assert len(only_running._jobs) == server.MAX_JOBS + 10
+
+
+# --------------------------------------------------------------------------- #
+# Background persona priming
+# --------------------------------------------------------------------------- #
+
+
+def _persona(pid: str, status: str) -> Persona:
+    """Build a minimal persona with a given lifecycle status."""
+    return Persona(id=pid, name=pid, profile=_profile(pid), status=status)
+
+
+class _FakeJobs:
+    """Stand-in job registry: records ``create`` calls; list/get scriptable."""
+
+    def __init__(self, running: list[dict] | None = None) -> None:
+        self.created: list[list[str]] = []
+        self._records: list[dict] = list(running or [])
+
+    def list(self) -> list[dict]:
+        return list(self._records)
+
+    def create(self, argv: list[str], project_dir: Path) -> dict:
+        self.created.append(list(argv))
+        record = {"id": f"job_{len(self.created)}", "argv": list(argv), "status": "running"}
+        self._records.append(record)
+        return record
+
+    def get(self, job_id: str) -> dict | None:
+        return next((r for r in self._records if r["id"] == job_id), None)
+
+
+def test_prime_status_needed_ready_capped() -> None:
+    """State reflects active count vs target and total vs the cap."""
+    target = server.PRIME_TARGET
+    needed = server._prime_status([_persona("p1", "active")], [])
+    assert needed["state"] == "needed"
+    assert needed["active"] == 1
+    assert needed["target"] == target
+    ready = server._prime_status([_persona(f"p{i}", "active") for i in range(target)], [])
+    assert ready["state"] == "ready"
+    capped = server._prime_status(
+        [_persona(f"r{i}", "rejected") for i in range(server.PRIME_MAX_TOTAL)], []
+    )
+    assert capped["state"] == "capped"
+    assert capped["active"] == 0
+
+
+def test_prime_status_detects_running_generate_job() -> None:
+    """Only a running ``personas generate`` job counts as priming."""
+    running = [{"id": "job_1", "status": "running", "argv": ["personas", "generate", "-n", "3"]}]
+    status = server._prime_status([_persona("p1", "draft")], running)
+    assert status["state"] == "priming"
+    assert status["job_id"] == "job_1"
+    ignore = [
+        {"id": "j2", "status": "completed", "argv": ["personas", "generate"]},
+        {"id": "j3", "status": "running", "argv": ["personas", "list"]},
+    ]
+    assert server._prime_status([_persona("p1", "draft")], ignore)["state"] == "needed"
+    assert server._running_prime_job(ignore) is None
+
+
+def test_launch_prime_launches_shortfall(tmp_path: Path) -> None:
+    """A needy seeded pool launches one generate job sized to the shortfall."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)  # brief + 1 active + 1 draft + 1 rejected
+    fake = _FakeJobs()
+    status = server._launch_prime(Config.load(project), fake)
+    assert status["state"] == "priming"
+    assert fake.created == [["personas", "generate", "-n", str(server.PRIME_TARGET - 1)]]
+    assert status["job_id"] == "job_1"
+
+
+def test_launch_prime_idempotent_while_running(tmp_path: Path) -> None:
+    """No second round launches while a generate job is already running."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)
+    running = [{"id": "j", "status": "running", "argv": ["personas", "generate", "-n", "3"]}]
+    fake = _FakeJobs(running=running)
+    status = server._launch_prime(Config.load(project), fake)
+    assert status["state"] == "priming"
+    assert fake.created == []
+
+
+def test_launch_prime_no_brief(tmp_path: Path) -> None:
+    """Without a brief the pool cannot be primed."""
+    project = tmp_path / "empty"
+    project.mkdir()
+    fake = _FakeJobs()
+    status = server._launch_prime(Config.load(project), fake)
+    assert status["state"] == "no_brief"
+    assert fake.created == []
+
+
+def test_launch_prime_ready_when_target_met(tmp_path: Path) -> None:
+    """A pool already at target launches nothing."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)
+    conn = connect(project / "agora.db")
+    try:
+        store = PersonaStore(conn)
+        for i in range(server.PRIME_TARGET):
+            store.save(_persona(f"extra_{i}", "active"))
+    finally:
+        conn.close()
+    fake = _FakeJobs()
+    status = server._launch_prime(Config.load(project), fake)
+    assert status["state"] == "ready"
+    assert fake.created == []
+
+
+def test_prime_loop_tops_up_to_ready(tmp_path: Path) -> None:
+    """The loop relaunches until the pool reaches target, then stops."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)  # 1 active
+
+    class _CompletingJobs(_FakeJobs):
+        """create() synchronously adds active personas and finishes the job."""
+
+        def create(self, argv: list[str], project_dir: Path) -> dict:
+            self.created.append(list(argv))
+            n = int(argv[argv.index("-n") + 1])
+            conn = connect(project / "agora.db")
+            try:
+                store = PersonaStore(conn)
+                base = len(store.list())
+                for i in range(n):
+                    store.save(_persona(f"gen_{base}_{i}", "active"))
+            finally:
+                conn.close()
+            return {"id": f"job_{len(self.created)}", "argv": list(argv), "status": "completed"}
+
+        def list(self) -> list[dict]:
+            return []  # never a running job at decision time
+
+        def get(self, job_id: str) -> dict | None:
+            return {"id": job_id, "status": "completed"}
+
+    fake = _CompletingJobs()
+    server._prime_loop(Config.load(project), fake, poll_s=0.0)
+    assert fake.created == [["personas", "generate", "-n", str(server.PRIME_TARGET - 1)]]
+    conn = connect(project / "agora.db")
+    try:
+        active = [p for p in PersonaStore(conn).list() if p.status == "active"]
+    finally:
+        conn.close()
+    assert len(active) >= server.PRIME_TARGET
+
+
+def test_prime_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """GET reports status without launching; POST launches one idempotent round."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)
+    fake = _FakeJobs()
+    monkeypatch.setattr(server, "JOBS", fake)
+    client = TestClient(create_app(project))  # auto_prime defaults off
+
+    got = client.get("/api/personas/prime")
+    assert got.status_code == 200
+    assert got.json()["state"] == "needed"
+    assert fake.created == []
+
+    posted = client.post("/api/personas/prime")
+    assert posted.status_code == 200
+    assert posted.json()["state"] == "priming"
+    assert fake.created == [["personas", "generate", "-n", str(server.PRIME_TARGET - 1)]]
+
+    assert client.get("/api/personas/prime").json()["state"] == "priming"
+    client.post("/api/personas/prime")
+    assert len(fake.created) == 1

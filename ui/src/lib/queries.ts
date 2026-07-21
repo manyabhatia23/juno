@@ -8,6 +8,7 @@ import {
   type UseMutationResult,
   type UseQueryResult,
 } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import {
   api,
   type Brief,
@@ -21,6 +22,7 @@ import {
   type Persona,
   type PersonaStatus,
   type PersonaSummary,
+  type PrimeStatus,
   type Pulse,
   type PulseSummary,
   type Report,
@@ -34,6 +36,7 @@ import {
 const STALE_SHORT = 15_000;
 const STALE_MEDIUM = 60_000;
 const JOB_POLL_MS = 2_000;
+const PRIME_POLL_MS = 2_500;
 
 export const keys = {
   status: ['status'] as const,
@@ -41,6 +44,7 @@ export const keys = {
   briefLatest: ['briefs', 'latest'] as const,
   personas: (status?: PersonaStatus) => ['personas', status ?? 'all'] as const,
   persona: (id: string) => ['personas', id] as const,
+  prime: ['personas', 'prime'] as const,
   studies: ['studies'] as const,
   study: (id: string) => ['studies', id] as const,
   studyThemes: (id: string) => ['studies', id, 'themes'] as const,
@@ -201,4 +205,42 @@ export function useCreateJob(): UseMutationResult<CreateJobResponse, Error, stri
       void client.invalidateQueries({ queryKey: keys.jobs });
     },
   });
+}
+
+export function usePrimeStatus(): UseQueryResult<PrimeStatus> {
+  return useQuery({
+    queryKey: keys.prime,
+    queryFn: api.getPrimeStatus,
+    staleTime: 0,
+    // Poll while a round is in flight, or while the server (auto-prime on) is
+    // still working toward target; otherwise stay idle.
+    refetchInterval: (query) => {
+      const status = query.state.data;
+      if (!status) return false;
+      if (status.state === 'priming') return PRIME_POLL_MS;
+      if (status.state === 'needed' && status.auto_prime) return PRIME_POLL_MS;
+      return false;
+    },
+  });
+}
+
+/**
+ * Observe background priming app-wide: returns the current status and refreshes
+ * the persona lists and status counts whenever the active-persona count moves,
+ * so newly calibrated personas surface without a manual reload. Observe-only;
+ * the server owns launching rounds.
+ */
+export function usePrimeWatcher(): PrimeStatus | undefined {
+  const client = useQueryClient();
+  const { data } = usePrimeStatus();
+  const lastActive = useRef<number | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    if (lastActive.current !== null && data.active !== lastActive.current) {
+      void client.invalidateQueries({ queryKey: ['personas'] });
+      void client.invalidateQueries({ queryKey: keys.status });
+    }
+    lastActive.current = data.active;
+  }, [data, client]);
+  return data;
 }

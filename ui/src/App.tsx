@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { PageShell, Skeleton } from './components/ui';
+import { PrimeBanner } from './components/PrimeBanner';
+import { usePrimeWatcher } from './lib/queries';
 
 // Routes are code-split so each screen loads on demand.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -24,6 +26,9 @@ function RouteFallback() {
 }
 
 export default function App() {
+  // Observe background priming app-wide so calibrated personas are surfaced the
+  // moment they are ready, on any route, without opening the Personas tab.
+  const primeStatus = usePrimeWatcher();
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
@@ -38,6 +43,7 @@ export default function App() {
         <Route path="/pulse" element={<Pulse />} />
         <Route path="/run" element={<Run />} />
       </Routes>
+      <PrimeBanner status={primeStatus} />
     </Suspense>
   );
 }
