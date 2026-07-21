@@ -143,8 +143,9 @@ def _writer_json(**overrides: object) -> str:
     return json.dumps(base)
 
 
-def test_verbatim_guard_drops_fabricated_quotes_and_themes() -> None:
+def test_verbatim_guard_drops_fabricated_quotes_and_themes(monkeypatch) -> None:
     """Fabricated quotes are dropped pre and post merge; empty themes vanish."""
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     llm = _coding_llm()
     themes = code_transcripts(
         llm, _study(), _transcripts(), [_persona("p1", "Alice"), _persona("p2", "Bob")]
@@ -168,8 +169,9 @@ def test_verbatim_guard_drops_fabricated_quotes_and_themes() -> None:
     assert "too high for me" in merge_prompt
 
 
-def test_agreement_and_support_math() -> None:
+def test_agreement_and_support_math(monkeypatch) -> None:
     """Agreement is distinct source runs over runs; support counts personas."""
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     llm = _coding_llm()
     themes = code_transcripts(
         llm,
@@ -186,8 +188,23 @@ def test_agreement_and_support_math() -> None:
     assert persona_ids == {"p1", "p2"}
 
 
-def test_agreement_derived_from_quote_anchors_not_reported_source() -> None:
+def test_coding_runs_execute_concurrently_by_default() -> None:
+    """Default parallel coding matches serial theme count and agreement.
+
+    Runs the default worker pool (order-dependent response assignment) and
+    asserts only order-independent properties, which must equal the serial
+    result: exactly one grounded theme with agreement 2/3.
+    """
+    llm = _coding_llm()
+    personas = [_persona("p1", "Alice"), _persona("p2", "Bob")]
+    themes = code_transcripts(llm, _study(), _transcripts(), personas, runs=3)
+    assert len(themes) == 1
+    assert themes[0].agreement == pytest.approx(2 / 3)
+
+
+def test_agreement_derived_from_quote_anchors_not_reported_source(monkeypatch) -> None:
     """Agreement is derived from run-level quote anchors, not source claims."""
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     run0 = [
         {
             "label": "Price sensitivity",
@@ -233,8 +250,9 @@ def test_agreement_derived_from_quote_anchors_not_reported_source() -> None:
     assert themes[0].agreement == pytest.approx(0.5)
 
 
-def test_agreement_distinguishes_quotes_from_the_same_turn() -> None:
+def test_agreement_distinguishes_quotes_from_the_same_turn(monkeypatch) -> None:
     """Two different snippets from one turn are distinct cross-run evidence."""
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     transcript = Transcript(
         id="t1",
         study_id="stu_1",
@@ -284,8 +302,9 @@ def test_agreement_distinguishes_quotes_from_the_same_turn() -> None:
     assert by_label["Support"].agreement == pytest.approx(0.5)
 
 
-def test_agreement_fallback_filters_out_of_range_runs() -> None:
+def test_agreement_fallback_filters_out_of_range_runs(monkeypatch) -> None:
     """Fallback source runs are bounded and cannot inflate agreement."""
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     run0 = [
         {
             "label": "Price sensitivity",
@@ -328,8 +347,9 @@ def test_agreement_fallback_filters_out_of_range_runs() -> None:
     assert themes[0].agreement == pytest.approx(1.0)
 
 
-def test_micro_fragment_quote_is_dropped() -> None:
+def test_micro_fragment_quote_is_dropped(monkeypatch) -> None:
     """One-character quote fragments are not sufficient grounding."""
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     run0 = [
         {
             "label": "Tiny fragment",
@@ -349,8 +369,9 @@ def test_micro_fragment_quote_is_dropped() -> None:
     assert themes == []
 
 
-def test_verbatim_guard_persists_verified_normalized_quote() -> None:
+def test_verbatim_guard_persists_verified_normalized_quote(monkeypatch) -> None:
     """Whitespace-normalized quote text is the value persisted on themes."""
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     run0 = [
         {
             "label": "Price sensitivity",
@@ -391,8 +412,9 @@ def test_verbatim_guard_persists_verified_normalized_quote() -> None:
     assert themes[0].quotes[0]["text"] == "price is too high"
 
 
-def test_coding_prompt_fences_transcript_content() -> None:
+def test_coding_prompt_fences_transcript_content(monkeypatch) -> None:
     """Transcript text is wrapped in untrusted-data markers for coding."""
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     llm = FakeLLM([json.dumps([])])
 
     code_transcripts(

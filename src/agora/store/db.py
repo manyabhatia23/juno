@@ -136,12 +136,17 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     -------
     sqlite3.Connection
         Connection with ``sqlite3.Row`` row factory and schema applied.
+        Opened with ``check_same_thread=False`` and a 30s ``busy_timeout``
+        so a single connection can be shared across worker threads (guarded
+        by a lock at each call site) and concurrent writers wait rather than
+        raise. WAL keeps readers non-blocking.
     """
     if db_path != ":memory:":
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path))
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 30000")
     conn.executescript(_DDL)
     conn.commit()
     return conn

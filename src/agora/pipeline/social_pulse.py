@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 import requests
 
 from agora.llm.base import LLM
+from agora.parallel import parallel_map
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.evidence import EvidenceStore
 from agora.types import Evidence, SocialPulse, new_id, utcnow
@@ -1250,6 +1251,77 @@ def _fetch_source(
     raise ValueError(f"unknown source {source!r}")
 
 
+def _fetch_one_source(
+    source: str,
+    query: str,
+    *,
+    days: int,
+    per_source_limit: int,
+    subreddit: str | None,
+    mastodon_hashtag: str | None,
+    mastodon_instance: str,
+    reddit_client_id: str | None,
+    reddit_client_secret: str | None,
+    youtube_api_key: str | None,
+    bluesky_handle: str | None,
+    bluesky_app_password: str | None,
+) -> tuple[str, list[Evidence], str | None]:
+    """Fetch one source's posts, isolating failure into an error string.
+
+    This is the unit dispatched to worker threads by :func:`parallel_map`; it
+    performs the exact fetch-and-catch that ``run_social_pulse`` used to run
+    inline, and touches no shared state, so it is safe to call concurrently
+    for every requested source.
+
+    Parameters
+    ----------
+    source : str
+        The source name to fetch.
+    query : str
+        The pulse query.
+    days : int
+        Window length in days.
+    per_source_limit : int
+        Per-source fetch limit.
+    subreddit : str or None
+        Optional subreddit scope for Reddit.
+    mastodon_hashtag : str or None
+        Optional hashtag for the zero-auth Mastodon path.
+    mastodon_instance : str
+        Mastodon instance host.
+    reddit_client_id, reddit_client_secret : str or None
+        Reddit OAuth credentials.
+    youtube_api_key : str or None
+        YouTube Data API key.
+    bluesky_handle, bluesky_app_password : str or None
+        Bluesky fallback credentials.
+
+    Returns
+    -------
+    tuple of (str, list of Evidence, str or None)
+        The source name, fetched posts (empty on failure), and the error
+        message when the fetch failed, ``None`` on success.
+    """
+    try:
+        posts = _fetch_source(
+            source,
+            query,
+            days=days,
+            per_source_limit=per_source_limit,
+            subreddit=subreddit,
+            mastodon_hashtag=mastodon_hashtag,
+            mastodon_instance=mastodon_instance,
+            reddit_client_id=reddit_client_id,
+            reddit_client_secret=reddit_client_secret,
+            youtube_api_key=youtube_api_key,
+            bluesky_handle=bluesky_handle,
+            bluesky_app_password=bluesky_app_password,
+        )
+    except (requests.RequestException, ValueError) as exc:
+        return source, [], str(exc)
+    return source, posts, None
+
+
 def run_social_pulse(
     llm: LLM | None,
     evidence_store: EvidenceStore,
@@ -1329,24 +1401,27 @@ def run_social_pulse(
     source_errors: dict[str, str] = {}
     evidence_ids: list[str] = []
 
-    for source in effective_sources:
-        try:
-            posts = _fetch_source(
-                source,
-                query,
-                days=days,
-                per_source_limit=per_source_limit,
-                subreddit=subreddit,
-                mastodon_hashtag=mastodon_hashtag,
-                mastodon_instance=mastodon_instance,
-                reddit_client_id=reddit_client_id,
-                reddit_client_secret=reddit_client_secret,
-                youtube_api_key=youtube_api_key,
-                bluesky_handle=bluesky_handle,
-                bluesky_app_password=bluesky_app_password,
-            )
-        except (requests.RequestException, ValueError) as exc:
-            source_errors[source] = str(exc)
+    def _dispatch_source(source: str) -> tuple[str, list[Evidence], str | None]:
+        return _fetch_one_source(
+            source,
+            query,
+            days=days,
+            per_source_limit=per_source_limit,
+            subreddit=subreddit,
+            mastodon_hashtag=mastodon_hashtag,
+            mastodon_instance=mastodon_instance,
+            reddit_client_id=reddit_client_id,
+            reddit_client_secret=reddit_client_secret,
+            youtube_api_key=youtube_api_key,
+            bluesky_handle=bluesky_handle,
+            bluesky_app_password=bluesky_app_password,
+        )
+
+    fetch_results = parallel_map(_dispatch_source, effective_sources)
+
+    for source, posts, error in fetch_results:
+        if error is not None:
+            source_errors[source] = error
             posts_by_source[source] = []
             continue
         for post in posts:

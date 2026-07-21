@@ -671,6 +671,74 @@ class TestRunSocialPulse:
         assert calls == ["reddit"]
 
 
+class TestRunSocialPulseConcurrency:
+    """Per-source fetches run through ``parallel_map``; verify isolation and
+    order-independent equivalence to a forced-serial run.
+    """
+
+    def _patch_three_sources(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def hn(*a: Any, **k: Any) -> list[Evidence]:
+            return [
+                _ev("hackernews", "agora rocks", "", points=3, num_comments=1),
+                _ev("hackernews", "agora again", "", points=5, num_comments=2),
+            ]
+
+        def bsky(*a: Any, **k: Any) -> list[Evidence]:
+            raise requests.RequestException("bluesky down")
+
+        def masto(*a: Any, **k: Any) -> list[Evidence]:
+            return [_ev("mastodon", "agora on mastodon", "", favourites_count=1)]
+
+        _patch_connectors(monkeypatch, hn=hn, bsky=bsky, masto=masto)
+
+    def test_default_workers_isolates_failure_and_matches_serial_totals(
+        self, conn: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Default (concurrent) worker count: per-source reachable flags and
+        totals are order-independent and match the counts each connector
+        returned, and the one failing source never aborts the others.
+        """
+        self._patch_three_sources(monkeypatch)
+        store = EvidenceStore(conn)
+
+        pulse = run_social_pulse(None, store, "agora", days=30, skip_digest=True)
+
+        sources = pulse.stats["sources"]
+        assert sources["hackernews"]["reachable"] is True
+        assert sources["hackernews"]["total_mentions"] == 2
+        assert sources["mastodon"]["reachable"] is True
+        assert sources["mastodon"]["total_mentions"] == 1
+        assert sources["bluesky"]["reachable"] is False
+        assert "bluesky down" in sources["bluesky"]["error"]
+        assert pulse.stats["total_mentions_all_sources"] == 3
+        assert store.count() == 3
+        assert len(pulse.evidence_ids) == 3
+
+    def test_forced_serial_matches_default_worker_stats(
+        self, conn: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``AGORA_MAX_WORKERS=1`` forces FIFO serial fetch order; the
+        resulting per-source stats are identical to the concurrent run above,
+        proving parallelization changed only wall-clock behavior, not output.
+        """
+        self._patch_three_sources(monkeypatch)
+        monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
+        store = EvidenceStore(conn)
+
+        pulse = run_social_pulse(None, store, "agora", days=30, skip_digest=True)
+
+        sources = pulse.stats["sources"]
+        assert sources["hackernews"]["reachable"] is True
+        assert sources["hackernews"]["total_mentions"] == 2
+        assert sources["mastodon"]["reachable"] is True
+        assert sources["mastodon"]["total_mentions"] == 1
+        assert sources["bluesky"]["reachable"] is False
+        assert "bluesky down" in sources["bluesky"]["error"]
+        assert pulse.stats["total_mentions_all_sources"] == 3
+        assert store.count() == 3
+        assert len(pulse.evidence_ids) == 3
+
+
 # ---------------------------------------------------------------------------
 # Regression tests for the two stats-integrity bugs a live run exposed
 # ---------------------------------------------------------------------------

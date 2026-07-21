@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from agora.llm.base import LLM
+from agora.parallel import default_workers
 from agora.pipeline.persona_render import render_persona_system
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.studies import StudyStore, TranscriptStore
@@ -214,13 +216,20 @@ def run_study(
     *,
     max_probes: int = 2,
 ) -> list[Transcript]:
-    """Run a study across every persona and persist results as it goes.
+    """Run a study across every persona concurrently and persist as they finish.
 
-    The study is marked ``running`` before the first interview and ``completed``
-    after the last. Each transcript is saved immediately after its interview
-    finishes, so an interrupted run leaves the transcripts already gathered
-    durably on disk. If any interview raises, the study is marked ``failed``
-    before the error propagates, so it is never left stuck in ``running``.
+    The study is marked ``running`` before any interview starts. Each persona is
+    interviewed on its own worker thread (bounded by
+    :func:`agora.parallel.default_workers`), but every transcript is persisted on
+    the main thread as its interview completes, so store writes never happen off
+    the main thread. When every interview succeeds the study is marked
+    ``completed`` and transcripts are returned in persona (submission) order.
+
+    Crash safety: if any interview raises, all other submitted interviews are
+    still drained and every transcript that completed successfully is persisted
+    on the main thread first; only then is the study marked ``failed`` and the
+    first observed exception re-raised, so the study is never left stuck in
+    ``running`` and completed work stays durable.
 
     Parameters
     ----------
@@ -231,33 +240,43 @@ def run_study(
     study : Study
         The study to run; its row must already exist.
     personas : Sequence of Persona
-        The enrolled respondents, interviewed in order.
+        The enrolled respondents.
     max_probes : int, optional
         Maximum probes per guide question, by default 2.
 
     Returns
     -------
     list of Transcript
-        One completed transcript per persona, in interview order.
+        One completed transcript per persona, in persona (submission) order.
     """
     studies = StudyStore(conn)
     transcripts_store = TranscriptStore(conn)
 
     studies.set_status(study.id, "running")
-    transcripts: list[Transcript] = []
-    try:
-        for persona in personas:
-            transcript = run_interview(llm, persona, study, max_probes=max_probes)
+    results: dict[int, Transcript] = {}
+    error: Exception | None = None
+    with ThreadPoolExecutor(max_workers=default_workers()) as executor:
+        futures = {
+            executor.submit(run_interview, llm, persona, study, max_probes=max_probes): index
+            for index, persona in enumerate(personas)
+        }
+        for future in as_completed(futures):
+            index = futures[future]
+            try:
+                transcript = future.result()
+            except Exception as exc:  # noqa: BLE001 - surfaced after draining
+                if error is None:
+                    error = exc
+                continue
+            # Persist on the main thread only; workers never touch the store.
             transcripts_store.save(transcript)
-            transcripts.append(transcript)
-    except Exception:
-        # A mid-study failure leaves the already-saved transcripts durable but
-        # must not leave the study stuck in ``running``; mark it failed and
-        # re-raise so the caller still sees the error.
+            results[index] = transcript
+
+    if error is not None:
         studies.set_status(study.id, "failed")
-        raise
+        raise error
     studies.set_status(study.id, "completed")
-    return transcripts
+    return [results[index] for index in sorted(results)]
 
 
 def chat_turn(
