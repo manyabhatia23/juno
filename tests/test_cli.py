@@ -163,6 +163,55 @@ def test_personas_generate_skip_calibration_persists_drafts(
     assert all(persona.calibration == {} for persona in personas)
 
 
+def test_personas_generate_calibrates_concurrently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Calibration runs on the default parallel pool; both personas persist active.
+
+    Two personas are generated with calibration and the default worker count
+    (``AGORA_MAX_WORKERS`` is intentionally left unset), so their eight-call
+    calibration sequences interleave across worker threads. Every calibration
+    response is a single uniform JSON object that satisfies each consumer
+    regardless of pop order (probe-list coercion, the adherence/consistency
+    judge, and the sycophancy judge), so the assertion is order-independent:
+    both expected personas persist as ``active``. This proves the parallel path
+    works without relying on FIFO call order.
+    """
+    project = tmp_path / "proj"
+    _init(project)
+    _set_llm(monkeypatch, ["# Market Brief\n\nText."])
+    assert cli.main(["brief", "--company", "Acme", "-p", str(project)]) == 0
+
+    segments = [
+        {"name": "Solo", "description": "One-person shops.", "jtbd": "Bill clients."},
+        {"name": "Agency", "description": "Small teams.", "jtbd": "Coordinate."},
+    ]
+    # A single uniform calibration response satisfies every consumer, so the two
+    # personas' eight-call sequences may interleave in any order and still both
+    # pass. Eight calls per persona times two personas is sixteen responses.
+    calibration_response = json.dumps(
+        {"adherence": 0.9, "consistency": 0.9, "notes": "ok", "objected": True}
+    )
+    responses = [
+        json.dumps(segments),
+        json.dumps(_profile("Dana Reyes")),
+        json.dumps(_profile("Omar")),
+        *([calibration_response] * 16),
+    ]
+    _set_llm(monkeypatch, responses)
+
+    exit_code = cli.main(["personas", "generate", "-n", "2", "-p", str(project)])
+    assert exit_code == 0
+
+    conn = connect(Config.load(project).db_path)
+    try:
+        personas = PersonaStore(conn).list()
+    finally:
+        conn.close()
+    assert {persona.name for persona in personas} == {"Dana Reyes", "Omar"}
+    assert all(persona.status == "active" for persona in personas)
+
+
 def test_personas_generate_without_brief_exits_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

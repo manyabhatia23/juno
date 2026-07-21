@@ -31,6 +31,7 @@ from agora.connectors.hackernews import search_hn
 from agora.connectors.reddit import search_reddit
 from agora.llm import ClaudeCLI, LLMError
 from agora.llm.base import LLM
+from agora.parallel import parallel_map
 from agora.pipeline.analysis import code_transcripts, saturation_curve
 from agora.pipeline.brief import MAX_BRIEF_EVIDENCE, generate_brief
 from agora.pipeline.calibration import calibrate
@@ -735,9 +736,12 @@ def _cmd_personas_generate(args: argparse.Namespace) -> int:
 
     persona_store = PersonaStore(conn)
     segment_names = {segment.id: segment.name for segment in segments}
+    if not args.skip_calibration:
+        # Calibration is 8 serial LLM calls per persona and every persona is
+        # independent, so run them concurrently. calibrate mutates and returns
+        # its persona; parallel_map preserves input order.
+        personas = parallel_map(lambda persona: calibrate(llm, persona), personas)
     for persona in personas:
-        if not args.skip_calibration:
-            calibrate(llm, persona)
         persona_store.save(persona)
         print(_persona_line(persona, segment_names))
     return 0

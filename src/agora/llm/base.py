@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from collections.abc import Sequence
 from typing import Any, Protocol, runtime_checkable
 
@@ -90,16 +91,18 @@ class FakeLLM:
     def __init__(self, responses: Sequence[str] | None = None) -> None:
         self.responses: list[str] = list(responses or [])
         self.calls: list[dict[str, Any]] = []
+        self._lock = threading.Lock()
 
     def push(self, *responses: str) -> None:
         """Queue additional canned responses."""
         self.responses.extend(responses)
 
     def complete(self, prompt: str, *, system: str | None = None, role: str = "default") -> str:
-        self.calls.append({"prompt": prompt, "system": system, "role": role})
-        if not self.responses:
-            raise AssertionError(f"FakeLLM exhausted; last prompt: {prompt[:120]!r}")
-        return self.responses.pop(0)
+        with self._lock:
+            self.calls.append({"prompt": prompt, "system": system, "role": role})
+            if not self.responses:
+                raise AssertionError(f"FakeLLM exhausted; last prompt: {prompt[:120]!r}")
+            return self.responses.pop(0)
 
     def complete_json(
         self,

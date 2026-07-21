@@ -185,6 +185,7 @@ def test_run_interview_respects_max_probes_zero() -> None:
 def test_run_study_persists_each_persona_and_transitions(
     conn: sqlite3.Connection, monkeypatch
 ) -> None:
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     interview = _load_interview()
     persona = _stub_persona()
     study = _stub_study()
@@ -219,7 +220,8 @@ def test_run_study_persists_each_persona_and_transitions(
     assert [t.id for t in tstore.list_by_study(study.id)] == [transcripts[0].id]
 
 
-def test_run_study_saves_before_later_personas_fail(conn: sqlite3.Connection) -> None:
+def test_run_study_saves_before_later_personas_fail(conn: sqlite3.Connection, monkeypatch) -> None:
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     interview = _load_interview()
     study = _stub_study()
     StudyStore(conn).create(study)
@@ -239,7 +241,10 @@ def test_run_study_saves_before_later_personas_fail(conn: sqlite3.Connection) ->
     assert [t.persona_id for t in saved] == [first.id]
 
 
-def test_run_study_marks_failed_on_midstudy_exception(conn: sqlite3.Connection) -> None:
+def test_run_study_marks_failed_on_midstudy_exception(
+    conn: sqlite3.Connection, monkeypatch
+) -> None:
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     interview = _load_interview()
     study = _stub_study()
     StudyStore(conn).create(study)
@@ -255,9 +260,34 @@ def test_run_study_marks_failed_on_midstudy_exception(conn: sqlite3.Connection) 
 
     # The study is finalized to 'failed', never left stuck in 'running'.
     assert StudyStore(conn).get(study.id).status == "failed"
-    # The first transcript, saved before the failure, stays durable.
+    # The first transcript, persisted on the main thread before the failure,
+    # stays durable.
     saved = TranscriptStore(conn).list_by_study(study.id)
     assert [t.persona_id for t in saved] == [first.id]
+
+
+def test_run_study_runs_interviews_concurrently_by_default(conn: sqlite3.Connection) -> None:
+    """Default parallel interviewing persists every persona on the main thread.
+
+    With the default worker pool the interviews are genuinely concurrent, yet all
+    transcripts are persisted (an order-independent property): every enrolled
+    persona has exactly one completed transcript and the study is completed.
+    """
+    interview = _load_interview()
+    study = _stub_study()
+    StudyStore(conn).create(study)
+    personas = [_stub_persona(), _stub_persona(), _stub_persona()]
+
+    # max_probes=0 means each interview issues only plain answers (one per guide
+    # question), so a shared FIFO FakeLLM stays valid under any interleaving.
+    llm = FakeLLM(["a"] * (len(study.guide) * len(personas)))
+
+    transcripts = interview.run_study(llm, conn, study, personas, max_probes=0)
+
+    assert {t.persona_id for t in transcripts} == {p.id for p in personas}
+    saved = TranscriptStore(conn).list_by_study(study.id)
+    assert {t.persona_id for t in saved} == {p.id for p in personas}
+    assert StudyStore(conn).get(study.id).status == "completed"
 
 
 def test_chat_turn_appends_two_turns() -> None:

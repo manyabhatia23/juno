@@ -42,6 +42,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import subprocess
+import threading
 import time
 from typing import Any
 
@@ -91,13 +92,17 @@ class ClaudeCLI:
         self.config = config
         self.conn = conn
         self._cache_enabled = bool(config.cache and conn is not None)
+        self._cache_lock = threading.Lock()
 
     def _cache_get(self, key: str) -> str | None:
         """Look up a cached raw response by key, or return None on a miss."""
         if not self._cache_enabled:
             return None
         assert self.conn is not None
-        row = self.conn.execute("SELECT response FROM llm_cache WHERE key = ?", (key,)).fetchone()
+        with self._cache_lock:
+            row = self.conn.execute(
+                "SELECT response FROM llm_cache WHERE key = ?", (key,)
+            ).fetchone()
         return row["response"] if row is not None else None
 
     def _cache_put(self, key: str, model: str, response: str) -> None:
@@ -105,12 +110,13 @@ class ClaudeCLI:
         if not self._cache_enabled:
             return
         assert self.conn is not None
-        self.conn.execute(
-            "INSERT OR REPLACE INTO llm_cache (key, model, response, created_at) "
-            "VALUES (?, ?, ?, ?)",
-            (key, model, response, utcnow()),
-        )
-        self.conn.commit()
+        with self._cache_lock:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO llm_cache (key, model, response, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (key, model, response, utcnow()),
+            )
+            self.conn.commit()
 
     def _invoke(self, prompt: str, system: str | None, model: str) -> str:
         """Run one ``claude -p`` subprocess call and return the result text.

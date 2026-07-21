@@ -17,6 +17,7 @@ import json
 from collections.abc import Sequence
 
 from agora.llm.base import LLM
+from agora.parallel import parallel_map
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Persona, Study, Theme, Transcript, new_id
 
@@ -335,8 +336,20 @@ def code_transcripts(
 
     rendered = fence_data(_render_transcripts(transcripts, persona_names), "TRANSCRIPTS")
 
-    tagged_themes: list[dict[str, object]] = []
-    for run_index in range(runs):
+    def _code_run(run_index: int) -> list[dict[str, object]]:
+        """Run one coding pass and return its guarded, run-tagged themes.
+
+        Parameters
+        ----------
+        run_index : int
+            Zero-based index of this coding pass, recorded on each theme.
+
+        Returns
+        -------
+        list of dict
+            Guarded themes for this run; empty when the response is not a
+            theme list.
+        """
         coding_prompt = render_prompt(
             "thematic_coding",
             goal=study.goal,
@@ -345,14 +358,15 @@ def code_transcripts(
         )
         raw = llm.complete_json(coding_prompt, role="analyst")
         if not isinstance(raw, list):
-            continue
+            return []
+        run_themes: list[dict[str, object]] = []
         for theme in raw:
             if not isinstance(theme, dict):
                 continue
             guarded = _guard_quotes(theme.get("quotes"), transcripts_by_id)
             if not guarded:
                 continue
-            tagged_themes.append(
+            run_themes.append(
                 {
                     "run": run_index,
                     "label": theme.get("label", ""),
@@ -360,6 +374,14 @@ def code_transcripts(
                     "quotes": guarded,
                 }
             )
+        return run_themes
+
+    # The coding passes are independent; run them concurrently, then flatten in
+    # run order (parallel_map preserves input order) so the merge input is
+    # identical to the serial build.
+    tagged_themes: list[dict[str, object]] = []
+    for run_themes in parallel_map(_code_run, list(range(runs))):
+        tagged_themes.extend(run_themes)
 
     if not tagged_themes:
         return []
