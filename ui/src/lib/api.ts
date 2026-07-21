@@ -86,7 +86,7 @@ export interface Persona extends PersonaSummary {
 }
 
 // Background persona-priming status (GET/POST /personas/prime).
-export type PrimeState = 'no_brief' | 'ready' | 'priming' | 'capped' | 'needed';
+export type PrimeState = 'no_brief' | 'ready' | 'priming' | 'capped' | 'needed' | 'failed';
 
 export interface PrimeStatus {
   state: PrimeState;
@@ -98,6 +98,8 @@ export interface PrimeStatus {
   max_total: number;
   job_id: string | null;
   auto_prime: boolean;
+  // Present only when state is 'failed': the background primer's last error.
+  error?: string;
 }
 
 export type ChatRole = 'moderator' | 'persona';

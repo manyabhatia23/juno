@@ -22,6 +22,7 @@ import {
   type Persona,
   type PersonaStatus,
   type PersonaSummary,
+  type PrimeState,
   type PrimeStatus,
   type Pulse,
   type PulseSummary,
@@ -226,21 +227,34 @@ export function usePrimeStatus(): UseQueryResult<PrimeStatus> {
 
 /**
  * Observe background priming app-wide: returns the current status and refreshes
- * the persona lists and status counts whenever the active-persona count moves,
- * so newly calibrated personas surface without a manual reload. Observe-only;
+ * the persona lists and status counts whenever the prime state, active-persona
+ * count, or total-persona count moves (covering capped rounds and rejected
+ * personas, not just newly activated ones), so the persona list never goes
+ * stale after a round completes without a manual reload. Observe-only;
  * the server owns launching rounds.
  */
 export function usePrimeWatcher(): PrimeStatus | undefined {
   const client = useQueryClient();
   const { data } = usePrimeStatus();
+  const lastState = useRef<PrimeState | null>(null);
   const lastActive = useRef<number | null>(null);
+  const lastTotal = useRef<number | null>(null);
   useEffect(() => {
     if (!data) return;
-    if (lastActive.current !== null && data.active !== lastActive.current) {
+    const hasPrev = lastState.current !== null;
+    if (
+      hasPrev &&
+      (data.state !== lastState.current ||
+        data.active !== lastActive.current ||
+        data.total !== lastTotal.current)
+    ) {
       void client.invalidateQueries({ queryKey: ['personas'] });
       void client.invalidateQueries({ queryKey: keys.status });
     }
+    lastState.current = data.state;
     lastActive.current = data.active;
+    lastTotal.current = data.total;
   }, [data, client]);
   return data;
 }
+
