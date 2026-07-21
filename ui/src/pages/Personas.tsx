@@ -9,7 +9,7 @@ import {
   Skeleton,
 } from '../components/ui';
 import type { BadgeVariant } from '../components/ui';
-import { usePersonas } from '../lib/queries';
+import { usePersonas, usePrimeStatus } from '../lib/queries';
 import type { PersonaStatus, PersonaSummary } from '../lib/api';
 
 // Filter row: "All" plus the three persona lifecycle states. The active filter
@@ -97,6 +97,9 @@ export default function Personas() {
       : 'all';
   const status = filter === 'all' ? undefined : filter;
   const { data, isLoading, isError, refetch } = usePersonas(status);
+  const { data: prime } = usePrimeStatus();
+  const priming =
+    prime?.state === 'priming' || (prime?.state === 'needed' && Boolean(prime.auto_prime));
 
   function setFilter(next: Filter) {
     const params = new URLSearchParams(searchParams);
@@ -123,6 +126,19 @@ export default function Personas() {
         ))}
       </div>
 
+      {priming ? (
+        <Card radius={22} className="flex items-center gap-3">
+          <span className="relative flex h-2.5 w-2.5" aria-hidden>
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-signal-blue opacity-60" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-signal-blue" />
+          </span>
+          <span className="text-[14px] leading-[1.3] tracking-[-0.28px] text-graphite">
+            Priming a calibrated persona pool in the background. {prime?.active} of {prime?.target}{' '}
+            ready. New personas appear here automatically.
+          </span>
+        </Card>
+      ) : null}
+
       {isLoading ? (
         <CardGridSkeleton />
       ) : isError ? (
@@ -139,11 +155,13 @@ export default function Personas() {
         </Card>
       ) : !data || data.length === 0 ? (
         <EmptyState
-          title="No personas yet"
+          title={priming ? 'Priming personas' : 'No personas yet'}
           body={
-            filter === 'all'
-              ? 'Synthesize a persona pool from the brief to begin interviewing.'
-              : `No ${filter} personas in the pool right now.`
+            priming
+              ? 'Calibrated personas are being generated in the background and will appear here automatically.'
+              : filter === 'all'
+                ? 'Synthesize a persona pool from the brief to begin interviewing.'
+                : `No ${filter} personas in the pool right now.`
           }
         />
       ) : (

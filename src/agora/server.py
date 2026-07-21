@@ -14,10 +14,12 @@ fallback so client-side routes resolve to ``index.html``.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from collections import Counter, deque
 from collections.abc import Iterator
 from pathlib import Path
@@ -55,6 +57,20 @@ MAX_JOB_OUTPUT_LINES = 200
 # Upper bound on retained job records; oldest completed jobs are evicted first
 # so the in-memory registry cannot grow without bound.
 MAX_JOBS = 100
+
+# Background persona priming: proactively synthesize and calibrate a pool of
+# chat-ready ("active") personas so an interviewer always has a well-calibrated
+# persona to talk to, without opening the Personas tab or launching generation
+# by hand. Level-triggered and idempotent: top the pool up toward PRIME_TARGET
+# active personas, never generating beyond PRIME_MAX_TOTAL personas total so a
+# strict calibration gate can never trigger unbounded (costly) generation.
+PRIME_TARGET = max(1, int(os.environ.get("AGORA_PRIME_TARGET", "4")))
+PRIME_MAX_TOTAL = max(
+    PRIME_TARGET, int(os.environ.get("AGORA_PRIME_MAX_TOTAL", str(PRIME_TARGET * 3)))
+)
+
+# Serializes the check-and-launch so two callers cannot both spawn a round.
+_PRIME_LOCK = threading.Lock()
 
 
 def build_llm(config: Config, conn: sqlite3.Connection) -> LLM:
@@ -236,6 +252,117 @@ class JobRegistry:
 JOBS = JobRegistry()
 
 
+def _running_prime_job(jobs: list[dict[str, Any]]) -> str | None:
+    """Return the id of a running ``personas generate`` job, or ``None``.
+
+    A prime round is just a ``personas generate`` job, so a user-launched
+    generation from the Run screen counts too and blocks a duplicate round.
+    """
+    for job in jobs:
+        argv = list(job.get("argv") or [])
+        if job.get("status") == "running" and argv[:2] == ["personas", "generate"]:
+            return str(job.get("id"))
+    return None
+
+
+def _prime_status(personas: list[Persona], jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute the persona-priming state from the pool and running jobs.
+
+    Parameters
+    ----------
+    personas : list of Persona
+        Every persona in the project, any lifecycle status.
+    jobs : list of dict
+        Snapshot of the job registry, used to detect an in-flight round.
+
+    Returns
+    -------
+    dict
+        ``state`` is one of ``ready`` (>= target active personas), ``priming``
+        (a generate job is running), ``capped`` (hit the total cap before
+        reaching target), or ``needed`` (a top-up round should run). The
+        ``no_brief`` state is layered on by callers holding a connection, since
+        a pool cannot be synthesized before a brief exists. Counts and the
+        running ``job_id`` ride along for the UI.
+    """
+    counts = Counter(persona.status for persona in personas)
+    active = counts.get("active", 0)
+    total = len(personas)
+    job_id = _running_prime_job(jobs)
+    if active >= PRIME_TARGET:
+        state = "ready"
+    elif job_id is not None:
+        state = "priming"
+    elif total >= PRIME_MAX_TOTAL:
+        state = "capped"
+    else:
+        state = "needed"
+    return {
+        "state": state,
+        "active": active,
+        "draft": counts.get("draft", 0),
+        "rejected": counts.get("rejected", 0),
+        "total": total,
+        "target": PRIME_TARGET,
+        "max_total": PRIME_MAX_TOTAL,
+        "job_id": job_id,
+    }
+
+
+def _launch_prime(config: Config, jobs: JobRegistry | None = None) -> dict[str, Any]:
+    """Launch a background top-up round if the pool needs one (idempotent).
+
+    Opens its own short-lived connection so it is safe to call from request
+    handlers and from the background primer thread alike, and holds
+    :data:`_PRIME_LOCK` across the check-and-launch so two callers cannot both
+    spawn a round. Returns the same shape as :func:`_prime_status`.
+    """
+    registry = jobs if jobs is not None else JOBS
+    with _PRIME_LOCK:
+        conn = connect(config.db_path)
+        try:
+            personas = PersonaStore(conn).list()
+            has_brief = BriefStore(conn).latest() is not None
+        finally:
+            conn.close()
+        status = _prime_status(personas, registry.list())
+        if not has_brief:
+            status["state"] = "no_brief"
+            return status
+        if status["state"] != "needed":
+            return status
+        shortfall = min(PRIME_TARGET - status["active"], PRIME_MAX_TOTAL - status["total"])
+        if shortfall < 1:
+            return status
+        record = registry.create(["personas", "generate", "-n", str(shortfall)], config.project_dir)
+        status["state"] = "priming"
+        status["job_id"] = record["id"]
+        return status
+
+
+def _prime_loop(config: Config, jobs: JobRegistry | None = None, *, poll_s: float = 1.0) -> None:
+    """Top the persona pool up to target in the background until ready or capped.
+
+    Runs at most ``PRIME_MAX_TOTAL`` rounds (each round adds at least one
+    persona) so it always terminates, and waits for each generate job to finish
+    before re-evaluating so rounds never overlap. This is the authoritative
+    driver: it reaches a ready pool with no browser open. The UI only observes.
+    """
+    registry = jobs if jobs is not None else JOBS
+    for _ in range(PRIME_MAX_TOTAL + 1):
+        status = _launch_prime(config, registry)
+        if status["state"] in {"ready", "capped", "no_brief"}:
+            return
+        job_id = status.get("job_id")
+        if status["state"] != "priming" or not job_id:
+            return
+        while True:
+            record = registry.get(job_id)
+            if record is None or record.get("status") != "running":
+                break
+            time.sleep(poll_s)
+
+
 class ChatRequest(BaseModel):
     """Request body for the persona chat endpoint."""
 
@@ -362,13 +489,18 @@ def _newest_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: (row["created_at"], row["id"]), reverse=True)
 
 
-def create_app(project_dir: str | Path) -> FastAPI:
+def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
     """Build the FastAPI application bound to a project directory.
 
     Parameters
     ----------
     project_dir : str or Path
         The Agora project directory holding ``agora.db``.
+    auto_prime : bool, optional
+        When true, start a background thread that tops the persona pool up to a
+        ready pool of calibration-passed personas (see :func:`_prime_loop`).
+        Off by default so constructing the app in tests never spawns work; the
+        ``agora ui`` command turns it on.
 
     Returns
     -------
@@ -413,6 +545,7 @@ def create_app(project_dir: str | Path) -> FastAPI:
             "pulses": len(SocialPulseStore(conn).list()),
             "project": str(config.project_dir),
             "company": brief.company if brief is not None else None,
+            "auto_prime": auto_prime,
         }
 
     # ----------------------------------------------------------------- briefs
@@ -456,6 +589,29 @@ def create_app(project_dir: str | Path) -> FastAPI:
             _persona_summary(persona, segment_names)
             for persona in PersonaStore(conn).list(status=status)
         ]
+
+    # The prime routes MUST precede ``/api/personas/{persona_id}`` so the
+    # literal path is not swallowed as a persona id.
+    @app.get("/api/personas/prime")
+    def persona_prime_status(conn: ConnDep) -> dict[str, Any]:
+        """Report the background persona-priming status (read-only)."""
+        status = _prime_status(PersonaStore(conn).list(), JOBS.list())
+        if BriefStore(conn).latest() is None:
+            status["state"] = "no_brief"
+        status["auto_prime"] = auto_prime
+        return status
+
+    @app.post("/api/personas/prime")
+    def persona_prime() -> dict[str, Any]:
+        """Nudge a background top-up round toward a ready calibrated pool.
+
+        Idempotent: launches a ``personas generate`` job only when the pool is
+        below target and no prime job is already running; otherwise it reports
+        the current state without spawning anything.
+        """
+        status = _launch_prime(config)
+        status["auto_prime"] = auto_prime
+        return status
 
     @app.get("/api/personas/{persona_id}")
     def persona_detail(persona_id: str, conn: ConnDep) -> dict[str, Any]:
@@ -714,5 +870,10 @@ def create_app(project_dir: str | Path) -> FastAPI:
             if full_path and root in candidate.parents and candidate.is_file():
                 return FileResponse(str(candidate))
             return FileResponse(str(root / "index.html"))
+
+    if auto_prime:
+        threading.Thread(
+            target=_prime_loop, args=(config,), daemon=True, name="agora-prime"
+        ).start()
 
     return app
