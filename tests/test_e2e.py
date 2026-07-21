@@ -91,8 +91,7 @@ def test_full_pipeline_end_to_end(conn, tmp_path: Path) -> None:
     )
     segments = discover_segments(llm, brief, n=2)
 
-    llm.push(json.dumps(_profile("Dana Reyes")))
-    llm.push(json.dumps(_profile("Omar Haddad")))
+    llm.push(json.dumps([_profile("Dana Reyes"), _profile("Omar Haddad")]))
     personas = synthesize_personas(llm, brief, segments, n=2, evidence=recent)
 
     _push_calibration(llm, objected=True)  # Dana passes the gate.

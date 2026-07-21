@@ -29,7 +29,7 @@ from agora.connectors.files import ingest_paths
 from agora.connectors.github import search_github
 from agora.connectors.hackernews import search_hn
 from agora.connectors.reddit import search_reddit
-from agora.llm import ClaudeCLI, LLMError
+from agora.llm import LLMError, make_llm
 from agora.llm.base import LLM
 from agora.parallel import parallel_map
 from agora.pipeline.analysis import code_transcripts, saturation_curve
@@ -83,9 +83,12 @@ def build_llm(config: Config, conn: sqlite3.Connection) -> LLM:
     Returns
     -------
     LLM
-        A :class:`~agora.llm.claude.ClaudeCLI` bound to the project.
+        The configured backend: an Anthropic API client when
+        ``ANTHROPIC_API_KEY`` is set and the ``anthropic`` package is
+        installed, otherwise a :class:`~agora.llm.claude.ClaudeCLI` bound to
+        the project.
     """
-    return ClaudeCLI(config, conn)
+    return make_llm(config, conn)
 
 
 def _open(project_dir: str) -> tuple[Config, sqlite3.Connection]:

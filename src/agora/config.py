@@ -21,6 +21,12 @@ DEFAULT_MODELS: dict[str, str] = {
     "writer": "sonnet",
 }
 
+DEFAULT_API_MODEL_IDS: dict[str, str] = {
+    "haiku": "claude-3-5-haiku-latest",
+    "sonnet": "claude-sonnet-4-5",
+    "opus": "claude-opus-4-1",
+}
+
 CONFIG_FILENAME = "agora.json"
 DB_FILENAME = "agora.db"
 
@@ -34,6 +40,7 @@ class Config:
     claude_bin: str = "claude"
     timeout: float = 600.0
     cache: bool = True
+    api_models: dict[str, str] = field(default_factory=dict)
 
     @property
     def db_path(self) -> Path:
@@ -43,6 +50,29 @@ class Config:
     def model_for(self, role: str) -> str:
         """Return the model alias routed for ``role``, falling back to default."""
         return self.models.get(role) or self.models.get("default", "sonnet")
+
+    def api_model_for(self, role: str) -> str:
+        """Return the full Anthropic API model id routed for ``role``.
+
+        The role is resolved to a CLI alias via :meth:`model_for`, then the
+        alias is mapped to an API model id through
+        ``DEFAULT_API_MODEL_IDS`` overlaid with any ``api_models`` override.
+        An alias with no table entry (for example a full model id supplied
+        directly in routing) is returned unchanged.
+
+        Parameters
+        ----------
+        role : str
+            Pipeline role name.
+
+        Returns
+        -------
+        str
+            The Anthropic API model id.
+        """
+        alias = self.model_for(role)
+        table = {**DEFAULT_API_MODEL_IDS, **self.api_models}
+        return table.get(alias, alias)
 
     @classmethod
     def load(cls, project_dir: str | Path) -> Config:
@@ -67,6 +97,7 @@ class Config:
             cfg.claude_bin = data.get("claude_bin", cfg.claude_bin)
             cfg.timeout = float(data.get("timeout", cfg.timeout))
             cfg.cache = bool(data.get("cache", cfg.cache))
+            cfg.api_models.update(data.get("api_models", {}))
         for key, value in os.environ.items():
             if key.startswith("AGORA_MODEL_") and value:
                 cfg.models[key.removeprefix("AGORA_MODEL_").lower()] = value
@@ -83,4 +114,6 @@ class Config:
             "timeout": self.timeout,
             "cache": self.cache,
         }
+        if self.api_models:
+            payload["api_models"] = self.api_models
         (self.project_dir / CONFIG_FILENAME).write_text(json.dumps(payload, indent=2) + "\n")

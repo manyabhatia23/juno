@@ -4,37 +4,39 @@
 
 # Persona Generator
 
-Generate a highly detailed specification for ONE synthetic research respondent.
-The specification will be used to realistically represent a real person during a
-market research interview, so it must include nuanced, specific, quantified
-details that are consistent with the market brief and the target segment below.
+Generate a batch of {{n}} highly detailed specifications for synthetic research
+respondents. Each specification will be used to realistically represent a real
+person during a market research interview, so every persona must include
+nuanced, specific, quantified details that are consistent with the market brief
+and the target segments below.
 
 ## Market Brief
 
 {{brief}}
 
-## Target Segment
+## Target Segments
 
-The person you generate MUST be a member of this segment:
+Each persona MUST be a member of one of these segments. Assign the {{n}} personas
+to the segments round-robin in the order the segments are listed: persona 1 to
+segment 1, persona 2 to segment 2, and so on, wrapping back to segment 1 after
+the last segment.
 
-{{segment}}
+{{segments}}
 
 ## Grounding Evidence
 
 The following evidence snippets describe real customers in this market. Ground
-the persona's beliefs, pains, and behaviors in patterns visible here rather than
+each persona's beliefs, pains, and behaviors in patterns visible here rather than
 inventing generic traits. Each snippet is tagged [E:<id>].
 
 {{evidence}}
 
 ## Diversity Requirement
 
-The following mini-biographies describe personas already generated for this
-study. You MUST NOT repeat them. Generate someone clearly distinct in name,
-demographics, circumstances, and point of view. The names below are NOT examples
-to imitate, they are people to avoid duplicating.
-
-{{prior_bios}}
+The {{n}} personas MUST be mutually distinct. No two may share a name, and they
+must differ clearly in age, occupation, circumstances, and attitude toward this
+market. Sample from a wide range of reasonable possibilities so the batch reads
+like a diverse panel of real people, not variations on one archetype.
 
 ## Generation Rules
 
@@ -44,16 +46,17 @@ to imitate, they are people to avoid duplicating.
     happy and successful ones.
   - Add as many concrete, quantified details as possible (exact age, budget
     numbers, hours per week, family situation, tools currently used), always
-    consistent with the brief and the segment.
-  - The person must sound authentic and realistic. Simple fields (name, age,
+    consistent with the brief and the assigned segment.
+  - Each person must sound authentic and realistic. Simple fields (name, age,
     gender, nationality, residence) are short. Complex fields (personality,
     preferences, beliefs, behaviors, goals, pains) need rich, specific detail.
-  - Keep the persona consistent with the target segment's job-to-be-done.
+  - Keep each persona consistent with their assigned segment's job-to-be-done.
 
 ## Output Format
 
-Output ONLY a single JSON object, no extra text and no Markdown fences. Always
-use double quotes for keys and string values. The object MUST contain these keys:
+Output ONLY a single JSON array of exactly {{n}} persona objects, no extra text
+and no Markdown fences. Always use double quotes for keys and string values. Each
+object in the array MUST contain these keys:
 
 {
   "name": "full name",
@@ -88,4 +91,5 @@ use double quotes for keys and string values. The object MUST contain these keys
   "quote": "one first-person sentence, in this person's voice, capturing their attitude toward this market"
 }
 
-The "age" field MUST be an integer number of years.
+Return exactly {{n}} objects in the array. The "age" field of every object MUST
+be an integer number of years.

@@ -145,7 +145,7 @@ def test_personas_generate_skip_calibration_persists_drafts(
     ]
     _set_llm(
         monkeypatch,
-        [json.dumps(segments), json.dumps(_profile("Dana Reyes")), json.dumps(_profile("Omar"))],
+        [json.dumps(segments), json.dumps([_profile("Dana Reyes"), _profile("Omar")])],
     )
 
     exit_code = cli.main(
@@ -194,8 +194,7 @@ def test_personas_generate_calibrates_concurrently(
     )
     responses = [
         json.dumps(segments),
-        json.dumps(_profile("Dana Reyes")),
-        json.dumps(_profile("Omar")),
+        json.dumps([_profile("Dana Reyes"), _profile("Omar")]),
         *([calibration_response] * 16),
     ]
     _set_llm(monkeypatch, responses)
@@ -1170,7 +1169,7 @@ def test_run_executes_all_stages(
     responses = [
         "# Market Brief\n\nAcme sells widgets.",
         json.dumps([{"name": "SMBs", "description": "small businesses", "jtbd": "grow fast"}]),
-        json.dumps(_profile("Panelist")),
+        json.dumps([_profile("Panelist")]),
         "The price is too high for me.",
         json.dumps([{"label": "Price", "description": "cost concern", "quotes": [quote]}]),
         json.dumps(

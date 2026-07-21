@@ -1,10 +1,11 @@
 """Discover market segments and synthesize grounded personas.
 
 This stage adapts the TinyTroupe person-factory strategy (see
-``prompts/persona_synthesis.md``): the market brief and target segment form the
-context, up to six evidence snippets ground the person in real customer
-patterns, and the mini-biographies of personas generated so far are fed back in
-to force diversity. Each persona is produced by a single JSON completion.
+``prompts/persona_synthesis.md``): the market brief and target segments form the
+context, and up to six evidence snippets ground the personas in real customer
+patterns. All ``n`` personas are produced in a single JSON completion that sees
+every segment and the shared evidence at once, with an explicit instruction that
+they be mutually distinct and assigned round-robin across the segments.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from agora.llm.base import LLM, LLMError
+from agora.llm.base import LLM, LLMError, check_required_keys
 from agora.pipeline.brief import format_evidence_snippets
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Brief, Evidence, Persona, Segment, new_id
@@ -140,28 +141,6 @@ def _format_segment(segment: Segment) -> str:
     )
 
 
-def _minibio(persona: Persona) -> str:
-    """Build a one-line mini-biography used for the diversity feedback loop.
-
-    Parameters
-    ----------
-    persona : Persona
-        A persona already generated in this run.
-
-    Returns
-    -------
-    str
-        A short bio starting with the persona's name.
-    """
-    profile = persona.profile
-    occupation = profile.get("occupation", {})
-    title = occupation.get("title", "") if isinstance(occupation, dict) else str(occupation)
-    age = profile.get("age", "")
-    quote = str(profile.get("quote", "")).strip()
-    header = ", ".join(part for part in [persona.name, str(age), title] if part)
-    return f"{header}. {quote}".strip()
-
-
 def synthesize_personas(
     llm: LLM,
     brief: Brief,
@@ -172,9 +151,11 @@ def synthesize_personas(
 ) -> list[Persona]:
     """Synthesize ``n`` grounded personas round-robin across segments.
 
-    One JSON completion (``role="analyst"``) produces each persona. The
-    mini-biographies of already-generated personas are passed back into every
-    subsequent prompt so the model avoids repeating them.
+    A single JSON completion (``role="analyst"``) produces all ``n`` personas at
+    once as a JSON array. The model sees every segment and the shared evidence in
+    one prompt and is instructed to make the personas mutually distinct, which
+    removes the sequential per-persona dependency (``n`` calls become one) while
+    letting the model diversify against all siblings simultaneously.
 
     Parameters
     ----------
@@ -187,21 +168,27 @@ def synthesize_personas(
     n : int
         Number of personas to synthesize.
     evidence : Sequence of Evidence, optional
-        Source snippets to ground personas; up to 6 are included per call.
+        Source snippets to ground personas; up to 6 are included in the call.
 
     Returns
     -------
     list of Persona
         The synthesized personas, each ``status="draft"`` with provenance
-        listing the brief id, segment id, and included evidence ids.
+        listing the brief id, assigned segment id, and included evidence ids.
 
     Raises
     ------
     ValueError
         If ``segments`` is empty or ``n`` is not positive.
     LLMError
-        If a persona synthesis call returns a non-dict JSON value after one
-        retry; the offending segment is named in the message.
+        If the synthesis call does not return a JSON array of at least ``n``
+        persona objects after one retry; the shortfall is named in the message.
+
+    Examples
+    --------
+    >>> personas = synthesize_personas(llm, brief, segments, n=3)  # doctest: +SKIP
+    >>> len(personas)  # doctest: +SKIP
+    3
     """
     if n <= 0:
         raise ValueError("n must be a positive integer")
@@ -211,42 +198,48 @@ def synthesize_personas(
     snippets, evidence_ids = format_evidence_snippets(evidence, MAX_PERSONA_EVIDENCE)
     fenced_evidence = fence_data(snippets, "EVIDENCE")
     fenced_brief = fence_data(brief.markdown, "BRIEF")
+    segment_block = "\n\n".join(
+        f"[{index + 1}] {_format_segment(segment)}" for index, segment in enumerate(segments)
+    )
+    prompt = render_prompt(
+        "persona_synthesis",
+        brief=fenced_brief,
+        segments=fence_data(segment_block, "SEGMENTS"),
+        evidence=fenced_evidence,
+        n=str(n),
+        untrusted_rules=UNTRUSTED_RULES,
+    )
+    raw = llm.complete_json(prompt, role="analyst")
+    if not isinstance(raw, list) or len(raw) < n:
+        # The model returned a non-list or too few personas. Retry once,
+        # explicitly demanding a JSON array of exactly ``n`` objects.
+        raw = llm.complete_json(
+            prompt + f"\n\nReturn a JSON array of exactly {n} persona objects.",
+            role="analyst",
+        )
+    if not isinstance(raw, list) or len(raw) < n:
+        got = f"only {len(raw)}" if isinstance(raw, list) else f"a non-list {type(raw).__name__}"
+        raise LLMError(f"persona synthesis returned {got} personas, expected {n}")
+
     personas: list[Persona] = []
-    prior_bios: list[str] = []
     for index in range(n):
         segment = segments[index % len(segments)]
-        prior_text = "\n".join(f"- {bio}" for bio in prior_bios) or "None yet."
-        prompt = render_prompt(
-            "persona_synthesis",
-            brief=fenced_brief,
-            segment=_format_segment(segment),
-            evidence=fenced_evidence,
-            prior_bios=fence_data(prior_text, "PRIOR_PERSONAS"),
-            untrusted_rules=UNTRUSTED_RULES,
-        )
-        profile = llm.complete_json(prompt, role="analyst", required_keys=PROFILE_KEYS)
-        if not isinstance(profile, dict):
-            # The model returned a non-dict (for example a JSON list). Retry
-            # once, explicitly demanding a single JSON object.
-            profile = llm.complete_json(
-                prompt + "\n\nReturn a single JSON object.",
-                role="analyst",
-                required_keys=PROFILE_KEYS,
-            )
+        profile = raw[index]
         if not isinstance(profile, dict):
             raise LLMError(
                 f"persona synthesis for segment {segment.name!r} returned "
                 f"{type(profile).__name__}, expected a JSON object"
             )
+        check_required_keys(profile, PROFILE_KEYS)
         profile["age"] = _coerce_age(profile.get("age"))
-        persona = Persona(
-            id=new_id("per"),
-            name=str(profile.get("name", "")).strip(),
-            profile=profile,
-            segment_id=segment.id,
-            provenance=[brief.id, segment.id, *evidence_ids],
-            status="draft",
+        personas.append(
+            Persona(
+                id=new_id("per"),
+                name=str(profile.get("name", "")).strip(),
+                profile=profile,
+                segment_id=segment.id,
+                provenance=[brief.id, segment.id, *evidence_ids],
+                status="draft",
+            )
         )
-        personas.append(persona)
-        prior_bios.append(_minibio(persona))
     return personas
