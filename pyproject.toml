@@ -22,6 +22,7 @@ dev = [
     "httpx>=0.27",
 ]
 ui = ["fastapi>=0.110", "uvicorn>=0.29"]
+api = ["anthropic>=0.40"]
 validation = ["scipy>=1.11"]
 
 [tool.hatch.build.targets.wheel]

@@ -152,59 +152,81 @@ def test_discover_segments_fences_brief(fake_llm: FakeLLM) -> None:
 # --------------------------------------------------------------------------- #
 # Synthesis
 # --------------------------------------------------------------------------- #
-def test_synthesize_personas_diversity_feedback_loop(fake_llm: FakeLLM) -> None:
-    fake_llm.push(json.dumps(_profile("Dana Reyes", age="34")))
-    fake_llm.push(json.dumps(_profile("Omar Haddad", age=41)))
+def test_synthesize_personas_single_batched_call(fake_llm: FakeLLM) -> None:
+    # One completion returns all N personas as a JSON array; provenance follows
+    # the round-robin segment assignment and ages are coerced to integers.
+    fake_llm.push(json.dumps([_profile("Dana Reyes", age="34"), _profile("Omar Haddad", age=41)]))
     brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
     segments = [
         Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j"),
+        Segment(id="seg_2", brief_id="brf_1", name="Agency", description="d", jtbd="j"),
     ]
     evidence = [Evidence(id="ev_1", source_type="review", text="Too pricey.")]
 
     personas = synthesize_personas(fake_llm, brief, segments, n=2, evidence=evidence)
 
+    # A single batched call synthesizes every persona (N calls collapse to 1).
+    assert len(fake_llm.calls) == 1
+    assert fake_llm.calls[0]["role"] == "analyst"
     assert len(personas) == 2
-    assert personas[0].name == "Dana Reyes"
+    # The personas are distinct.
+    assert len({p.name for p in personas}) == 2
+    assert [p.name for p in personas] == ["Dana Reyes", "Omar Haddad"]
     assert personas[0].profile["age"] == 34  # coerced from "34"
-    assert personas[0].status == "draft"
+    assert personas[1].profile["age"] == 41
+    assert all(p.status == "draft" for p in personas)
+    # Round-robin assignment: persona 0 -> segment 0, persona 1 -> segment 1.
+    assert personas[0].segment_id == "seg_1"
     assert personas[0].provenance == ["brf_1", "seg_1", "ev_1"]
-    # The second synthesis prompt must feed back the first persona's name.
-    assert "Dana Reyes" in fake_llm.calls[1]["prompt"]
-    assert "None yet." in fake_llm.calls[0]["prompt"]
+    assert personas[1].segment_id == "seg_2"
+    assert personas[1].provenance == ["brf_1", "seg_2", "ev_1"]
 
 
-def test_synthesize_personas_retries_non_dict_then_succeeds(fake_llm: FakeLLM) -> None:
-    # First response is a JSON list (not a dict); a single retry returns a valid
-    # object, so synthesis recovers with exactly two calls.
-    fake_llm.push(json.dumps(["not", "a", "dict"]))
-    fake_llm.push(json.dumps(_profile("Dana Reyes")))
+def test_synthesize_personas_short_response_retries_then_succeeds(fake_llm: FakeLLM) -> None:
+    # The first array has fewer than N personas; a single retry returns the full
+    # batch, so synthesis recovers with exactly two calls.
+    fake_llm.push(json.dumps([_profile("Dana Reyes")]))
+    fake_llm.push(json.dumps([_profile("Dana Reyes"), _profile("Omar Haddad")]))
     brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
     segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
 
-    personas = synthesize_personas(fake_llm, brief, segments, n=1)
+    personas = synthesize_personas(fake_llm, brief, segments, n=2)
 
-    assert [p.name for p in personas] == ["Dana Reyes"]
+    assert [p.name for p in personas] == ["Dana Reyes", "Omar Haddad"]
     assert len(fake_llm.calls) == 2
-    assert "Return a single JSON object." in fake_llm.calls[1]["prompt"]
+    assert "Return a JSON array of exactly 2 persona objects." in fake_llm.calls[1]["prompt"]
 
 
-def test_synthesize_personas_non_dict_after_retry_raises(fake_llm: FakeLLM) -> None:
-    # Both the initial call and the single retry return non-dict JSON, so the
-    # segment-named LLMError is raised after exactly two calls.
-    fake_llm.push(json.dumps(["still", "not", "a", "dict"]))
-    fake_llm.push(json.dumps([1, 2, 3]))
+def test_synthesize_personas_short_after_retry_raises(fake_llm: FakeLLM) -> None:
+    # Both the initial call and the single retry return too few personas, so an
+    # LLMError naming the shortfall is raised after exactly two calls.
+    fake_llm.push(json.dumps([_profile("Dana Reyes")]))
+    fake_llm.push(json.dumps([_profile("Dana Reyes")]))
     brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
     segments = [
         Segment(id="seg_1", brief_id="brf_1", name="Solo Freelancers", description="d", jtbd="j")
     ]
 
-    with pytest.raises(LLMError, match="Solo Freelancers"):
+    with pytest.raises(LLMError, match="only 1 personas, expected 2"):
+        synthesize_personas(fake_llm, brief, segments, n=2)
+    assert len(fake_llm.calls) == 2
+
+
+def test_synthesize_personas_non_list_after_retry_raises(fake_llm: FakeLLM) -> None:
+    # A non-list response triggers the retry; a second non-list raises an
+    # LLMError that names the offending type after exactly two calls.
+    fake_llm.push(json.dumps({"not": "a list"}))
+    fake_llm.push(json.dumps("still not a list"))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+    segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
+
+    with pytest.raises(LLMError, match="non-list str"):
         synthesize_personas(fake_llm, brief, segments, n=1)
     assert len(fake_llm.calls) == 2
 
 
 def test_synthesize_personas_fences_untrusted_inputs(fake_llm: FakeLLM) -> None:
-    fake_llm.push(json.dumps(_profile("Dana Reyes")))
+    fake_llm.push(json.dumps([_profile("Dana Reyes")]))
     brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
     segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
     evidence = [Evidence(id="ev_1", source_type="review", text="Too pricey.")]
@@ -214,7 +236,7 @@ def test_synthesize_personas_fences_untrusted_inputs(fake_llm: FakeLLM) -> None:
     prompt = fake_llm.calls[0]["prompt"]
     assert "<<<BRIEF>>>" in prompt
     assert "<<<EVIDENCE>>>" in prompt
-    assert "<<<PRIOR_PERSONAS>>>" in prompt
+    assert "<<<SEGMENTS>>>" in prompt
     assert UNTRUSTED_RULES in prompt
 
 

@@ -77,9 +77,9 @@ def build_llm(config: Config, conn: sqlite3.Connection) -> LLM:
     LLM
         A :class:`~agora.llm.claude.ClaudeCLI` bound to the project.
     """
-    from agora.llm import ClaudeCLI
+    from agora.llm import make_llm
 
-    return ClaudeCLI(config, conn)
+    return make_llm(config, conn)
 
 
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
