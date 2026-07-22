@@ -112,6 +112,7 @@ def _saturation_sentence(saturation: list[int]) -> str:
 def _theme_payload(
     themes: Sequence[Theme],
     persona_names: dict[str, str],
+    n_personas: int,
 ) -> list[dict[str, Any]]:
     """Build the compact theme payload passed to the writer LLM.
 
@@ -121,6 +122,8 @@ def _theme_payload(
         Coded themes to summarize.
     persona_names : dict[str, str]
         Mapping of persona id to display name.
+    n_personas : int
+        Total number of personas in the study for breadth calculation.
 
     Returns
     -------
@@ -134,8 +137,8 @@ def _theme_payload(
                 "number": str(index),
                 "label": theme.label,
                 "description": theme.description,
-                "agreement": round(theme.agreement, 3),
-                "support": theme.support,
+                "coding_reliability": round(theme.agreement, 3),
+                "breadth_k_of_n": f"{theme.support}/{n_personas}",
                 "quotes": [
                     {
                         "persona": persona_names.get(
@@ -348,9 +351,10 @@ def _recommendations_table(recommendations: Sequence[Any]) -> str:
 def _support_matrix(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
     """Render a theme-by-persona support matrix from code.
 
-    Rows are numbered themes; columns are persona names. A check mark marks
-    every persona that grounds the theme through at least one quote. The matrix
-    is derived entirely from ``theme.quotes``, never from model output.
+    Rows are numbered themes; columns are persona names plus a breadth k/N
+    column. A check mark marks every persona that grounds the theme through at
+    least one quote. The matrix is derived entirely from ``theme.quotes``, never
+    from model output.
 
     Parameters
     ----------
@@ -364,8 +368,11 @@ def _support_matrix(themes: Sequence[Theme], personas: Sequence[Persona]) -> str
     str
         A markdown table mapping themes to the personas that support them.
     """
-    header = ["Theme"] + [persona.name for persona in personas]
+    n_personas = len(personas)
+    header = ["Theme"] + [persona.name for persona in personas] + ["Breadth k/N"]
     rows = [
+        "_Breadth (k of N synthetic personas)_",
+        "",
         "| " + " | ".join(_cell(column) for column in header) + " |",
         "| " + " | ".join("---" for _ in header) + " |",
     ]
@@ -373,6 +380,7 @@ def _support_matrix(themes: Sequence[Theme], personas: Sequence[Persona]) -> str
         covered = {quote.get("persona_id", "") for quote in theme.quotes}
         cells = [_cell(f"{index}. {theme.label}")]
         cells.extend("\u2713" if persona.id in covered else "" for persona in personas)
+        cells.append(f"{theme.support}/{n_personas}")
         rows.append("| " + " | ".join(cells) + " |")
     return "\n".join(rows)
 
@@ -488,8 +496,9 @@ def write_report(
 
     Findings are grouped into MECE pillars (a governing thought at the top, a
     key line of pillars below, each theme nested one level deeper), matching the
-    Minto Pyramid Principle. Agreement is reported as raw run counts, never a
-    percentage, and prose is reconciled against the computed support counts.
+    Minto Pyramid Principle. Coder reliability is reported as raw run counts,
+    never a market-consensus percentage, and prose is reconciled against the
+    computed synthetic breadth.
 
     Parameters
     ----------
@@ -500,14 +509,16 @@ def write_report(
     personas : Sequence[Persona]
         Personas enrolled in the study, rendered in the roster table.
     themes : Sequence[Theme]
-        Coded themes; sections are ordered by agreement then support, descending.
+        Coded themes; sections are ordered by coder reliability then synthetic
+        breadth, descending.
     saturation : list[int]
         Saturation curve from :func:`agora.pipeline.analysis.saturation_curve`.
     segment_names : Mapping[str, str], optional
         Segment id to name mapping used in the roster table.
     runs : int, optional
         Number of coding runs that produced the themes, by default ``3``. Used
-        to render the raw "seen in k/N" agreement counts and the method line.
+        to render the raw "seen in k/N" coder-reliability counts and the method
+        line.
 
     Returns
     -------
@@ -518,7 +529,7 @@ def write_report(
     ordered_themes = sorted(themes, key=lambda theme: (-theme.agreement, -theme.support))
     numbered = {str(i): theme for i, theme in enumerate(ordered_themes, start=1)}
 
-    payload = _theme_payload(ordered_themes, persona_names)
+    payload = _theme_payload(ordered_themes, persona_names, len(personas))
     writer_prompt = render_prompt(
         "report_writer",
         goal=study.goal,
@@ -594,7 +605,13 @@ def write_report(
 
     parts.append("## Saturation\n\n" + _saturation_sentence(saturation))
 
-    findings: list[str] = ["## Key Line"]
+    findings: list[str] = [
+        "## Key Line",
+        "",
+        "> Every finding below is a hypothesis from synthetic personas, not real users. "
+        "The two numbers are process-internal (coder stability + how many personas raised it), "
+        "not real-market prevalence. Validate before betting.",
+    ]
     if not pillars:
         findings.append("No themes met the verbatim grounding bar for this study.")
     for pillar in pillars:
@@ -608,7 +625,11 @@ def write_report(
             section = [
                 f"#### {theme.label}",
                 "",
-                f"Seen in {seen}/{runs} coding runs | Support: {theme.support} persona(s)",
+                (
+                    f"Coder reliability: re-identified in {seen}/{runs} independent coding passes "
+                    f"of the same transcripts (coding stability, not market agreement). "
+                    f"Breadth: {theme.support} of {len(personas)} synthetic personas."
+                ),
             ]
             narrative = _normalize_dashes(str(theme_narratives.get(number, "")).strip())
             narrative = _reconcile_support(narrative, theme.support)

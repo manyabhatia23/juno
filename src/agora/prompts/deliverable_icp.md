@@ -18,7 +18,7 @@ inventing detail.
 
 {{personas}}
 
-## Themes (agreement, support, verbatim quotes)
+## Themes (coder reliability, synthetic breadth, verbatim quotes)
 
 {{themes}}
 
@@ -42,14 +42,14 @@ Produce these fields, each with source citations:
 Give each field a confidence label using this rubric, based on how much support
 the underlying themes and personas carry:
 
-- High: evidenced by three or more personas AND consistent high-agreement themes
+- High: evidenced by three or more synthetic personas and stable coder reliability
 - Medium: evidenced by two sources, or limited to one segment
 - Low: single source, needs validation
 
 Forbid 'inferred' numeric values where the rubric requires Not evidenced. If a
 "## Panel stats" note appears later in this prompt stating a maximum attainable
 confidence label, respect it: never claim a higher confidence than that cap, even
-when field-level support appears high (a small or low-agreement panel bounds the
+when field-level breadth appears high (a small or low-reliability synthetic panel bounds the
 strongest claim you may make). When no such note is present, apply the rubric
 directly. Do not use em dashes. Do not invent quotes.
 

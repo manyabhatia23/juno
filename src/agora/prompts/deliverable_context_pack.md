@@ -16,7 +16,7 @@ so follow the twelve-section structure exactly.
 
 {{personas}}
 
-## Themes (agreement, support, verbatim quotes)
+## Themes (coder reliability, synthetic breadth, verbatim quotes)
 
 {{themes}}
 

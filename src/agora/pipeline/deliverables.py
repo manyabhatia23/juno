@@ -150,7 +150,7 @@ def render_personas(personas: Sequence[Persona]) -> str:
 
 
 def render_themes(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
-    """Render themes with agreement, support, and up to three verbatim quotes.
+    """Render themes with coder reliability, breadth, and up to three verbatim quotes.
 
     Parameters
     ----------
@@ -162,8 +162,9 @@ def render_themes(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
     Returns
     -------
     str
-        One block per theme (label, agreement, support, description, and up to
-        three cited quotes), or a placeholder when no themes are given.
+        One block per theme (label, coder reliability, synthetic breadth,
+        description, and up to three cited quotes), or a placeholder when no
+        themes are given.
     """
     if not themes:
         return "No themes were provided."
@@ -172,7 +173,11 @@ def render_themes(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
     for theme in themes:
         lines = [
             f"Theme: {theme.label}",
-            f"Agreement: {theme.agreement:.0%}; Support: {theme.support} persona(s)",
+            (
+                f"Coder reliability: {theme.agreement:.0%} "
+                f"(re-identified in k/N coding passes, not market agreement); "
+                f"Breadth: {theme.support} persona(s)"
+            ),
         ]
         if theme.description:
             lines.append(f"Description: {theme.description}")

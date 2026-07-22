@@ -42,6 +42,9 @@ export interface Status {
   project: string;
   company: string | null;
   auto_prime: boolean;
+  // Count of synthetic-vs-real distribution comparisons on record. Optional so
+  // the client stays forward-compatible with backends that predate validation.
+  validation_count?: number;
 }
 
 export interface BriefSummary {
@@ -177,6 +180,34 @@ export interface Report {
   created_at: string;
 }
 
+/**
+ * A synthetic-vs-real fidelity check: one question posed to both the simulated
+ * panel and a real sample, compared with a two-sample t-test and a
+ * Kolmogorov-Smirnov test.
+ *
+ * `same_distribution` reports only that the KS test failed to reject the null at
+ * the chosen alpha. With small samples that is absence of evidence, NOT evidence
+ * of a match: read it alongside `n_simulated`/`n_real` before trusting it. It is
+ * never a claim that the simulation is "validated."
+ */
+export interface Validation {
+  id: string;
+  project_id: string;
+  question: string;
+  scale_min: number;
+  scale_max: number;
+  simulated_responses: number[];
+  real_responses: number[];
+  t_stat: number;
+  t_pvalue: number;
+  ks_stat: number;
+  ks_pvalue: number;
+  same_distribution: boolean;
+  n_simulated: number;
+  n_real: number;
+  created_at: string;
+}
+
 export type Verdict = 'PASS' | 'WARN' | 'BLOCK';
 
 export interface DeliverableSummary {
@@ -304,6 +335,10 @@ export const api = {
 
   listPulses: (): Promise<PulseSummary[]> => get<PulseSummary[]>('/pulses'),
   getPulse: (id: string): Promise<Pulse> => get<Pulse>(`/pulses/${encodeURIComponent(id)}`),
+
+  listValidations: (): Promise<Validation[]> => get<Validation[]>('/validations'),
+  getValidation: (id: string): Promise<Validation> =>
+    get<Validation>(`/validations/${encodeURIComponent(id)}`),
 
   listJobs: (): Promise<Job[]> => get<Job[]>('/jobs'),
   getJob: (id: string): Promise<Job> => get<Job>(`/jobs/${encodeURIComponent(id)}`),

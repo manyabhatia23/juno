@@ -91,3 +91,9 @@ Rules:
   - Each recommendation names the pillar or theme numbers it is driven by, and
     carries a priority rank, a first step, a success metric, a kill criterion,
     and an accountable owner role.
+  - The "coding_reliability" and "breadth_k_of_n" stats measure process-internal
+    stability (re-identification across coding runs and how many synthetic
+    personas raised a theme), NOT market agreement or real-user consensus. Never
+    use phrases like "how many personas agree", "consensus", "majority support",
+    or "shared view" when interpreting these numbers. They are coding-pass
+    stability and synthetic-persona breadth, nothing more.

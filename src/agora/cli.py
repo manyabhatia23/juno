@@ -48,6 +48,7 @@ from agora.pipeline.gates import run_gate
 from agora.pipeline.interview import chat_turn, run_study
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
+from agora.pipeline.validate import run_validation
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
@@ -522,7 +523,7 @@ def _render_theme_summary(themes: Sequence[Theme]) -> str:
         return "No themes were available from the panel study."
     lines = [
         f"- {theme.label}: {theme.description} "
-        f"(agreement {theme.agreement}, support {theme.support})"
+        f"(coder reliability {theme.agreement:.0%}, breadth {theme.support} persona(s))"
         for theme in themes
     ]
     return "\n".join(lines)
@@ -1270,6 +1271,60 @@ def _cmd_social_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_validate(args: argparse.Namespace) -> int:
+    """Validate the active persona panel against a real numeric sample.
+
+    Elicits scaled answers from every active persona, averages internal draws
+    per persona (so the effective sample size is the DISTINCT persona count),
+    compares that distribution against the real CSV, and prints a power-aware
+    verdict alongside the sample sizes, effect size, and p-values. A small-n
+    non-rejection is reported as "insufficient power", never as validation.
+    """
+    if args.scale_min >= args.scale_max:
+        raise CliError("--scale-min must be strictly less than --scale-max")
+    if args.draws <= 0:
+        raise CliError("--draws must be a positive integer")
+
+    config, conn = _open(args.project)
+    llm = build_llm(config, conn)
+    try:
+        validation = run_validation(
+            llm,
+            conn,
+            args.question,
+            args.scale_min,
+            args.scale_max,
+            args.real_csv,
+            draws=args.draws,
+            project_id=str(config.project_dir),
+        )
+    except (ValueError, FileNotFoundError) as error:
+        raise CliError(str(error)) from error
+
+    meta = validation.meta or {}
+    means = meta.get("means", {})
+    stability = meta.get("response_stability", {})
+    print(f"Validation {validation.id} for: {validation.question}")
+    print(f"  Verdict: {str(meta.get('verdict', 'unknown')).upper()}")
+    print(
+        f"  Simulated personas (n): {validation.n_simulated}    "
+        f"Real responses (n): {validation.n_real}"
+    )
+    print(
+        f"  Means: simulated={means.get('simulated', float('nan')):.2f}  "
+        f"real={means.get('real', float('nan')):.2f}"
+    )
+    print(f"  Effect size (Cohen's d): {meta.get('effect_size', 0.0):.2f}")
+    print(f"  t-test:  t={validation.t_stat:.3f}  p={validation.t_pvalue:.3f}")
+    print(f"  KS test: D={validation.ks_stat:.3f}  p={validation.ks_pvalue:.3f}")
+    print(
+        "  Response stability (mean within-persona std): "
+        f"{stability.get('mean_within_persona_std', 0.0):.3f}"
+    )
+    print(f"  Interpretation: {meta.get('interpretation', '')}")
+    return 0
+
+
 def _cmd_ui(args: argparse.Namespace) -> int:
     """Serve the local web dashboard over the project.
 
@@ -1610,6 +1665,32 @@ def build_parser() -> argparse.ArgumentParser:
 
     social_list = social_sub.add_parser("list", parents=[common], help="list saved social pulses")
     social_list.set_defaults(func=_cmd_social_list)
+
+    # validate
+    validate_parser = commands.add_parser(
+        "validate",
+        parents=[common],
+        help="empirically validate the persona panel against a real numeric sample",
+    )
+    validate_parser.add_argument(
+        "--question", required=True, help="scaled question to pose, e.g. 'Rate meal-kit appeal'"
+    )
+    validate_parser.add_argument(
+        "--scale-min", type=int, required=True, help="inclusive lower bound of the response scale"
+    )
+    validate_parser.add_argument(
+        "--scale-max", type=int, required=True, help="inclusive upper bound of the response scale"
+    )
+    validate_parser.add_argument(
+        "--real-csv", required=True, help="path to a CSV of real responses (first column numeric)"
+    )
+    validate_parser.add_argument(
+        "--draws",
+        type=int,
+        default=5,
+        help="internal draws per persona, averaged for stability (default: %(default)s)",
+    )
+    validate_parser.set_defaults(func=_cmd_validate)
 
     # test
     test_parser = commands.add_parser("test", help="panel-test copy and artifacts")

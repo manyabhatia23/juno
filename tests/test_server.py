@@ -29,7 +29,8 @@ from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Brief, Deliverable, Evidence, Persona, Report
+from agora.store.validations import ValidationStore
+from agora.types import Brief, Deliverable, Evidence, Persona, Report, Validation
 
 
 def _profile(name: str) -> dict:
@@ -170,6 +171,30 @@ def _seed(project: Path) -> None:
                 window_days=14,
             )
         )
+
+        ValidationStore(conn).save(
+            Validation(
+                id="val_1",
+                project_id="proj",
+                question="Rate the appeal 1-5",
+                scale_min=1,
+                scale_max=5,
+                simulated_responses=[4.0, 5.0, 3.0],
+                real_responses=[4.0, 5.0, 3.0, 4.0],
+                t_stat=0.12,
+                t_pvalue=0.9,
+                ks_stat=0.25,
+                ks_pvalue=0.98,
+                same_distribution=True,
+                n_simulated=3,
+                n_real=4,
+                meta={
+                    "verdict": "insufficient_power",
+                    "interpretation": "Insufficient power to validate (n=3 simulated personas).",
+                    "effect_size": 0.05,
+                },
+            )
+        )
     finally:
         conn.close()
 
@@ -204,6 +229,7 @@ def test_status_reports_counts(seeded_client: TestClient) -> None:
     assert body["reports"] == 1
     assert body["deliverables"] == 1
     assert body["pulses"] == 1
+    assert body["validation_count"] == 1
     assert body["company"] == "Acme"
     assert body["project"].endswith("proj")
 
@@ -214,6 +240,7 @@ def test_status_empty_project_has_null_company(empty_client: TestClient) -> None
 
     assert body["briefs"] == 0
     assert body["personas"] == {"active": 0, "draft": 0, "rejected": 0}
+    assert body["validation_count"] == 0
     assert body["company"] is None
 
 
@@ -387,6 +414,36 @@ def test_pulses_list_and_detail(seeded_client: TestClient) -> None:
     assert seeded_client.get("/api/pulses/ghost").status_code == 404
 
 
+def test_validations_list_and_detail(seeded_client: TestClient) -> None:
+    """Validations list surfaces the honest verdict and sample sizes alongside the boolean."""
+    listed = seeded_client.get("/api/validations").json()
+    assert listed == [
+        {
+            "id": "val_1",
+            "question": "Rate the appeal 1-5",
+            "created_at": listed[0]["created_at"],
+            "verdict": "insufficient_power",
+            "same_distribution": True,
+            "n_simulated": 3,
+            "n_real": 4,
+            "effect_size": 0.05,
+            "ks_pvalue": 0.98,
+        }
+    ]
+    # The raw non-rejection boolean is never presented without its power-aware verdict.
+    row = listed[0]
+    assert row["same_distribution"] is True
+    assert row["verdict"] == "insufficient_power"
+
+    detail = seeded_client.get("/api/validations/val_1").json()
+    assert detail["verdict"] == "insufficient_power"
+    assert "insufficient power" in detail["interpretation"].lower()
+    assert detail["simulated_responses"] == [4.0, 5.0, 3.0]
+    assert detail["n_simulated"] == 3
+
+    assert seeded_client.get("/api/validations/ghost").status_code == 404
+
+
 def test_job_allowlisted_argv_runs_to_completion(seeded_client: TestClient) -> None:
     """An allowlisted job spawns, runs, and completes with returncode 0."""
     created = seeded_client.post("/api/jobs", json={"argv": ["personas", "list"]})
@@ -470,9 +527,9 @@ def test_job_schema_validation_allows_valid_patterns(seeded_client: TestClient) 
 
     for argv in valid_argvs:
         response = seeded_client.post("/api/jobs", json={"argv": argv})
-        assert (
-            response.status_code == 200
-        ), f"argv {argv} should be accepted but got {response.status_code}: {response.json()}"
+        assert response.status_code == 200, (
+            f"argv {argv} should be accepted but got {response.status_code}: {response.json()}"
+        )
 
 
 def test_job_schema_validation_rejects_invalid_patterns(seeded_client: TestClient) -> None:
@@ -490,9 +547,9 @@ def test_job_schema_validation_rejects_invalid_patterns(seeded_client: TestClien
 
     for argv in invalid_argvs:
         response = seeded_client.post("/api/jobs", json={"argv": argv})
-        assert (
-            response.status_code == 400
-        ), f"argv {argv} should be rejected but got {response.status_code}"
+        assert response.status_code == 400, (
+            f"argv {argv} should be rejected but got {response.status_code}"
+        )
 
 
 def test_cors_preflight_allows_dev_origin(seeded_client: TestClient) -> None:
@@ -940,9 +997,7 @@ def test_prime_loop_aborts_on_persistent_failure(
     assert failed["error"] == server._prime_error
 
 
-def test_prime_loop_survives_exception(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_prime_loop_survives_exception(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An exception in the round launcher is caught, not fatal, and surfaced."""
     project = tmp_path / "proj"
     project.mkdir()
@@ -955,9 +1010,7 @@ def test_prime_loop_survives_exception(
 
     monkeypatch.setattr(server, "_launch_prime", _boom)
 
-    thread = threading.Thread(
-        target=server._prime_loop, args=(Config.load(project),), daemon=True
-    )
+    thread = threading.Thread(target=server._prime_loop, args=(Config.load(project),), daemon=True)
     thread.start()
     thread.join(timeout=5)
     assert not thread.is_alive()  # the daemon thread did not crash the app

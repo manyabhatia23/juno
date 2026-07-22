@@ -12,7 +12,7 @@ theme quote; never claim a benefit you cannot support from a theme.
 
 {{brief}}
 
-## Themes (agreement, support, verbatim quotes)
+## Themes (coder reliability, synthetic breadth, verbatim quotes)
 
 {{themes}}
 

@@ -22,7 +22,7 @@ exactly.
 
 {{personas}}
 
-## Themes (agreement, support, verbatim quotes)
+## Themes (coder reliability, synthetic breadth, verbatim quotes)
 
 {{themes}}
 

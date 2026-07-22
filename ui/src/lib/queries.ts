@@ -31,6 +31,7 @@ import {
   type StudyDetail,
   type StudySummary,
   type Theme,
+  type Validation,
 } from './api';
 
 // Cache windows tuned per resource volatility.
@@ -54,6 +55,8 @@ export const keys = {
   deliverable: (id: string) => ['deliverables', id] as const,
   pulses: ['pulses'] as const,
   pulse: (id: string) => ['pulses', id] as const,
+  validations: ['validations'] as const,
+  validation: (id: string) => ['validations', id] as const,
   jobs: ['jobs'] as const,
   job: (id: string) => ['jobs', id] as const,
 };
@@ -163,6 +166,23 @@ export function usePulse(id: string): UseQueryResult<Pulse> {
   return useQuery({
     queryKey: keys.pulse(id),
     queryFn: () => api.getPulse(id),
+    enabled: Boolean(id),
+    staleTime: STALE_MEDIUM,
+  });
+}
+
+export function useValidations(): UseQueryResult<Validation[]> {
+  return useQuery({
+    queryKey: keys.validations,
+    queryFn: api.listValidations,
+    staleTime: STALE_MEDIUM,
+  });
+}
+
+export function useValidation(id: string): UseQueryResult<Validation> {
+  return useQuery({
+    queryKey: keys.validation(id),
+    queryFn: () => api.getValidation(id),
     enabled: Boolean(id),
     staleTime: STALE_MEDIUM,
   });

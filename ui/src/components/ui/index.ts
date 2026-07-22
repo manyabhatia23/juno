@@ -9,3 +9,4 @@ export { PillButton, type PillVariant } from './PillButton';
 export { Skeleton } from './Skeleton';
 export { StatCapsule } from './StatCapsule';
 export { StatusBadge } from './StatusBadge';
+export { ValidityFrame } from './ValidityFrame';
