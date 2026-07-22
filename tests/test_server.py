@@ -423,6 +423,7 @@ def test_validations_list_and_detail(seeded_client: TestClient) -> None:
             "question": "Rate the appeal 1-5",
             "created_at": listed[0]["created_at"],
             "verdict": "insufficient_power",
+            "interpretation": "Insufficient power to validate (n=3 simulated personas).",
             "same_distribution": True,
             "n_simulated": 3,
             "n_real": 4,

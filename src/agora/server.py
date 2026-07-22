@@ -1051,6 +1051,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
                     "question": validation.question,
                     "created_at": validation.created_at,
                     "verdict": meta.get("verdict"),
+                    "interpretation": meta.get("interpretation"),
                     "same_distribution": validation.same_distribution,
                     "n_simulated": validation.n_simulated,
                     "n_real": validation.n_real,
