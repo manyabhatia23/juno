@@ -213,13 +213,28 @@ function RecentDeliverablesCard() {
 // Surface the most recent synthetic-vs-real fidelity check. Framed per the
 // statistical guard: a non-significant result at small n is absence of
 // evidence, never a claim that the simulation is validated.
+function validationVerdictLabel(validation: Validation): string {
+  switch (validation.verdict) {
+    case 'insufficient_power':
+      return 'Insufficient power, directional only';
+    case 'match':
+      return 'Distribution not distinguishable at validation size';
+    case 'mismatch':
+      return 'Differs from real data';
+    default:
+      return validation.same_distribution
+        ? 'Comparison complete, read interpretation'
+        : 'Differs from real data';
+  }
+}
+
 function LatestValidationCard({ validation }: { validation: Validation }) {
-  const underPowered = validation.n_simulated < 30 || validation.n_real < 30;
-  const verdict = underPowered
-    ? 'Insufficient power, directional only'
-    : validation.same_distribution
-      ? 'Distribution not distinguishable at validation size'
-      : 'Differs from real data';
+  const verdict = validationVerdictLabel(validation);
+  const interpretation =
+    validation.interpretation ??
+    (validation.verdict === 'insufficient_power'
+      ? 'Insufficient statistical power: read this as directional only, not as a match.'
+      : null);
   return (
     <Card radius={22}>
       <div className="flex flex-col gap-3">
@@ -233,10 +248,9 @@ function LatestValidationCard({ validation }: { validation: Validation }) {
             n={validation.n_simulated} sim / {validation.n_real} real
           </Badge>
         </div>
-        {underPowered ? (
+        {interpretation ? (
           <p className="text-[12px] leading-[1.4] tracking-[-0.24px] text-smoke">
-            Insufficient statistical power at this sample size: a non-significant result is
-            absence of evidence, not evidence of a match.
+            {interpretation}
           </p>
         ) : null}
       </div>

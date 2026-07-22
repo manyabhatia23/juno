@@ -190,22 +190,28 @@ export interface Report {
  * of a match: read it alongside `n_simulated`/`n_real` before trusting it. It is
  * never a claim that the simulation is "validated."
  */
+export type ValidationVerdict = 'match' | 'mismatch' | 'insufficient_power' | string;
+
 export interface Validation {
   id: string;
-  project_id: string;
+  project_id?: string;
   question: string;
-  scale_min: number;
-  scale_max: number;
-  simulated_responses: number[];
-  real_responses: number[];
-  t_stat: number;
-  t_pvalue: number;
-  ks_stat: number;
+  scale_min?: number;
+  scale_max?: number;
+  simulated_responses?: number[];
+  real_responses?: number[];
+  t_stat?: number;
+  t_pvalue?: number;
+  ks_stat?: number;
   ks_pvalue: number;
   same_distribution: boolean;
   n_simulated: number;
   n_real: number;
+  verdict?: ValidationVerdict | null;
+  interpretation?: string | null;
+  effect_size?: number | null;
   created_at: string;
+  meta?: Record<string, unknown>;
 }
 
 export type Verdict = 'PASS' | 'WARN' | 'BLOCK';
