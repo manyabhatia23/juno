@@ -1,14 +1,15 @@
 """Thematic analysis of synthetic interview transcripts.
 
 This module mirrors the reduce-then-report split used by TinyTroupe's extraction
-package: :func:`code_transcripts` reduces raw transcripts into agreement-scored,
-verbatim-anchored themes (the analog of ``ResultsReducer``), while report writing
+package: :func:`code_transcripts` reduces raw transcripts into
+coder-reliability-scored, verbatim-anchored themes (the analog of
+``ResultsReducer``), while report writing
 lives separately in :mod:`agora.pipeline.report` (the analog of
 ``ResultsReporter``).
 
 Coding runs multiple independent extractions, drops any quote that is not a
 substantial normalized substring of the transcript it cites (the verbatim guard),
-then merges equivalent themes so that cross-run agreement can be measured.
+then merges equivalent themes so that coder reliability can be measured.
 """
 
 from __future__ import annotations
@@ -277,19 +278,19 @@ def _fallback_source_runs(source: object, runs: int) -> set[int]:
 
 
 def _agreement(source_runs: set[int], runs: int) -> float:
-    """Return an agreement fraction clamped to the closed interval [0, 1].
+    """Return a coder-reliability fraction clamped to the closed interval [0, 1].
 
     Parameters
     ----------
     source_runs : set[int]
-        Distinct run indices that support a theme.
+        Distinct coding-run indices that re-identified a theme.
     runs : int
         Number of coding runs requested.
 
     Returns
     -------
     float
-        Bounded agreement fraction.
+        Bounded coder-reliability fraction.
     """
     if runs <= 0:
         return 0.0
@@ -304,13 +305,13 @@ def code_transcripts(
     *,
     runs: int = 3,
 ) -> list[Theme]:
-    """Extract agreement-scored, verbatim-anchored themes from transcripts.
+    """Extract coder-reliability-scored, verbatim-anchored themes from transcripts.
 
     Runs ``runs`` independent coding passes, applies the verbatim guard to each
     pass, merges equivalent themes across passes in a single call, and re-applies
     the guard to the merged quotes. Each returned theme records how many distinct
-    runs found it (agreement) and how many distinct personas it is grounded in
-    (support).
+    coding runs found it (internal field ``agreement``) and how many distinct
+    synthetic personas it is grounded in (``support``).
 
     Parameters
     ----------
@@ -328,7 +329,7 @@ def code_transcripts(
     Returns
     -------
     list[Theme]
-        Merged themes with ``agreement``, ``support``, and code-verified quotes.
+        Merged themes with coder reliability, support, and code-verified quotes.
     """
     transcripts_by_id = {transcript.id: transcript for transcript in transcripts}
     persona_names = {persona.id: persona.name for persona in personas}

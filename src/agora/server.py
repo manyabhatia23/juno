@@ -43,9 +43,11 @@ from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
+from agora.store.validations import ValidationStore
 from agora.types import Persona, new_id, utcnow
 
 logger = logging.getLogger(__name__)
+
 
 # Schema defining allowed argv patterns for job subcommands.
 # Each entry maps a subcommand to a validator function that returns True if valid.
@@ -176,6 +178,7 @@ def _validate_argv_schema(argv: list[str]) -> tuple[bool, str]:
                     return True, ""
 
     return False, error_msg
+
 
 CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
@@ -755,6 +758,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             "reports": int(conn.execute("SELECT COUNT(*) AS n FROM reports").fetchone()["n"]),
             "deliverables": len(DeliverableStore(conn).list()),
             "pulses": len(SocialPulseStore(conn).list()),
+            "validation_count": ValidationStore(conn).count(),
             "project": str(config.project_dir),
             "company": brief.company if brief is not None else None,
             "auto_prime": auto_prime,
@@ -1027,6 +1031,62 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             "markdown": pulse.markdown,
             "evidence_ids": pulse.evidence_ids or [],
             "meta": pulse.meta or {},
+        }
+
+    # ------------------------------------------------------------ validations
+    @app.get("/api/validations")
+    def validations(conn: ConnDep) -> list[dict[str, Any]]:
+        """List validations newest first with the honest, power-aware verdict.
+
+        The raw ``same_distribution`` boolean is always accompanied by the
+        power-aware ``verdict`` and the effective sample sizes, so a small-n
+        non-rejection is never presentable as a bare "match".
+        """
+        result: list[dict[str, Any]] = []
+        for validation in ValidationStore(conn).list():
+            meta = validation.meta or {}
+            result.append(
+                {
+                    "id": validation.id,
+                    "question": validation.question,
+                    "created_at": validation.created_at,
+                    "verdict": meta.get("verdict"),
+                    "same_distribution": validation.same_distribution,
+                    "n_simulated": validation.n_simulated,
+                    "n_real": validation.n_real,
+                    "effect_size": meta.get("effect_size"),
+                    "ks_pvalue": validation.ks_pvalue,
+                }
+            )
+        return _newest_first(result)
+
+    @app.get("/api/validations/{validation_id}")
+    def validation_detail(validation_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return one validation in full, or 404 when it is unknown."""
+        validation = ValidationStore(conn).get(validation_id)
+        if validation is None:
+            raise HTTPException(status_code=404, detail=f"validation not found: {validation_id}")
+        meta = validation.meta or {}
+        return {
+            "id": validation.id,
+            "project_id": validation.project_id,
+            "question": validation.question,
+            "scale_min": validation.scale_min,
+            "scale_max": validation.scale_max,
+            "simulated_responses": validation.simulated_responses,
+            "real_responses": validation.real_responses,
+            "t_stat": validation.t_stat,
+            "t_pvalue": validation.t_pvalue,
+            "ks_stat": validation.ks_stat,
+            "ks_pvalue": validation.ks_pvalue,
+            "same_distribution": validation.same_distribution,
+            "n_simulated": validation.n_simulated,
+            "n_real": validation.n_real,
+            "verdict": meta.get("verdict"),
+            "interpretation": meta.get("interpretation"),
+            "effect_size": meta.get("effect_size"),
+            "created_at": validation.created_at,
+            "meta": meta,
         }
 
     # ------------------------------------------------------------------ jobs

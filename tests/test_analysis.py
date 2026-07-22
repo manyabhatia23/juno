@@ -592,7 +592,7 @@ def test_write_report_missing_narrative_keeps_section() -> None:
 
 
 def test_write_report_renders_raw_run_counts_not_percentages() -> None:
-    """Agreement is shown as raw k/N run counts, never a percentage."""
+    """Coder reliability is shown as raw k/N run counts, never a percentage."""
     study = _study()
     personas = [_persona("p1", "Alice"), _persona("p2", "Bob")]
     theme = _report_theme(support=1, agreement=0.5, text="too high")
@@ -600,7 +600,8 @@ def test_write_report_renders_raw_run_counts_not_percentages() -> None:
 
     report = write_report(llm, study, personas, [theme], saturation=[1, 2], runs=2)
 
-    assert "Seen in 1/2 coding runs | Support: 1 persona(s)" in report.markdown
+    assert "Coder reliability: re-identified in 1/2 independent coding passes" in report.markdown
+    assert "Breadth: 1 of 2 synthetic personas" in report.markdown
     assert "Agreement:" not in report.markdown
     assert "- Coding runs: 2" in report.markdown
 
@@ -756,8 +757,32 @@ def test_write_report_renders_support_matrix() -> None:
     md = report.markdown
 
     assert "## Theme support matrix" in md
-    assert "| Theme | Alice | Bob |" in md
-    assert "| 1. Price sensitivity | \u2713 |  |" in md
+    assert "_Breadth (k of N synthetic personas)_" in md
+    assert "| Theme | Alice | Bob | Breadth k/N |" in md
+    assert "| 1. Price sensitivity | \u2713 |  | 1/2 |" in md
+
+
+def test_write_report_injects_synthetic_caveat_under_key_line() -> None:
+    """Key Line section starts with a co-located synthetic caveat."""
+    study = _study()
+    personas = [_persona("p1", "Alice")]
+    theme = _report_theme(support=1, agreement=1.0, text="too high")
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(llm, study, personas, [theme], saturation=[1])
+    md = report.markdown
+
+    assert "## Key Line" in md
+    key_line_idx = md.index("## Key Line")
+    caveat = (
+        "> Every finding below is a hypothesis from synthetic personas, not real users. "
+        "The two numbers are process-internal (coder stability + how many personas raised it), "
+        "not real-market prevalence. Validate before betting."
+    )
+    assert caveat in md
+    caveat_idx = md.index(caveat)
+    assert caveat_idx > key_line_idx
+    assert caveat_idx < md.index("###")  # Before first pillar
 
 
 def test_theme_and_report_stores_roundtrip(conn) -> None:

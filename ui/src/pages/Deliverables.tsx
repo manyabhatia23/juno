@@ -48,7 +48,7 @@ function DeliverableCard({ deliverable }: { deliverable: DeliverableSummary }) {
             <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-[1.2] tracking-[-0.24px] text-smoke">
-            <span>composite {deliverable.composite}</span>
+            <span>process score {deliverable.composite}</span>
             <span>{formatDate(deliverable.created_at)}</span>
             {deliverable.revision_of ? (
               <span>revision of {deliverable.revision_of}</span>

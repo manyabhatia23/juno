@@ -12,7 +12,7 @@ conclusion; state it first and support it below.
 
 {{brief}}
 
-## Themes (agreement, support, verbatim quotes)
+## Themes (coder reliability, synthetic breadth, verbatim quotes)
 
 {{themes}}
 

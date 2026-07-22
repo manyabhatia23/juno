@@ -22,7 +22,7 @@ battlecard per Tier 1 competitor.
 
 {{personas}}
 
-## Themes (agreement, support, verbatim quotes)
+## Themes (coder reliability, synthetic breadth, verbatim quotes)
 
 {{themes}}
 

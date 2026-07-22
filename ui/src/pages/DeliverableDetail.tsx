@@ -1,5 +1,5 @@
 import { useParams } from 'react-router-dom';
-import { useDeliverable } from '../lib/queries';
+import { useDeliverable, useValidations } from '../lib/queries';
 import { ApiError, type Deliverable } from '../lib/api';
 import { humanizeCriterion, humanizeKind } from '../lib/labels';
 import {
@@ -10,6 +10,7 @@ import {
   PageShell,
   PillButton,
   Skeleton,
+  ValidityFrame,
   verdictVariant,
 } from '../components/ui';
 
@@ -96,7 +97,7 @@ function Scorecard({ gate }: { gate: Record<string, unknown> }) {
     <Card radius={26}>
       <div className="flex flex-col gap-5">
         <h2 className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">
-          Scorecard
+          Internal grounding gate
         </h2>
         {dimensions.length > 0 ? (
           <div className="flex flex-col gap-4">
@@ -138,7 +139,7 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
         <div className="flex items-center gap-2">
           <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
           <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
-            composite {deliverable.composite}
+            process score {deliverable.composite}
           </span>
         </div>
         <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
@@ -152,6 +153,7 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
 export default function DeliverableDetail() {
   const { id } = useParams<{ id: string }>();
   const { data, isLoading, error, isError, refetch } = useDeliverable(id ?? '');
+  const { data: validations } = useValidations();
 
   if (isLoading) {
     return (
@@ -194,6 +196,10 @@ export default function DeliverableDetail() {
   return (
     <PageShell>
       <DeliverableHeader deliverable={data} />
+      <ValidityFrame
+        body="Generated from your brief, synthetic personas, and coded themes. A PASS verdict means internal grounding checks passed, not that the market has been validated."
+        validationCount={validations?.length ?? 0}
+      />
       <Scorecard gate={data.gate} />
       <Markdown>{data.markdown}</Markdown>
     </PageShell>

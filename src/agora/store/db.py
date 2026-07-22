@@ -115,12 +115,31 @@ CREATE TABLE IF NOT EXISTS social_pulses(
   created_at TEXT NOT NULL,
   meta TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS validations(
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL DEFAULT '',
+  question TEXT NOT NULL,
+  scale_min INTEGER NOT NULL DEFAULT 1,
+  scale_max INTEGER NOT NULL DEFAULT 5,
+  simulated_responses TEXT NOT NULL DEFAULT '[]',
+  real_responses TEXT NOT NULL DEFAULT '[]',
+  t_stat REAL NOT NULL DEFAULT 0.0,
+  t_pvalue REAL NOT NULL DEFAULT 0.0,
+  ks_stat REAL NOT NULL DEFAULT 0.0,
+  ks_pvalue REAL NOT NULL DEFAULT 0.0,
+  same_distribution INTEGER NOT NULL DEFAULT 0,
+  n_simulated INTEGER NOT NULL DEFAULT 0,
+  n_real INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}'
+);
 CREATE INDEX IF NOT EXISTS idx_social_pulses_query ON social_pulses(query);
 CREATE INDEX IF NOT EXISTS idx_transcripts_study ON transcripts(study_id);
 CREATE INDEX IF NOT EXISTS idx_segments_brief ON segments(brief_id);
 CREATE INDEX IF NOT EXISTS idx_themes_study ON themes(study_id);
 CREATE INDEX IF NOT EXISTS idx_personas_segment ON personas(segment_id);
 CREATE INDEX IF NOT EXISTS idx_deliverables_kind ON deliverables(kind);
+CREATE INDEX IF NOT EXISTS idx_validations_project ON validations(project_id);
 """
 
 

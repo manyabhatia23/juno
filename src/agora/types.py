@@ -140,8 +140,9 @@ class Theme:
 
     ``quotes`` is a list of ``{"persona_id": str, "transcript_id": str,
     "turn_idx": int, "text": str}`` where ``text`` MUST be a verbatim
-    substring of the referenced turn. ``agreement`` is the fraction of
-    independent coding runs in which the theme appeared.
+    substring of the referenced turn. ``agreement`` is the internal storage field
+    for coder reliability: the fraction of independent coding runs in which the
+    theme appeared.
     """
 
     id: str
@@ -200,5 +201,49 @@ class SocialPulse:
     compare_query: str | None = None
     window_days: int = 30
     evidence_ids: list[str] = field(default_factory=list)
+    created_at: str = field(default_factory=utcnow)
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Validation:
+    """An empirical fidelity check of simulated personas against real data.
+
+    Compares numeric responses elicited from the synthetic persona panel
+    against a sample of real human responses on the same scaled question,
+    using a t-test and a Kolmogorov-Smirnov test (see
+    :func:`agora.validation.compare_distributions`).
+
+    Unit of analysis. ``simulated_responses`` holds ONE representative value
+    per distinct persona (the mean of ``draws_per_persona`` internal draws),
+    so ``n_simulated`` is the number of DISTINCT personas, never
+    persona x draws. Repeated draws from one persona are correlated LLM
+    sampling noise, not independent market observations; treating them as
+    independent would be pseudo-replication. Within-persona spread is kept
+    separately under ``meta['response_stability']`` as a diagnostic, not as
+    sample size.
+
+    Honesty contract. ``same_distribution`` is the raw KS non-rejection
+    boolean and MUST NEVER be read as "validated". At small n a
+    non-significant result is absence of evidence, not evidence of a match.
+    ``meta['verdict']`` and ``meta['interpretation']`` carry the honest,
+    power-aware reading; ``meta['effect_size']`` (Cohen's d) and the sample
+    sizes are surfaced alongside the boolean, never in place of it.
+    """
+
+    id: str
+    question: str
+    scale_min: int
+    scale_max: int
+    simulated_responses: list[float] = field(default_factory=list)
+    real_responses: list[float] = field(default_factory=list)
+    t_stat: float = 0.0
+    t_pvalue: float = 0.0
+    ks_stat: float = 0.0
+    ks_pvalue: float = 0.0
+    same_distribution: bool = False
+    n_simulated: int = 0
+    n_real: int = 0
+    project_id: str = ""
     created_at: str = field(default_factory=utcnow)
     meta: dict[str, Any] = field(default_factory=dict)

@@ -1,10 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { humanizeKind } from '../lib/labels';
-import { useStudy, useStudyReport, useStudyThemes } from '../lib/queries';
-import { ApiError, type ChatTurn, type Study, type Theme, type Transcript } from '../lib/api';
+import { useStudy, useStudyReport, useStudyThemes, useValidations } from '../lib/queries';
+import {
+  ApiError,
+  type ChatTurn,
+  type Study,
+  type Theme,
+  type ThemeQuote,
+  type Transcript,
+} from '../lib/api';
 import {
   Badge,
   Card,
@@ -14,22 +21,27 @@ import {
   PillButton,
   Skeleton,
   StatusBadge,
+  ValidityFrame,
 } from '../components/ui';
 
 type Pane = 'transcripts' | 'themes' | 'report';
 
 // A single chat turn. Moderator questions read as smoke italic prefixed with a
 // bold Q; persona replies are graphite body copy.
-function TurnRow({ turn }: { turn: ChatTurn }) {
-  if (turn.role === 'moderator') {
-    return (
+function TurnRow({ turn, highlighted }: { turn: ChatTurn; highlighted?: boolean }) {
+  const content =
+    turn.role === 'moderator' ? (
       <p className="text-[14px] italic leading-[1.4] tracking-[-0.28px] text-smoke">
         <span className="font-semibold not-italic text-ink-black">Q</span> {turn.text}
       </p>
+    ) : (
+      <p className="text-[16px] leading-[1.5] tracking-[-0.32px] text-graphite">{turn.text}</p>
     );
-  }
+  if (!highlighted) return content;
   return (
-    <p className="text-[16px] leading-[1.5] tracking-[-0.32px] text-graphite">{turn.text}</p>
+    <div className="-mx-3 rounded-[12px] bg-[rgba(0,122,255,0.08)] px-3 py-2 ring-1 ring-signal-blue">
+      {content}
+    </div>
   );
 }
 
@@ -37,11 +49,19 @@ function TranscriptCard({
   transcript,
   open,
   onToggle,
+  highlightTurn,
 }: {
   transcript: Transcript;
   open: boolean;
   onToggle: () => void;
+  highlightTurn?: number;
 }) {
+  const turnRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (open && highlightTurn != null && turnRef.current) {
+      turnRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [open, highlightTurn]);
   return (
     <Card radius={22}>
       <button
@@ -61,7 +81,9 @@ function TranscriptCard({
       {open ? (
         <div className="mt-4 flex flex-col gap-3 border-t border-ash-mist pt-4">
           {transcript.turns.map((turn, index) => (
-            <TurnRow key={index} turn={turn} />
+            <div key={index} ref={index === highlightTurn ? turnRef : undefined}>
+              <TurnRow turn={turn} highlighted={index === highlightTurn} />
+            </div>
           ))}
         </div>
       ) : null}
@@ -69,8 +91,22 @@ function TranscriptCard({
   );
 }
 
-function TranscriptsPane({ transcripts }: { transcripts: Transcript[] }) {
+type QuoteFocus = { transcriptId: string; turnIdx: number };
+
+function TranscriptsPane({
+  transcripts,
+  focus,
+}: {
+  transcripts: Transcript[];
+  focus: QuoteFocus | null;
+}) {
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (focus) {
+      setOpenIds((prev) => new Set(prev).add(focus.transcriptId));
+    }
+  }, [focus]);
 
   if (transcripts.length === 0) {
     return (
@@ -101,13 +137,27 @@ function TranscriptsPane({ transcripts }: { transcripts: Transcript[] }) {
           transcript={transcript}
           open={openIds.has(transcript.id)}
           onToggle={() => toggle(transcript.id)}
+          highlightTurn={focus?.transcriptId === transcript.id ? focus.turnIdx : undefined}
         />
       ))}
     </div>
   );
 }
 
-function ThemeCard({ theme }: { theme: Theme }) {
+function ThemeCard({
+  theme,
+  personaCount,
+  onQuoteClick,
+}: {
+  theme: Theme;
+  personaCount: number;
+  onQuoteClick: (quote: ThemeQuote) => void;
+}) {
+  const reliabilityPct = Math.round(theme.agreement * 100);
+  const breadthLabel =
+    personaCount > 0
+      ? `Breadth: ${theme.support} of ${personaCount} personas`
+      : `Breadth: ${theme.support} ${theme.support === 1 ? 'persona' : 'personas'}`;
   return (
     <Card radius={26}>
       <div className="flex flex-col gap-3">
@@ -118,24 +168,38 @@ function ThemeCard({ theme }: { theme: Theme }) {
           {theme.description}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="neutral">
-            {theme.support} {theme.support === 1 ? 'persona' : 'personas'}
+          <Badge variant="neutral" className="cursor-help">
+            <span title="How many distinct synthetic personas voiced this theme (k of N). Breadth across the panel, not market prevalence.">
+              {breadthLabel}
+            </span>
           </Badge>
-          <Badge variant="neutral">{Math.round(theme.agreement * 100)}% of runs</Badge>
+          <Badge variant="neutral" className="cursor-help">
+            <span title="Share of independent re-coding passes over the same transcripts in which this theme reappeared. Measures coding stability, not market agreement.">
+              Coder reliability: {reliabilityPct}% of coding passes
+            </span>
+          </Badge>
         </div>
         {theme.quotes.length > 0 ? (
           <div className="mt-1 flex flex-col gap-3">
             {theme.quotes.map((quote, index) => (
-              <div key={index} className="rounded-[22px] bg-ash-mist p-4">
+              <button
+                type="button"
+                key={index}
+                onClick={() => onQuoteClick(quote)}
+                className="group rounded-[22px] bg-ash-mist p-4 text-left transition-colors hover:bg-[rgba(0,122,255,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-blue"
+              >
                 <p className="text-[16px] italic leading-[1.5] tracking-[-0.32px] text-graphite">
                   {quote.text}
                 </p>
-                {quote.persona_id ? (
-                  <p className="mt-2 font-mono text-[12px] tracking-[-0.24px] text-smoke">
-                    {quote.persona_id}
-                  </p>
-                ) : null}
-              </div>
+                <span className="mt-2 flex items-center gap-2 text-[12px] tracking-[-0.24px] text-smoke">
+                  {quote.persona_id ? (
+                    <span className="font-mono">{quote.persona_id}</span>
+                  ) : null}
+                  <span className="text-signal-blue opacity-0 transition-opacity group-hover:opacity-100">
+                    View in transcript &rarr;
+                  </span>
+                </span>
+              </button>
             ))}
           </div>
         ) : null}
@@ -144,7 +208,15 @@ function ThemeCard({ theme }: { theme: Theme }) {
   );
 }
 
-function ThemesPane({ studyId }: { studyId: string }) {
+function ThemesPane({
+  studyId,
+  personaCount,
+  onQuoteClick,
+}: {
+  studyId: string;
+  personaCount: number;
+  onQuoteClick: (quote: ThemeQuote) => void;
+}) {
   const { data, isLoading, isError, refetch } = useStudyThemes(studyId);
 
   if (isLoading) {
@@ -169,7 +241,12 @@ function ThemesPane({ studyId }: { studyId: string }) {
   return (
     <div className="flex flex-col gap-4">
       {data.map((theme) => (
-        <ThemeCard key={theme.id} theme={theme} />
+        <ThemeCard
+          key={theme.id}
+          theme={theme}
+          personaCount={personaCount}
+          onQuoteClick={onQuoteClick}
+        />
       ))}
     </div>
   );
@@ -248,7 +325,14 @@ export default function StudyDetail() {
   const { id } = useParams<{ id: string }>();
   const studyId = id ?? '';
   const { data, isLoading, isError, refetch } = useStudy(studyId);
+  const { data: validations } = useValidations();
   const [pane, setPane] = useState<Pane>('transcripts');
+  const [focus, setFocus] = useState<QuoteFocus | null>(null);
+
+  const handleQuoteClick = (quote: ThemeQuote) => {
+    setFocus({ transcriptId: quote.transcript_id, turnIdx: quote.turn_idx });
+    setPane('transcripts');
+  };
 
   return (
     <PageShell>
@@ -263,6 +347,12 @@ export default function StudyDetail() {
         <>
           <StudyHeader study={data.study} />
 
+          <ValidityFrame
+            variant="banner"
+            personaCount={data.study.persona_count}
+            validationCount={validations?.length ?? 0}
+          />
+
           <div className="flex flex-wrap gap-2">
             {TABS.map((tab) => (
               <PillButton
@@ -276,9 +366,13 @@ export default function StudyDetail() {
           </div>
 
           {pane === 'transcripts' ? (
-            <TranscriptsPane transcripts={data.transcripts} />
+            <TranscriptsPane transcripts={data.transcripts} focus={focus} />
           ) : pane === 'themes' ? (
-            <ThemesPane studyId={studyId} />
+            <ThemesPane
+              studyId={studyId}
+              personaCount={data.study.persona_count}
+              onQuoteClick={handleQuoteClick}
+            />
           ) : (
             <ReportPane studyId={studyId} />
           )}

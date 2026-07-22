@@ -14,7 +14,7 @@ unverified capability the product does not demonstrably have.
 
 {{brief}}
 
-## Themes (agreement, support, verbatim quotes)
+## Themes (coder reliability, synthetic breadth, verbatim quotes)
 
 {{themes}}
 

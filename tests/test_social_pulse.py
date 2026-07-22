@@ -701,9 +701,7 @@ class TestRunSocialPulse:
         _patch_connectors(monkeypatch, hn=hn, bsky=bsky)
         store = EvidenceStore(conn)
 
-        pulse = run_social_pulse(
-            None, store, "agora", compare="competitor", skip_digest=True
-        )
+        pulse = run_social_pulse(None, store, "agora", compare="competitor", skip_digest=True)
 
         # Verify both sources were queried with both the main query and compare query
         assert ("hackernews", "agora") in queries_received
