@@ -11,8 +11,10 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from agora.store.db import connect
-from agora.store.insights import ThemeStore
+from agora.store.insights import ReportStore, ThemeStore
 from agora.store.studies import StudyStore
 from agora.types import Study, Theme
 
@@ -127,3 +129,98 @@ def test_theme_round_trips_research_question_ids(conn: sqlite3.Connection) -> No
     )
     loaded = ThemeStore(conn).list_by_study("stu_rq")[0]
     assert loaded.research_question_ids == [0, 1]
+
+
+def _theme(theme_id: str, study_id: str) -> Theme:
+    """Build a minimal theme for store rerun tests."""
+    return Theme(
+        id=theme_id,
+        study_id=study_id,
+        label=theme_id,
+        description="",
+        quotes=[],
+        support=1,
+        agreement=1.0,
+    )
+
+
+def test_replace_for_study_drops_prior_coding_run(conn: sqlite3.Connection) -> None:
+    """Re-coding replaces a study's themes wholesale instead of accumulating them.
+
+    Coding mints fresh ids each run, so a plain insert would leave stale themes
+    behind and inflate coverage. ``replace_for_study`` must leave only the newest
+    set for the target study while other studies are untouched.
+    """
+    store = ThemeStore(conn)
+    # First coding run for stu_a, plus an unrelated study's themes.
+    store.save_many([_theme("thm_a1", "stu_a"), _theme("thm_a2", "stu_a")])
+    store.save_many([_theme("thm_b1", "stu_b")])
+
+    # Second run mints new ids; replace must not accumulate the old ones.
+    store.replace_for_study("stu_a", [_theme("thm_a3", "stu_a")])
+
+    assert [t.id for t in store.list_by_study("stu_a")] == ["thm_a3"]
+    # A different study keeps its themes.
+    assert [t.id for t in store.list_by_study("stu_b")] == ["thm_b1"]
+
+
+def test_replace_for_study_with_empty_clears_themes(conn: sqlite3.Connection) -> None:
+    """Replacing with an empty set clears the study's themes."""
+    store = ThemeStore(conn)
+    store.save_many([_theme("thm_c1", "stu_c")])
+    store.replace_for_study("stu_c", [])
+    assert store.list_by_study("stu_c") == []
+
+
+def test_report_transaction_rolls_back_on_failure(conn: sqlite3.Connection) -> None:
+    """A failure while persisting a re-run leaves the prior themes and meta intact.
+
+    The report handler stages theme replacement plus the mapping-status update in
+    one ``with conn`` transaction. If anything raises mid-transaction, SQLite must
+    roll back both, so complete coverage can never end up sitting over stale or
+    half-written themes.
+    """
+    StudyStore(conn).create(
+        Study(
+            id="stu_tx",
+            kind="interview",
+            goal="g",
+            guide=["q"],
+            persona_ids=["p1"],
+            research_questions=["Q0"],
+            meta={"question_mapping": "complete"},
+        )
+    )
+    ThemeStore(conn).save_many([_theme("thm_old", "stu_tx")])
+
+    with pytest.raises(RuntimeError):
+        with conn:
+            ThemeStore(conn).replace_for_study(
+                "stu_tx", [_theme("thm_new", "stu_tx")], commit=False
+            )
+            StudyStore(conn).set_meta("stu_tx", {"question_mapping": "unavailable"}, commit=False)
+            raise RuntimeError("boom mid-transaction")
+
+    assert [t.id for t in ThemeStore(conn).list_by_study("stu_tx")] == ["thm_old"]
+    reloaded = StudyStore(conn).get("stu_tx")
+    assert reloaded is not None
+    assert reloaded.meta.get("question_mapping") == "complete"
+
+
+def test_latest_report_breaks_same_second_tie_by_insertion(conn: sqlite3.Connection) -> None:
+    """Two reports written in the same second resolve to the one inserted last.
+
+    ``created_at`` is second-precision, so a fast or cached re-run can collide.
+    The ids here sort so that a lexical ``id DESC`` tiebreak would wrongly pick
+    the first-inserted report; insertion-order (``rowid``) must win instead.
+    """
+    from agora.types import Report
+
+    store = ReportStore(conn)
+    stamp = "2026-07-23T12:00:00+00:00"
+    store.save(Report(id="rep_zzz_first", study_id="stu_r", markdown="first", created_at=stamp))
+    store.save(Report(id="rep_aaa_second", study_id="stu_r", markdown="second", created_at=stamp))
+
+    latest = store.latest_for_study("stu_r")
+    assert latest is not None
+    assert latest.markdown == "second"

@@ -32,7 +32,13 @@ from agora.connectors.reddit import search_reddit
 from agora.llm import LLMError, make_llm
 from agora.llm.base import LLM
 from agora.parallel import parallel_map
-from agora.pipeline.analysis import code_transcripts, saturation_curve
+from agora.pipeline.analysis import (
+    code_transcripts,
+    derive_followup_guide,
+    derive_research_questions,
+    map_themes_to_questions,
+    saturation_curve,
+)
 from agora.pipeline.brief import MAX_BRIEF_EVIDENCE, generate_brief
 from agora.pipeline.calibration import calibrate
 from agora.pipeline.deep_brief import InsufficientEvidenceError, run_deep_brief
@@ -817,20 +823,30 @@ def _cmd_study_run(args: argparse.Namespace) -> int:
         raise CliError(f"no questions found in {args.questions}")
     personas = _resolve_personas(PersonaStore(conn), args.personas)
 
+    llm = build_llm(config, conn)
+    rq_path = getattr(args, "research_questions", None)
+    if rq_path:
+        research_questions = _read_questions(rq_path)
+        if not research_questions:
+            raise CliError(f"no research questions found in {rq_path}")
+    else:
+        research_questions = derive_research_questions(llm, args.goal, questions)
+
     study = Study(
         id=new_id("stu"),
         kind=args.kind,
         goal=args.goal,
         guide=questions,
         persona_ids=[persona.id for persona in personas],
+        research_questions=research_questions,
     )
     StudyStore(conn).create(study)
 
-    llm = build_llm(config, conn)
     transcripts = run_study(llm, conn, study, personas, max_probes=args.max_probes)
 
     names = {persona.id: persona.name for persona in personas}
     print(f"Study {study.id}: {len(transcripts)} transcript(s)")
+    print(f"  Research questions: {len(research_questions)}")
     for transcript in transcripts:
         name = names.get(transcript.persona_id, transcript.persona_id)
         print(f"  {transcript.id}  {name}  {len(transcript.turns)} turn(s)")
@@ -838,7 +854,7 @@ def _cmd_study_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_study_report(args: argparse.Namespace) -> int:
-    """Code transcripts, write the report, persist it, and save the markdown file."""
+    """Code transcripts, map research questions, write the report, and save it."""
     config, conn = _open(args.project)
     study = StudyStore(conn).get(args.study_id)
     if study is None:
@@ -857,13 +873,41 @@ def _cmd_study_report(args: argparse.Namespace) -> int:
 
     llm = build_llm(config, conn)
     themes = code_transcripts(llm, study, transcripts, personas, runs=args.runs)
+
+    mapping_complete = False
+    if study.research_questions:
+        mapping_complete = map_themes_to_questions(llm, study.research_questions, themes)
+
     saturation = saturation_curve(themes, [transcript.id for transcript in transcripts])
     report = write_report(
-        llm, study, personas, themes, saturation, segment_names=_segment_names(conn), runs=args.runs
+        llm,
+        study,
+        personas,
+        themes,
+        saturation,
+        segment_names=_segment_names(conn),
+        runs=args.runs,
+        transcripts=transcripts,
+        mapping_complete=mapping_complete,
     )
 
-    ThemeStore(conn).save_many(themes)
-    ReportStore(conn).save(report)
+    # Persist the re-coded themes, mapping status, and report in one transaction.
+    # The report is fully built above, so every LLM and cache write has already
+    # committed; nothing inside this block calls the model. A re-run therefore
+    # never leaves new coverage beside a stale report or a half-written theme set:
+    # `with conn` commits on success and rolls back on any error.
+    with conn:
+        ThemeStore(conn).replace_for_study(study.id, themes, commit=False)
+        if study.research_questions:
+            StudyStore(conn).set_meta(
+                study.id,
+                {
+                    **study.meta,
+                    "question_mapping": "complete" if mapping_complete else "unavailable",
+                },
+                commit=False,
+            )
+        ReportStore(conn).save(report, commit=False)
 
     reports_dir = Path(config.project_dir) / "reports"
     reports_dir.mkdir(parents=True, exist_ok=True)
@@ -872,6 +916,87 @@ def _cmd_study_report(args: argparse.Namespace) -> int:
 
     print(f"Report written to {out_path}")
     print(f"Themes: {len(themes)}")
+    return 0
+
+
+def _cmd_study_followup(args: argparse.Namespace) -> int:
+    """Run a follow-up study on a prior study's unanswered research questions."""
+    config, conn = _open(args.project)
+    prior = StudyStore(conn).get(args.study_id)
+    if prior is None:
+        raise CliError(f"study not found: {args.study_id}")
+    if not prior.research_questions:
+        raise CliError(f"study {prior.id} has no research questions to follow up")
+
+    mapping_status = (prior.meta or {}).get("question_mapping", "unavailable")
+    if mapping_status != "complete":
+        raise CliError(
+            f"question mapping unavailable for {prior.id}; "
+            "re-run `agora study report` before following up"
+        )
+
+    themes = ThemeStore(conn).list_by_study(prior.id)
+    answered: set[int] = set()
+    for theme in themes:
+        for index in theme.research_question_ids:
+            if 0 <= index < len(prior.research_questions):
+                answered.add(index)
+    unanswered: list[str] = []
+    parent_indices: list[int] = []
+    for index, question in enumerate(prior.research_questions):
+        if index not in answered:
+            unanswered.append(question)
+            parent_indices.append(index)
+    if not unanswered:
+        raise CliError(
+            f"nothing to follow up: every research question in {prior.id} "
+            "already drew at least one synthetic finding"
+        )
+
+    personas = _resolve_personas(PersonaStore(conn), args.personas)
+    llm = build_llm(config, conn)
+
+    # Research questions are analytical objectives, not participant prompts. Derive
+    # an open-ended, non-leading interview guide from them, and fail closed rather
+    # than asking raw analytical questions verbatim when derivation does not cover
+    # every unanswered question.
+    guide_entries, fully_derived = derive_followup_guide(llm, prior.goal, unanswered)
+    if not fully_derived:
+        raise CliError(
+            f"could not derive a non-leading follow-up guide for {prior.id}; re-run "
+            "before interviewing (raw analytical research questions are not valid "
+            "participant prompts)"
+        )
+    guide = [question for question, _ in guide_entries]
+    guide_question_map = [rq_index for _, rq_index in guide_entries]
+
+    followup = Study(
+        id=new_id("stu"),
+        kind=args.kind,
+        goal=prior.goal,
+        guide=guide,
+        persona_ids=[persona.id for persona in personas],
+        research_questions=list(unanswered),
+        meta={
+            "followup_of": prior.id,
+            "parent_research_question_indices": parent_indices,
+            "guide_question_map": guide_question_map,
+            "guide_design_status": "derived",
+        },
+    )
+    StudyStore(conn).create(followup)
+
+    transcripts = run_study(llm, conn, followup, personas, max_probes=args.max_probes)
+
+    names = {persona.id: persona.name for persona in personas}
+    print(
+        f"Follow-up study {followup.id}: carried forward {len(unanswered)} unanswered "
+        f"question(s) from {prior.id}"
+    )
+    print(f"  {len(transcripts)} transcript(s)")
+    for transcript in transcripts:
+        name = names.get(transcript.persona_id, transcript.persona_id)
+        print(f"  {transcript.id}  {name}  {len(transcript.turns)} turn(s)")
     return 0
 
 
@@ -1139,6 +1264,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             personas=persona_spec,
             max_probes=args.max_probes,
             kind="interview",
+            research_questions=getattr(args, "research_questions", None),
         )
     )
     if rc:
@@ -1530,6 +1656,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="interview",
         help="study kind (default: %(default)s)",
     )
+    study_run.add_argument(
+        "--research-questions",
+        dest="research_questions",
+        default=None,
+        help="research questions file, one per line (default: derive from goal and guide)",
+    )
     study_run.set_defaults(func=_cmd_study_run)
 
     study_report = study_sub.add_parser(
@@ -1540,6 +1672,31 @@ def build_parser() -> argparse.ArgumentParser:
         "--runs", type=int, default=3, help="independent coding runs (default: %(default)s)"
     )
     study_report.set_defaults(func=_cmd_study_report)
+    study_followup = study_sub.add_parser(
+        "followup",
+        parents=[common],
+        help="follow up a study's unanswered research questions with a new study",
+    )
+    study_followup.add_argument("study_id", help="prior study id")
+    study_followup.add_argument(
+        "--personas",
+        default="active",
+        help="'active' or a comma-separated list of persona ids (default: active)",
+    )
+    study_followup.add_argument(
+        "--max-probes",
+        type=int,
+        default=2,
+        dest="max_probes",
+        help="max follow-up probes per question (default: %(default)s)",
+    )
+    study_followup.add_argument(
+        "--kind",
+        choices=["interview", "focus_group", "survey"],
+        default="interview",
+        help="study kind (default: %(default)s)",
+    )
+    study_followup.set_defaults(func=_cmd_study_followup)
 
     # status
     status_parser = commands.add_parser("status", parents=[common], help="show project counts")
@@ -1743,6 +1900,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         dest="max_probes",
         help="max follow-up probes per question (default: %(default)s)",
+    )
+    run_parser.add_argument(
+        "--research-questions",
+        dest="research_questions",
+        default=None,
+        help="research questions file, one per line (default: derive from company goal)",
     )
     run_parser.set_defaults(func=_cmd_run)
 

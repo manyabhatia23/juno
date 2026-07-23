@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-from agora.llm.base import LLM
+from agora.llm.base import LLM, LLMError
 from agora.parallel import parallel_map
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Persona, Study, Theme, Transcript, new_id
@@ -476,3 +476,226 @@ def saturation_curve(
         sum(1 for position in first_positions if position <= i)
         for i in range(len(transcript_order))
     ]
+
+
+def derive_research_questions(
+    llm: LLM,
+    goal: str,
+    guide: Sequence[str],
+    *,
+    n: int = 5,
+) -> list[str]:
+    """Derive a small set of research questions from a study goal and guide.
+
+    One LLM call distills the study goal and its discussion guide into a handful
+    of crisp, non-overlapping research questions. The call is grounded strictly
+    in the goal and guide, which are fenced as untrusted data.
+
+    Parameters
+    ----------
+    llm : LLM
+        Completion backend; the call uses ``role="analyst"``.
+    goal : str
+        The study goal driving the research.
+    guide : Sequence[str]
+        The discussion-guide questions, one per element.
+    n : int, optional
+        Upper bound on the number of research questions requested, by default
+        ``5``.
+
+    Returns
+    -------
+    list[str]
+        The derived research questions. On an unusable or empty response this
+        falls back deterministically to ``[goal]``, so a study always carries at
+        least one research question.
+    """
+    prompt = render_prompt(
+        "research_questions",
+        goal=goal,
+        guide=fence_data("\n".join(guide), "GUIDE"),
+        n=str(n),
+        untrusted_rules=UNTRUSTED_RULES,
+    )
+    try:
+        raw = llm.complete_json(prompt, role="analyst")
+    except LLMError:
+        return [goal]
+    if not isinstance(raw, list):
+        return [goal]
+    questions = [item.strip() for item in raw if isinstance(item, str) and item.strip()]
+    if not questions:
+        return [goal]
+    return questions
+
+
+def map_themes_to_questions(
+    llm: LLM,
+    research_questions: Sequence[str],
+    themes: Sequence[Theme],
+) -> bool:
+    """Map each theme to the research-question indices it addresses, in place.
+
+    One LLM call assigns every theme the indices of the research questions it
+    genuinely addresses; each theme's ``research_question_ids`` is set in place.
+    Only integer indices in ``[0, len(research_questions))`` survive validation,
+    deduplicated and sorted; a theme may map to zero questions (an orphan). No
+    mapping is ever fabricated.
+
+    Parameters
+    ----------
+    llm : LLM
+        Completion backend; the call uses ``role="analyst"``.
+    research_questions : Sequence[str]
+        The study's research questions, indexed by position.
+    themes : Sequence[Theme]
+        Coded themes whose ``research_question_ids`` are mutated in place.
+
+    Returns
+    -------
+    bool
+        ``True`` only when the response is a well-formed mapping that addresses
+        every theme exactly once (a theme may still map to zero questions, an
+        orphan), so genuine coverage is known. ``False`` when the response is
+        unusable: an LLM error, not a list, empty, or malformed (a theme omitted,
+        repeated, or invented, a non-list ``question_ids``, or a non-empty
+        ``question_ids`` with no valid index). On ``False`` every
+        ``research_question_ids`` is left empty and callers must treat coverage as
+        unavailable rather than as an evidence gap, so a failed mapping can never
+        masquerade as "every question is a gap".
+    """
+    for theme in themes:
+        theme.research_question_ids = []
+    if not research_questions or not themes:
+        return False
+
+    question_payload = [
+        {"index": index, "question": question} for index, question in enumerate(research_questions)
+    ]
+    theme_payload = [
+        {"index": index, "label": theme.label, "description": theme.description}
+        for index, theme in enumerate(themes)
+    ]
+    prompt = render_prompt(
+        "theme_question_map",
+        questions=fence_data(
+            json.dumps(question_payload, indent=2, ensure_ascii=False), "QUESTIONS"
+        ),
+        themes=fence_data(json.dumps(theme_payload, indent=2, ensure_ascii=False), "THEMES"),
+        untrusted_rules=UNTRUSTED_RULES,
+    )
+    try:
+        raw = llm.complete_json(prompt, role="analyst")
+    except LLMError:
+        return False
+    if not isinstance(raw, list):
+        return False
+
+    n_questions = len(research_questions)
+    n_themes = len(themes)
+    mapping: dict[int, list[int]] = {}
+    seen: set[int] = set()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            return False
+        theme_index = entry.get("theme_index")
+        if isinstance(theme_index, bool) or not isinstance(theme_index, int):
+            return False
+        if not (0 <= theme_index < n_themes) or theme_index in seen:
+            return False
+        seen.add(theme_index)
+        ids = entry.get("question_ids")
+        if not isinstance(ids, list):
+            return False
+        valid: list[int] = []
+        for qid in ids:
+            if isinstance(qid, bool) or not isinstance(qid, int):
+                continue
+            if 0 <= qid < n_questions and qid not in valid:
+                valid.append(qid)
+        # A deliberately empty question_ids is a genuine orphan theme, but a
+        # non-empty list that yields zero valid ids is malformed (the model
+        # asserted a mapping we could not parse). Fail closed on the latter so an
+        # all-invalid response cannot masquerade as an all-gaps result. A stray
+        # out-of-range id alongside valid ones is dropped, not fatal.
+        if ids and not valid:
+            return False
+        mapping[theme_index] = sorted(valid)
+    # A usable mapping addresses every theme exactly once. An empty response or
+    # one that omits, repeats, or invents theme indices is malformed, not a claim
+    # that nothing was found, so it fails closed (coverage unavailable) rather
+    # than manufacturing an evidence gap for every question.
+    if seen != set(range(n_themes)):
+        return False
+    for index, theme in enumerate(themes):
+        theme.research_question_ids = mapping.get(index, [])
+    return True
+
+
+def derive_followup_guide(
+    llm: LLM, goal: str, research_questions: Sequence[str]
+) -> tuple[list[tuple[str, int]], bool]:
+    """Translate unanswered research questions into an open-ended interview guide.
+
+    Research questions are analytical objectives, not participant prompts. One
+    LLM call rewrites each into a single open-ended, non-leading interview
+    question, linked back to the research question by index. Nothing is ever
+    asked verbatim.
+
+    Parameters
+    ----------
+    llm : LLM
+        Completion backend; the call uses ``role="analyst"``.
+    goal : str
+        The study goal the follow-up serves.
+    research_questions : Sequence[str]
+        The unanswered research questions to translate, indexed by position.
+
+    Returns
+    -------
+    tuple[list[tuple[str, int]], bool]
+        ``(entries, fully_derived)`` where each entry is
+        ``(interview_question, research_question_index)``, ordered by index.
+        ``fully_derived`` is ``True`` only when every research question received
+        a valid open-ended question. The caller MUST fail closed when it is
+        ``False`` rather than fall back to asking raw analytical questions, which
+        would recreate the leading-question flaw while looking successful.
+    """
+    if not research_questions:
+        return [], True
+    payload = [
+        {"index": index, "research_question": question}
+        for index, question in enumerate(research_questions)
+    ]
+    prompt = render_prompt(
+        "followup_guide",
+        goal=goal,
+        questions=fence_data(json.dumps(payload, indent=2, ensure_ascii=False), "QUESTIONS"),
+        untrusted_rules=UNTRUSTED_RULES,
+    )
+    try:
+        raw = llm.complete_json(prompt, role="analyst")
+    except LLMError:
+        return [], False
+    if not isinstance(raw, list):
+        return [], False
+    n = len(research_questions)
+    entries: list[tuple[str, int]] = []
+    covered: set[int] = set()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        rq_index = entry.get("rq_index")
+        if isinstance(rq_index, bool) or not isinstance(rq_index, int):
+            continue
+        if not (0 <= rq_index < n) or rq_index in covered:
+            continue
+        question = entry.get("question")
+        if not isinstance(question, str) or not question.strip():
+            continue
+        entries.append((question.strip(), rq_index))
+        covered.add(rq_index)
+    if covered != set(range(n)):
+        return entries, False
+    entries.sort(key=lambda pair: pair[1])
+    return entries, True

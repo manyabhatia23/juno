@@ -894,12 +894,25 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
                 names[persona_id] = persona.name
         study_theme_rows = ThemeStore(conn).list_by_study(study.id)
         coverage: list[dict[str, Any]] = []
-        unanswered: list[int] = []
+        raw_unanswered: list[int] = []
         for index, question in enumerate(study.research_questions):
             mapped = [t for t in study_theme_rows if index in t.research_question_ids]
             coverage.append({"index": index, "question": question, "theme_count": len(mapped)})
             if not mapped:
-                unanswered.append(index)
+                raw_unanswered.append(index)
+        if not study.research_questions:
+            mapping_status = "none"
+        else:
+            mapping_status = (study.meta or {}).get("question_mapping", "unavailable")
+        # Only a completed mapping yields real gaps. When mapping is unavailable the
+        # gap list is null (unknown), never a full sweep of every question, so a
+        # failed mapping cannot masquerade as "every question is an evidence gap".
+        if mapping_status == "complete":
+            unanswered: list[int] | None = raw_unanswered
+        elif mapping_status == "none":
+            unanswered = []
+        else:
+            unanswered = None
         return {
             "study": {
                 "id": study.id,
@@ -911,11 +924,13 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
                 "persona_ids": study.persona_ids,
                 "persona_count": len(study.persona_ids),
                 "transcript_count": len(transcripts),
+                "interviewed_persona_count": len({t.persona_id for t in transcripts}),
                 "has_report": report_store.latest_for_study(study.id) is not None,
                 "meta": study.meta or {},
                 "research_questions": list(study.research_questions),
                 "research_question_coverage": coverage,
                 "unanswered_research_questions": unanswered,
+                "research_question_mapping": mapping_status,
             },
             "transcripts": [
                 {
@@ -938,7 +953,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         or the query. Decision-readiness breadth is measured against the
         personas actually interviewed (distinct persona ids in the transcripts),
         never the enrolled roster, so an enrolled-but-not-interviewed persona
-        cannot dilute a finding that was universal among real respondents.
+        cannot dilute a finding that was universal among the interviewed synthetic personas.
         """
         interviewed = {
             transcript.persona_id for transcript in TranscriptStore(conn).list_by_study(study_id)

@@ -108,6 +108,56 @@ class ThemeStore:
         self._conn.commit()
         return len(rows)
 
+    def replace_for_study(
+        self, study_id: str, themes: Sequence[Theme], *, commit: bool = True
+    ) -> int:
+        """Replace all of a study's themes with a fresh coded set, atomically.
+
+        Coding mints new theme ids on every run, so a plain insert would leave
+        the previous run's themes behind, inflating coverage and duplicating
+        findings. This deletes the study's existing themes and inserts the new
+        set in one transaction, so only the latest coding run survives a re-run
+        of ``agora study report``.
+
+        Parameters
+        ----------
+        study_id : str
+            Study whose themes are being replaced.
+        themes : Sequence[Theme]
+            The latest coded themes for the study. May be empty, which clears
+            the study's themes.
+
+        Returns
+        -------
+        int
+            Number of themes written.
+        """
+        rows = [
+            (
+                theme.id,
+                theme.study_id,
+                theme.label,
+                theme.description,
+                json_dumps(theme.quotes),
+                theme.support,
+                theme.agreement,
+                json_dumps(theme.research_question_ids),
+            )
+            for theme in themes
+        ]
+        self._conn.execute("DELETE FROM themes WHERE study_id = ?", (study_id,))
+        if rows:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO themes"
+                "(id, study_id, label, description, quotes, support, agreement, "
+                "research_question_ids) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+        if commit:
+            self._conn.commit()
+        return len(rows)
+
     def list_by_study(self, study_id: str) -> list[Theme]:
         """Return every theme for a study, ordered by agreement then support.
 
@@ -154,13 +204,16 @@ class ReportStore:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
 
-    def save(self, report: Report) -> str:
+    def save(self, report: Report, *, commit: bool = True) -> str:
         """Insert or replace a single report.
 
         Parameters
         ----------
         report : Report
             Report to persist.
+        commit : bool, optional
+            Commit immediately, by default ``True``. Pass ``False`` to stage the
+            insert inside a larger transaction the caller commits.
 
         Returns
         -------
@@ -172,7 +225,8 @@ class ReportStore:
             "VALUES (?, ?, ?, ?)",
             (report.id, report.study_id, report.markdown, report.created_at),
         )
-        self._conn.commit()
+        if commit:
+            self._conn.commit()
         return report.id
 
     def get(self, report_id: str) -> Report | None:
@@ -202,10 +256,14 @@ class ReportStore:
         Returns
         -------
         Report or None
-            The newest report for the study, or ``None`` if none exist.
+            The newest report for the study, or ``None`` if none exist. Reports
+            created within the same second (``created_at`` is second-precision)
+            are broken by insertion order (``rowid`` descending), so a fast or
+            cached re-run deterministically returns the report written last, not
+            an arbitrary one ordered by random id.
         """
         row = self._conn.execute(
-            "SELECT * FROM reports WHERE study_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+            "SELECT * FROM reports WHERE study_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
             (study_id,),
         ).fetchone()
         return _row_to_report(row) if row is not None else None
