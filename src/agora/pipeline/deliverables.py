@@ -377,7 +377,7 @@ def generate_deliverable(
         instruction.
     panel_stats : dict or None, optional
         Rendered into a panel_stats note stating n personas, coding runs, and
-        the maximum attainable confidence label.
+        the maximum attainable synthetic-panel support tier (a ceiling).
 
     Returns
     -------
@@ -441,11 +441,14 @@ def generate_deliverable(
     if panel_stats is not None:
         n_personas = panel_stats.get("n_personas", len(personas))
         coding_runs = panel_stats.get("coding_runs", "unknown")
-        max_label = panel_stats.get("max_confidence_label", "Medium")
+        max_label = panel_stats.get("max_support_label", "Single panelist")
         prompt += (
-            f"\n\n## Panel stats\n\nThis study drew on {n_personas} personas over "
-            f"{coding_runs} coding runs; the maximum attainable confidence label is "
-            f"{max_label}. Do not claim a higher confidence than this."
+            f"\n\n## Panel stats\n\nThis study drew on {n_personas} synthetic personas over "
+            f"{coding_runs} coding runs; the maximum attainable synthetic-panel support tier is "
+            f"{max_label}. This is a ceiling from panel size, not an observed tier: actual "
+            "field support still requires breadth across personas and stable coder reliability. "
+            "Never claim broader panel support than this ceiling. This is process-internal panel "
+            "breadth, not real-market confidence or validation."
         )
 
     required_keys = _REQUIRED_KEYS.get(kind, ("markdown",))
