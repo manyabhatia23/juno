@@ -1672,3 +1672,42 @@ def test_study_followup_fails_closed_when_guide_not_derived(
         assert [study.id for study in StudyStore(conn).list()] == ["stu_prior"]
     finally:
         conn.close()
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [
+        (0, "No panel signal"),
+        (1, "Single panelist"),
+        (2, "Moderate"),
+        (3, "Broad"),
+        (5, "Broad"),
+    ],
+)
+def test_panel_stats_support_ceiling(count: int, expected: str) -> None:
+    """The panel-stats ceiling maps panel size to readiness support tiers, not confidence."""
+    personas = [Persona(id=f"p{i}", name=f"P{i}", profile=_profile(f"P{i}")) for i in range(count)]
+    stats = cli._panel_stats(personas)
+    assert stats["max_support_label"] == expected
+    assert "max_confidence_label" not in stats
+
+
+def test_icp_prompt_uses_support_tiers_not_confidence() -> None:
+    """The ICP rubric uses the four synthetic-panel support tiers, never High/Medium/Low."""
+    from agora.prompting import UNTRUSTED_RULES, render_prompt
+
+    text = render_prompt(
+        "deliverable_icp",
+        untrusted_rules=UNTRUSTED_RULES,
+        brief="B",
+        personas="P",
+        themes="T",
+        evidence="E",
+        product_name="X",
+    )
+    for tier in ("Single", "Narrow", "Moderate", "Broad"):
+        assert tier in text
+    assert "confidence label" not in text
+    assert "- High:" not in text
+    assert "- Medium:" not in text
+    assert "- Low:" not in text
