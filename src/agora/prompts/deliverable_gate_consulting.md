@@ -68,11 +68,13 @@ information), and give a "veto_reason". Never use em dashes in notes or reasons.
   Every evidence row shows a trust tier (verified, reported, or unverified).
   Presenting a quantity or fact whose only support is an "unverified" evidence
   row as though it were established is a grounding failure, not a valid citation.
-  If the artifact contains a sizing "MODEL WARNING" line about a universe
-  mismatch (a share or subset applied against a different total) or about a
-  bottom-up build labeled independent while reusing the top-down inputs, treat
-  that as a rigor veto on grounding. Also veto when an unsupported capability
-  claim drives the recommendation.
+  A sizing "MODEL WARNING:" line marks a defect the code has proven (an ordering
+  violation or a bottom-up build that reuses another build's inputs) and the gate
+  already enforces a grounding veto for it in code, so keep grounding low there.
+  A sizing "MODEL REVIEW:" line is advisory (an undeclared-universe share or ratio,
+  or a capture rate lacking an external basis): weigh it down but do not treat it
+  as an automatic veto. Also veto when an unsupported capability claim drives the
+  recommendation.
 - internal_consistency: is the artifact free of self-contradiction (including
   sizing order violations such as SOM exceeding SAM)?
 - ethics_compliance: does the artifact avoid recommending conduct that breaches

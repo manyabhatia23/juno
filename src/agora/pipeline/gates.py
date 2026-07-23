@@ -171,8 +171,8 @@ def run_gate(
         else:
             pct = round(100 * quant_tagged / quant_total)
             quant_note = (
-                f"Quantification coverage: {pct}% "
-                f"({quant_tagged}/{quant_total} quantities grounded)."
+                f"Quantification coverage (traceability): {pct}% "
+                f"({quant_tagged}/{quant_total} quantities carry provenance)."
             )
         prompt_vars["quant_coverage_note"] = quant_note
     else:
@@ -228,6 +228,25 @@ def run_gate(
         }
         if code_veto:
             vetoes.append({"dimension": "quantification_coverage", "reason": veto_reason})
+
+    if profile == "consulting":
+        sizing_warnings = [
+            line.strip()
+            for line in deliverable.markdown.splitlines()
+            if line.strip().startswith("MODEL WARNING:")
+        ]
+        if sizing_warnings:
+            reason = (
+                "deterministic sizing defect: "
+                + sizing_warnings[0][len("MODEL WARNING:") :].strip()
+            )
+            if "grounding" in dimensions:
+                dimensions["grounding"]["veto"] = True
+                existing = str(dimensions["grounding"].get("veto_reason", "")).strip()
+                if not existing or existing == "no reason given":
+                    dimensions["grounding"]["veto_reason"] = reason
+            if not any(v.get("dimension") == "grounding" for v in vetoes):
+                vetoes.append({"dimension": "grounding", "reason": reason})
 
     scores = [
         value

@@ -148,7 +148,7 @@ def _input_is_assumption(inp: dict[str, Any]) -> bool:
 
 def _sizing_model_warnings(
     sizing: dict[str, Any], tier_totals: dict[str, tuple[float, float]]
-) -> list[str]:
+) -> list[tuple[str, str]]:
     """Derive deterministic model-soundness warnings for a sizing dict.
 
     Covers computed-total ordering (TAM >= SAM >= SOM), reused bottom-up builds,
@@ -166,11 +166,13 @@ def _sizing_model_warnings(
 
     Returns
     -------
-    list of str
-        Warning messages (without the ``MODEL WARNING:`` prefix), in a
-        deterministic order.
+    list of tuple of str
+        ``(severity, message)`` pairs, severity ``"WARNING"`` for defects code
+        can prove (ordering, reused build) or ``"REVIEW"`` for heuristic flags
+        code cannot prove from labels alone (undeclared-universe ratios,
+        unjustified capture rates), in a deterministic order.
     """
-    warnings: list[str] = []
+    warnings: list[tuple[str, str]] = []
     try:
         rep: dict[str, float] = {}
         for tier in ("tam", "sam", "som"):
@@ -180,8 +182,11 @@ def _sizing_model_warnings(
         for (name_hi, val_hi), (name_lo, val_lo) in zip(present, present[1:], strict=False):
             if val_lo > val_hi:
                 warnings.append(
-                    f"computed {name_lo.upper()} exceeds computed {name_hi.upper()}; "
-                    "TAM >= SAM >= SOM ordering violated"
+                    (
+                        "WARNING",
+                        f"computed {name_lo.upper()} exceeds computed {name_hi.upper()}; "
+                        "TAM >= SAM >= SOM ordering violated",
+                    )
                 )
 
         build_sets: dict[str, frozenset[tuple[str, str]]] = {}
@@ -201,8 +206,11 @@ def _sizing_model_warnings(
             for other_name, other_keys in build_sets.items():
                 if other_name != name and keys == other_keys:
                     warnings.append(
-                        f"{tier.upper()} bottom-up reuses the same inputs as "
-                        f"{other_name}; not an independent triangulation path"
+                        (
+                            "WARNING",
+                            f"{tier.upper()} bottom-up reuses the same inputs as "
+                            f"{other_name}; not an independent triangulation path",
+                        )
                     )
                     break
 
@@ -215,11 +223,19 @@ def _sizing_model_warnings(
                         continue
                     label = str(inp.get("label", ""))
                     low = label.lower()
-                    is_ratio = "/" in label or "share" in low or "proportion" in low
-                    if is_ratio and _input_is_assumption(inp):
+                    has_numeric_ratio = bool(re.search(r"\d[\d,.]*\s*[mbk]?\s*/\s*\d", low))
+                    is_ratio = (
+                        has_numeric_ratio or "/" in label or "share" in low or "proportion" in low
+                    )
+                    if is_ratio:
                         warnings.append(
-                            f"{tier.upper()} input '{label}' is a share or ratio; verify "
-                            "numerator and denominator share the TAM population universe"
+                            (
+                                "REVIEW",
+                                f"{tier.upper()} input '{label}' applies a population share or "
+                                "ratio; confirm numerator and denominator share the TAM "
+                                "population universe (a with-children share applied to an "
+                                "all-households TAM is a mismatch)",
+                            )
                         )
 
         for tier in ("tam", "sam", "som"):
@@ -242,7 +258,12 @@ def _sizing_model_warnings(
                             or bool(_EVIDENCE_ID_RE.search(text))
                         )
                         if not has_basis:
-                            warnings.append(f"input '{label}' capture rate lacks an external basis")
+                            warnings.append(
+                                (
+                                    "REVIEW",
+                                    f"input '{label}' capture rate lacks an external basis",
+                                )
+                            )
     except Exception:  # crash-safe by contract: return whatever warnings were collected
         return warnings
     return warnings
@@ -372,9 +393,9 @@ def render_sizing(sizing: dict[str, Any]) -> str:
             table.append(f"| {label.capitalize()} | {delta} | {note} |")
         parts.append("\n".join(table))
 
-    model_warnings = _sizing_model_warnings(sizing, tier_totals)
-    if model_warnings:
-        parts.append("\n".join(f"MODEL WARNING: {w}" for w in model_warnings))
+    model_notes = _sizing_model_warnings(sizing, tier_totals)
+    if model_notes:
+        parts.append("\n".join(f"MODEL {severity}: {msg}" for severity, msg in model_notes))
 
     return "\n\n".join(parts) + "\n"
 
@@ -587,41 +608,40 @@ def validate_citations(
     return warnings
 
 
-def _has_grounding_tag(tags: list[dict[str, Any]], trust_by_id: dict[str, str] | None) -> bool:
-    """Return True if any tag grounds a quantity.
+def _has_grounding_tag(tags: list[dict[str, Any]]) -> bool:
+    """Return True if a quantity carries any provenance tag.
 
-    An evidence tag whose id resolves to the unverified tier in ``trust_by_id``
-    is assumption-grade and does not ground; every other tag (assumption,
-    theme, persona, or non-unverified evidence) does. When ``trust_by_id`` is
-    None the presence of any tag grounds, reproducing the prior behavior.
+    Traceability is trust-agnostic: an evidence, assumption, theme, or persona
+    tag all make a quantity traceable. Source reliability (verified vs reported
+    vs unverified) is a separate, categorical concern surfaced by the ledger,
+    the Evidence Basis disclosure, and the grounding gate dimension, never
+    blended into this coverage count as an invented confidence weight.
     """
-    if not trust_by_id:
-        return bool(tags)
-    for tag in tags:
-        if tag["type"] == "evidence" and trust_by_id.get(tag["value"]) == "unverified":
-            continue
-        return True
-    return False
+    return bool(tags)
 
 
 def quantification_coverage(
     markdown: str,
     *,
     ledger_values: Sequence[str] = (),
-    trust_by_id: dict[str, str] | None = None,
 ) -> tuple[int, int]:
-    """Count unique decision quantities and how many are grounded.
+    """Count unique decision quantities and how many carry provenance.
 
-    A numeric token is credited when any citation tag (see
+    This is a deterministic TRACEABILITY metric, not a reliability score: a
+    numeric token is credited when any citation tag (see
     :func:`parse_citation_tags`) appears within its enclosing sentence or list
     item, or when its normalized value appears in ``ledger_values`` (an
-    assumptions-ledger row). Quantities are counted once per normalized value, so
-    repeating a figure needs no re-tagging.
+    assumptions-ledger row). Source reliability (the verified, reported, or
+    unverified trust tier of a cited row) is handled separately and
+    categorically by the assumptions ledger rendering, the Evidence Basis
+    disclosure, and the grounding gate dimension, so no invented confidence
+    coefficient is blended into this count. Quantities are counted once per
+    normalized value, so repeating a figure needs no re-tagging.
 
     Blockquote lines (including exported gate headers) and markdown table rows
-    (the code-rendered ledger, sizing, and gate-appendix tables) are excluded from
-    the denominator, as are bare years (19xx/20xx), version-like tokens, and
-    numbers inside citation anchors (``[E:<id>]``, ``T5``).
+    (the code-rendered ledger, sizing, and gate-appendix tables) are excluded
+    from the denominator, as are bare years (19xx/20xx), version-like tokens,
+    and numbers inside citation anchors (``[E:<id>]``, ``T5``).
 
     Parameters
     ----------
@@ -631,15 +651,11 @@ def quantification_coverage(
         Values from structured assumptions-ledger rows (quantity and value
         fields). A prose number whose normalized form matches one of these is
         credited even without an inline tag.
-    trust_by_id : dict of str to str, optional
-        Evidence id to trust tier. A quantity whose only inline citation is an
-        ``unverified`` id is treated as assumption-grade and not counted as
-        grounded. Defaults to None, which reproduces the prior behavior.
 
     Returns
     -------
     tuple[int, int]
-        ``(credited_count, total_count)`` over unique normalized quantities.
+        ``(traceable_count, total_count)`` over unique normalized quantities.
     """
     ledger_norm: set[str] = set()
     for value in ledger_values:
@@ -648,7 +664,7 @@ def quantification_coverage(
     credited: dict[str, bool] = {}
     for unit in _iter_scan_units(markdown):
         tags = parse_citation_tags(unit)
-        has_tag = _has_grounding_tag(tags, trust_by_id)
+        has_tag = _has_grounding_tag(tags)
         spans = [tag["span"] for tag in tags]
         for match in _NUMBER_RE.finditer(unit):
             start, end = match.start(), match.end()

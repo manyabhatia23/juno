@@ -480,3 +480,76 @@ def test_gate_unknown_ethics_excluded_from_mean() -> None:
     # The seven known dims average to 80; the unknown eighth is excluded, not zeroed.
     assert verdict["composite"] == 80
     assert verdict["verdict"] == "PASS"
+
+
+def test_run_gate_coverage_is_traceability_not_reliability() -> None:
+    """The gate's quantification dimension measures traceability, trust-agnostic.
+
+    A quantity that carries any provenance tag is covered regardless of the
+    cited row's trust tier. Reliability (unverified fixtures should not read as
+    fact) is enforced categorically elsewhere: the ledger renders unverified
+    sources distinctly, the Evidence Basis section discloses the trust mix, and
+    the grounding dimension vetoes presenting unverified-only quantities as fact.
+    """
+    markdown = "## TAM\nThe market is worth $4.53B in 2025 [E:e1].\n"
+    deliverable = Deliverable(
+        id="del_ms1", kind="market_sizing", markdown=markdown, meta={"assumptions": []}
+    )
+    unverified = Evidence(id="e1", source_type="upload", text="market note", url=None)
+    llm = FakeLLM([_consulting_dims()])
+    result = run_gate(
+        llm, deliverable, themes=[], personas=[], brief=_brief(), evidence=[unverified]
+    )
+    assert result["dimensions"]["quantification_coverage"]["score"] == 100
+
+    bare = "## TAM\nThe market is worth $4.53B in 2025.\n"
+    deliverable_bare = Deliverable(
+        id="del_ms2", kind="market_sizing", markdown=bare, meta={"assumptions": []}
+    )
+    llm2 = FakeLLM([_consulting_dims()])
+    result2 = run_gate(llm2, deliverable_bare, themes=[], personas=[], brief=_brief(), evidence=[])
+    assert result2["dimensions"]["quantification_coverage"]["score"] == 0
+
+
+def test_run_gate_blocks_on_deterministic_sizing_model_warning() -> None:
+    """A code-proven MODEL WARNING forces a grounding veto regardless of model scores."""
+    markdown = (
+        "## SOM\nCapture is $90M [E:e1].\n\n"
+        "MODEL WARNING: SAM bottom-up reuses the same inputs as TAM bottom-up; "
+        "not an independent triangulation path\n"
+    )
+    deliverable = Deliverable(
+        id="del_w", kind="market_sizing", markdown=markdown, meta={"assumptions": []}
+    )
+    ev = Evidence(id="e1", source_type="upload", text="note", url=None)
+    llm = FakeLLM([_consulting_dims()])
+    result = run_gate(llm, deliverable, themes=[], personas=[], brief=_brief(), evidence=[ev])
+    assert any(
+        v["dimension"] == "grounding" and "deterministic sizing defect" in v["reason"]
+        for v in result["vetoes"]
+    )
+    assert result["composite"] <= 59
+    assert result["verdict"] == "BLOCK"
+
+
+def test_run_gate_review_alone_does_not_block() -> None:
+    """A MODEL REVIEW line is advisory only and does not force a deterministic veto."""
+    markdown = (
+        "## SAM\nThe market is worth $4.5B [E:e1].\n\n"
+        "MODEL REVIEW: SAM input applies a population share or ratio; confirm "
+        "numerator and denominator share the TAM population universe\n"
+    )
+    deliverable = Deliverable(
+        id="del_r", kind="market_sizing", markdown=markdown, meta={"assumptions": []}
+    )
+    ev = Evidence(
+        id="e1",
+        source_type="report",
+        text="note",
+        url="https://example.gov/report",
+        meta={"trust": "verified"},
+    )
+    llm = FakeLLM([_consulting_dims()])
+    result = run_gate(llm, deliverable, themes=[], personas=[], brief=_brief(), evidence=[ev])
+    assert not any("deterministic sizing defect" in v["reason"] for v in result["vetoes"])
+    assert result["verdict"] == "PASS"
