@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS studies(
   persona_ids TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'created',
   created_at TEXT NOT NULL,
-  meta TEXT NOT NULL DEFAULT '{}'
+  meta TEXT NOT NULL DEFAULT '{}',
+  research_questions TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS transcripts(
   id TEXT PRIMARY KEY,
@@ -74,7 +75,8 @@ CREATE TABLE IF NOT EXISTS themes(
   description TEXT NOT NULL DEFAULT '',
   quotes TEXT NOT NULL DEFAULT '[]',
   support INTEGER NOT NULL DEFAULT 0,
-  agreement REAL NOT NULL DEFAULT 0.0
+  agreement REAL NOT NULL DEFAULT 0.0,
+  research_question_ids TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS reports(
   id TEXT PRIMARY KEY,
@@ -143,6 +145,34 @@ CREATE INDEX IF NOT EXISTS idx_validations_project ON validations(project_id);
 """
 
 
+# Columns introduced after the initial schema, added idempotently on open.
+# Table and column names come from this fixed internal tuple, never user input,
+# so the interpolated DDL below carries no injection surface.
+_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
+    ("studies", "research_questions", "TEXT NOT NULL DEFAULT '[]'"),
+    ("themes", "research_question_ids", "TEXT NOT NULL DEFAULT '[]'"),
+)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after a project database was first created.
+
+    ``executescript(_DDL)`` only creates missing tables; it never alters an
+    existing one. Each entry adds its column when absent, so older project
+    databases gain new fields on the next open without losing data. The check
+    is idempotent: a column already present is skipped.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open connection whose schema may predate a newer column.
+    """
+    for table, column, decl in _MIGRATIONS:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
 def connect(db_path: str | Path) -> sqlite3.Connection:
     """Open (and initialize) the project database.
 
@@ -167,6 +197,7 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.executescript(_DDL)
+    _migrate(conn)
     conn.commit()
     return conn
 

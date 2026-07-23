@@ -41,8 +41,9 @@ class StudyStore:
             The same study instance, for call chaining.
         """
         self.conn.execute(
-            "INSERT INTO studies(id, kind, goal, guide, persona_ids, status, created_at, meta) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO studies"
+            "(id, kind, goal, guide, persona_ids, status, created_at, meta, research_questions) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 study.id,
                 study.kind,
@@ -52,6 +53,7 @@ class StudyStore:
                 study.status,
                 study.created_at,
                 json_dumps(study.meta),
+                json_dumps(study.research_questions),
             ),
         )
         self.conn.commit()
@@ -121,6 +123,7 @@ class StudyStore:
             status=row["status"],
             created_at=row["created_at"],
             meta=json_loads(row["meta"], {}),
+            research_questions=json_loads(row["research_questions"], []),
         )
 
 
