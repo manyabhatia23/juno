@@ -483,19 +483,23 @@ def test_render_ledger_trust_backward_compatible():
     assert "unverified source" not in reported
 
 
-def test_quantification_unverified_only_citation_not_grounded():
-    """A quantity whose only citation is an unverified id is not counted grounded."""
+def test_quantification_coverage_is_trust_agnostic_traceability():
+    """Coverage measures traceability, not reliability: any tagged quantity counts.
+
+    Source reliability (verified vs reported vs unverified) is handled separately
+    and categorically by the ledger, the Evidence Basis disclosure, and the
+    grounding gate dimension, never blended into this coverage count.
+    """
     md = "The market is 5000 buyers [E:e1]."
     assert assumptions.quantification_coverage(md) == (1, 1)
-    assert assumptions.quantification_coverage(md, trust_by_id={"e1": "unverified"}) == (0, 1)
-    assert assumptions.quantification_coverage(md, trust_by_id={"e1": "reported"}) == (1, 1)
+    bare = "The market is 5000 buyers."
+    assert assumptions.quantification_coverage(bare) == (0, 1)
 
 
-def test_quantification_assumption_tag_still_grounds_with_unverified():
-    """An assumption tag grounds a quantity even beside an unverified evidence cite."""
-    md = "The market is 5000 buyers [E:e1] [assumption: modeled from panel]."
-    tagged, total = assumptions.quantification_coverage(md, trust_by_id={"e1": "unverified"})
-    assert (tagged, total) == (1, 1)
+def test_quantification_assumption_tag_grounds_quantity():
+    """An explicit assumption tag makes a quantity traceable."""
+    md = "The market is 5000 buyers [assumption: modeled from panel]."
+    assert assumptions.quantification_coverage(md) == (1, 1)
 
 
 def test_render_sizing_warns_on_ordering_violation():
@@ -546,8 +550,8 @@ def test_render_sizing_warns_on_reused_bottom_up():
     assert "not an independent triangulation path" in result
 
 
-def test_render_sizing_warns_on_share_ratio_input():
-    """A SAM share or ratio input on an assumption basis warns about universe mismatch."""
+def test_render_sizing_reviews_share_ratio_input():
+    """A SAM share or ratio input emits a non-veto MODEL REVIEW about universe match."""
     sizing = {
         "sam": {
             "top_down": {
@@ -565,7 +569,8 @@ def test_render_sizing_warns_on_share_ratio_input():
         }
     }
     result = assumptions.render_sizing(sizing)
-    assert "verify numerator and denominator share the TAM population universe" in result
+    assert "MODEL REVIEW:" in result
+    assert "confirm numerator and denominator share the TAM population universe" in result
 
 
 def test_render_sizing_warns_on_baseless_capture_rate():
@@ -583,7 +588,7 @@ def test_render_sizing_warns_on_baseless_capture_rate():
         }
     }
     result = assumptions.render_sizing(sizing)
-    assert "capture rate lacks an external basis" in result
+    assert "MODEL REVIEW: input 'SOM capture rate' capture rate lacks an external basis" in result
 
 
 def test_render_sizing_capture_rate_with_external_basis_is_clean():
@@ -631,3 +636,49 @@ def test_lint_artifact_disclosed_program_not_flagged():
     md = "## Plan\nRun a disclosed tester program with published methodology."
     warnings = assumptions.lint_artifact(md)
     assert not any("astroturf" in w for w in warnings)
+
+
+def test_render_sizing_regression_meal_kit_universe_defect():
+    """Reproduce the $11B TAM / 14M-of-34M SAM share / reused-build demo defect.
+
+    The with-children household share applied to an all-households TAM is a
+    universe mismatch (MODEL REVIEW), and a bottom-up build that reuses another
+    build's exact inputs is a proven non-independent path (MODEL WARNING).
+    """
+    shared_inputs = [
+        {"label": "Target households", "value": 14000000, "source": "E:ev_market"},
+        {"label": "Penetration", "value": 0.09, "source": "assumption: midpoint"},
+        {"label": "Annual spend", "value": 3120, "source": "E:ev_market"},
+    ]
+    sizing = {
+        "tam": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {"label": "US meal-kit market", "value": 11000000000, "source": "E:ev_market"}
+                ],
+                "total_label": "TAM",
+            },
+            "bottom_up": {"formula": "product", "inputs": shared_inputs, "total_label": "TAM"},
+        },
+        "sam": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {"label": "US meal-kit market", "value": 11000000000, "source": "E:ev_market"},
+                    {
+                        "label": "With-children household share (14M/34M)",
+                        "value": 0.41,
+                        "source": "assumption: 14M of 34M based on E:ev_market",
+                    },
+                ],
+                "total_label": "SAM",
+            },
+            "bottom_up": {"formula": "product", "inputs": shared_inputs, "total_label": "SAM"},
+        },
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "MODEL REVIEW:" in result
+    assert "share or ratio" in result
+    assert "MODEL WARNING:" in result
+    assert "reuses the same inputs" in result
