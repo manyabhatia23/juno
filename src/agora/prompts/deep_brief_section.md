@@ -35,3 +35,4 @@ Write only the "{{section}}" section. Format rules:
   4. Keep claims grounded in the evidence; do not speculate beyond it.
   5. Do not restate the executive summary or repeat what other sections cover;
      contribute only analysis specific to "{{section}}".
+  6. Never use em dashes; use commas, colons, parentheses, or a spaced hyphen.

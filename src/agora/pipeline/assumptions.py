@@ -17,6 +17,15 @@ _PERCENT_RE = r"\d+(?:\.\d+)?\s?%"
 _BARE_NUMBER_RE = r"(?<![A-Za-z\d._])\d[\d,]*(?:\.\d+)?"
 _NUMBER_RE = re.compile(f"{_CURRENCY_RE}|{_PERCENT_RE}|{_BARE_NUMBER_RE}")
 _YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
+_EVIDENCE_ID_RE = re.compile(r"\bE:\s*([A-Za-z0-9_.\-]+)")
+_ASTROTURF_PATTERNS = (
+    re.compile(r"seed.{0,40}(?:unaffiliated|independent|organic|grassroots)", re.IGNORECASE),
+    re.compile(r"(?:unaffiliated|independent|organic|grassroots).{0,40}seed", re.IGNORECASE),
+    re.compile(r"without company outreach", re.IGNORECASE),
+    re.compile(r"appear independent", re.IGNORECASE),
+    re.compile(r"astroturf", re.IGNORECASE),
+    re.compile(r"fake review", re.IGNORECASE),
+)
 
 
 def _normalize_number(token: str) -> str:
@@ -51,7 +60,20 @@ def _iter_scan_units(markdown: str) -> Iterator[str]:
                     yield sentence
 
 
-def render_ledger(assumptions: list[dict[str, Any]]) -> str:
+def _unverified_citation_id(citation: str, trust_by_id: dict[str, str] | None) -> str | None:
+    """Return the first evidence id in ``citation`` mapped to the unverified tier."""
+    if not trust_by_id:
+        return None
+    for match in _EVIDENCE_ID_RE.finditer(citation):
+        eid = match.group(1)
+        if trust_by_id.get(eid) == "unverified":
+            return eid
+    return None
+
+
+def render_ledger(
+    assumptions: list[dict[str, Any]], *, trust_by_id: dict[str, str] | None = None
+) -> str:
     """Render the Assumptions Ledger as a markdown table.
 
     Parameters
@@ -59,6 +81,11 @@ def render_ledger(assumptions: list[dict[str, Any]]) -> str:
     assumptions : list of dict
         Each dict must have keys ``quantity``, ``value``, ``basis``,
         ``citation``, ``assumption_text``, and ``sensitivity``.
+    trust_by_id : dict of str to str, optional
+        Evidence id to trust tier. When a ``basis="source"`` row cites an
+        ``unverified`` id, its Source cell is rendered as user-supplied and
+        unconfirmed instead of a confirmed source. Defaults to None, which
+        reproduces the prior output.
 
     Returns
     -------
@@ -87,7 +114,14 @@ def render_ledger(assumptions: list[dict[str, Any]]) -> str:
         basis = a.get("basis", "")
         if basis == "source":
             citation = str(a.get("citation", "")).strip()
-            source = citation.replace("|", "\\|") if citation else "MISSING BASIS"
+            if not citation:
+                source = "MISSING BASIS"
+            else:
+                unverified_id = _unverified_citation_id(citation, trust_by_id)
+                if unverified_id:
+                    source = f"unverified source E:{unverified_id} (user-supplied, unconfirmed)"
+                else:
+                    source = citation.replace("|", "\\|")
         else:
             assumption_text = str(a.get("assumption_text", "")).strip()
             if assumption_text:
@@ -100,6 +134,120 @@ def render_ledger(assumptions: list[dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _norm_input_key(inp: dict[str, Any]) -> tuple[str, str]:
+    """Return a normalized (label, value) key for build-input comparison."""
+    label = str(inp.get("label", "")).strip().lower()
+    value = _normalize_number(str(inp.get("value", "")))
+    return (label, value)
+
+
+def _input_is_assumption(inp: dict[str, Any]) -> bool:
+    """Return True when an input carries no evidence id in its source (assumption basis)."""
+    return not bool(_EVIDENCE_ID_RE.search(str(inp.get("source", ""))))
+
+
+def _sizing_model_warnings(
+    sizing: dict[str, Any], tier_totals: dict[str, tuple[float, float]]
+) -> list[str]:
+    """Derive deterministic model-soundness warnings for a sizing dict.
+
+    Covers computed-total ordering (TAM >= SAM >= SOM), reused bottom-up builds,
+    share or ratio inputs on an assumption basis (universe-mismatch risk), and
+    capture or conversion rate inputs lacking an external basis. Never raises on
+    missing or malformed fields; on any internal error it returns the warnings
+    collected so far.
+
+    Parameters
+    ----------
+    sizing : dict
+        The structured sizing dict passed to :func:`render_sizing`.
+    tier_totals : dict of str to tuple of float
+        Per-tier ``(top_down, bottom_up)`` computed totals.
+
+    Returns
+    -------
+    list of str
+        Warning messages (without the ``MODEL WARNING:`` prefix), in a
+        deterministic order.
+    """
+    warnings: list[str] = []
+    try:
+        rep: dict[str, float] = {}
+        for tier in ("tam", "sam", "som"):
+            top_val, bot_val = tier_totals.get(tier, (0.0, 0.0))
+            rep[tier] = top_val if top_val > 0 else bot_val
+        present = [(t, rep[t]) for t in ("tam", "sam", "som") if rep[t] > 0]
+        for (name_hi, val_hi), (name_lo, val_lo) in zip(present, present[1:], strict=False):
+            if val_lo > val_hi:
+                warnings.append(
+                    f"computed {name_lo.upper()} exceeds computed {name_hi.upper()}; "
+                    "TAM >= SAM >= SOM ordering violated"
+                )
+
+        build_sets: dict[str, frozenset[tuple[str, str]]] = {}
+        for tier in ("tam", "sam", "som"):
+            block = sizing.get(tier, {}) or {}
+            for role in ("top_down", "bottom_up"):
+                build = block.get(role, {}) or {}
+                inputs = build.get("inputs", []) or []
+                keys = frozenset(_norm_input_key(inp) for inp in inputs if isinstance(inp, dict))
+                if keys:
+                    build_sets[f"{tier.upper()} {role.replace('_', '-')}"] = keys
+        for tier in ("tam", "sam", "som"):
+            name = f"{tier.upper()} bottom-up"
+            keys = build_sets.get(name)
+            if not keys:
+                continue
+            for other_name, other_keys in build_sets.items():
+                if other_name != name and keys == other_keys:
+                    warnings.append(
+                        f"{tier.upper()} bottom-up reuses the same inputs as "
+                        f"{other_name}; not an independent triangulation path"
+                    )
+                    break
+
+        for tier in ("sam", "som"):
+            block = sizing.get(tier, {}) or {}
+            for role in ("top_down", "bottom_up"):
+                build = block.get(role, {}) or {}
+                for inp in build.get("inputs", []) or []:
+                    if not isinstance(inp, dict):
+                        continue
+                    label = str(inp.get("label", ""))
+                    low = label.lower()
+                    is_ratio = "/" in label or "share" in low or "proportion" in low
+                    if is_ratio and _input_is_assumption(inp):
+                        warnings.append(
+                            f"{tier.upper()} input '{label}' is a share or ratio; verify "
+                            "numerator and denominator share the TAM population universe"
+                        )
+
+        for tier in ("tam", "sam", "som"):
+            block = sizing.get(tier, {}) or {}
+            for role in ("top_down", "bottom_up"):
+                build = block.get(role, {}) or {}
+                for inp in build.get("inputs", []) or []:
+                    if not isinstance(inp, dict):
+                        continue
+                    label = str(inp.get("label", ""))
+                    low = label.lower()
+                    if ("capture" in low or "rate" in low) and _input_is_assumption(inp):
+                        text = " ".join(
+                            str(inp.get(key, ""))
+                            for key in ("source", "assumption", "assumption_text")
+                        ).lower()
+                        has_basis = (
+                            "benchmark" in text
+                            or "based on" in text
+                            or bool(_EVIDENCE_ID_RE.search(text))
+                        )
+                        if not has_basis:
+                            warnings.append(f"input '{label}' capture rate lacks an external basis")
+    except Exception:  # crash-safe by contract: return whatever warnings were collected
+        return warnings
+    return warnings
+
+
 def render_sizing(sizing: dict[str, Any]) -> str:
     """Compute and render TAM/SAM/SOM sizing with top-down/bottom-up triangulation.
 
@@ -110,6 +258,12 @@ def render_sizing(sizing: dict[str, Any]) -> str:
     top-down and bottom-up TAM totals is computed; when it exceeds 15% a warning
     line is appended. A Bear/Base/Bull scenario table is rendered from
     ``scenarios``.
+
+    Deterministic ``MODEL WARNING:`` lines are appended for model-soundness
+    defects: a computed TAM >= SAM >= SOM ordering violation, a bottom-up build
+    that reuses another build's inputs, a SAM or SOM share/ratio input on an
+    assumption basis (universe-mismatch risk), and a capture or conversion rate
+    input lacking an external basis. This never raises on missing fields.
 
     Parameters
     ----------
@@ -217,6 +371,10 @@ def render_sizing(sizing: dict[str, Any]) -> str:
             note = str(sc.get("result_note", "")).replace("|", "\\|").replace("\n", " ")
             table.append(f"| {label.capitalize()} | {delta} | {note} |")
         parts.append("\n".join(table))
+
+    model_warnings = _sizing_model_warnings(sizing, tier_totals)
+    if model_warnings:
+        parts.append("\n".join(f"MODEL WARNING: {w}" for w in model_warnings))
 
     return "\n\n".join(parts) + "\n"
 
@@ -429,7 +587,29 @@ def validate_citations(
     return warnings
 
 
-def quantification_coverage(markdown: str, *, ledger_values: Sequence[str] = ()) -> tuple[int, int]:
+def _has_grounding_tag(tags: list[dict[str, Any]], trust_by_id: dict[str, str] | None) -> bool:
+    """Return True if any tag grounds a quantity.
+
+    An evidence tag whose id resolves to the unverified tier in ``trust_by_id``
+    is assumption-grade and does not ground; every other tag (assumption,
+    theme, persona, or non-unverified evidence) does. When ``trust_by_id`` is
+    None the presence of any tag grounds, reproducing the prior behavior.
+    """
+    if not trust_by_id:
+        return bool(tags)
+    for tag in tags:
+        if tag["type"] == "evidence" and trust_by_id.get(tag["value"]) == "unverified":
+            continue
+        return True
+    return False
+
+
+def quantification_coverage(
+    markdown: str,
+    *,
+    ledger_values: Sequence[str] = (),
+    trust_by_id: dict[str, str] | None = None,
+) -> tuple[int, int]:
     """Count unique decision quantities and how many are grounded.
 
     A numeric token is credited when any citation tag (see
@@ -451,6 +631,10 @@ def quantification_coverage(markdown: str, *, ledger_values: Sequence[str] = ())
         Values from structured assumptions-ledger rows (quantity and value
         fields). A prose number whose normalized form matches one of these is
         credited even without an inline tag.
+    trust_by_id : dict of str to str, optional
+        Evidence id to trust tier. A quantity whose only inline citation is an
+        ``unverified`` id is treated as assumption-grade and not counted as
+        grounded. Defaults to None, which reproduces the prior behavior.
 
     Returns
     -------
@@ -464,7 +648,7 @@ def quantification_coverage(markdown: str, *, ledger_values: Sequence[str] = ())
     credited: dict[str, bool] = {}
     for unit in _iter_scan_units(markdown):
         tags = parse_citation_tags(unit)
-        has_tag = bool(tags)
+        has_tag = _has_grounding_tag(tags, trust_by_id)
         spans = [tag["span"] for tag in tags]
         for match in _NUMBER_RE.finditer(unit):
             start, end = match.start(), match.end()
@@ -505,6 +689,10 @@ def lint_artifact(
     (verified, proven, guaranteed) outside citation tags; bare ``[n]`` markers
     carried over from a brief; assumptions-ledger rows rendered ``MISSING BASIS``;
     and unresolved citation tags via :func:`validate_citations`.
+    An astroturf and undisclosed-endorsement heuristic also scans the joined
+    non-blockquote text for a "seed" recommendation near words like
+    "unaffiliated" or "independent", and for phrases such as "without company
+    outreach", "appear independent", "astroturf", or "fake review".
 
     Parameters
     ----------
@@ -550,6 +738,13 @@ def lint_artifact(
                 f"Line {i}: assumptions ledger row missing its basis "
                 "(source citation or assumption text)."
             )
+
+    scan_text = " ".join(line for line in markdown.split("\n") if not line.lstrip().startswith(">"))
+    if any(pattern.search(scan_text) for pattern in _ASTROTURF_PATTERNS):
+        warnings.append(
+            "possible undisclosed-endorsement or astroturf recommendation; "
+            "require disclosed testers and published methodology"
+        )
 
     warnings.extend(
         validate_citations(

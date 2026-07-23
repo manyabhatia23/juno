@@ -33,6 +33,14 @@ theme quote; never claim a benefit you cannot support from a theme.
 Every proof point must carry a (theme: LABEL) citation. Do not use em dashes. Do
 not invent quotes; use only the verbatim quotes shown in the themes.
 
+## Compliance
+
+Any recommendation involving third-party proof, reviews, influencers,
+testimonials, or user-generated content MUST use openly disclosed independent
+testers, require publication of the testing methodology, and publish negative
+results. NEVER recommend seeding or amplifying content that is designed to
+appear independent while concealing company involvement or sponsorship.
+
 ## Output format
 
 Return one JSON object: {"markdown": "the full messaging document as markdown"}

@@ -2,7 +2,7 @@
 
 :func:`run_gate` scores a drafted deliverable across multiple dimensions in a single
 LLM call (``role="analyst"``) using profile-specific dimension sets: a 5-dimension
-marketing profile for user-facing artifacts, or a 7-dimension consulting profile for
+marketing profile for user-facing artifacts, or an 8-dimension consulting profile for
 exec memos and market analyses. The gate mechanics (a single veto caps the composite
 at 59, two or more vetoes force BLOCK regardless of scores, and a dimension absent
 from the model output is recorded as unknown and excluded from the mean rather than
@@ -36,6 +36,7 @@ DIMENSIONS_BY_PROFILE: dict[str, tuple[str, ...]] = {
         "assumption_transparency",
         "grounding",
         "internal_consistency",
+        "ethics_compliance",
     ),
 }
 

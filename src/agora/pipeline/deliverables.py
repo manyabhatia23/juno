@@ -26,6 +26,7 @@ import hashlib
 import sqlite3
 from collections.abc import Sequence
 
+from agora import provenance
 from agora.llm.base import LLM
 from agora.pipeline import assumptions
 from agora.pipeline.analysis import code_transcripts, saturation_curve
@@ -218,14 +219,17 @@ def render_evidence(evidence: Sequence) -> str:
         if len(text) > snippet_chars:
             text = text[:snippet_chars].rstrip() + " ..."
         title = f" {item.title.strip()}:" if item.title else ""
-        lines.append(f"[E:{item.id}]{title} {text}")
+        tier = provenance.evidence_trust(item)
+        lines.append(f"[E:{item.id}]{title} {text} | trust: {tier}")
     return "\n\n".join(lines)
 
 
 _CONSULTING_KINDS = ("exec_memo", "market_sizing", "competitive_landscape")
 
 
-def _assemble_structured(kind: str, written: dict, markdown: str) -> str:
+def _assemble_structured(
+    kind: str, written: dict, markdown: str, *, trust_by_id: dict[str, str] | None = None
+) -> str:
     """Append code-rendered structured sections at the fixed skeleton positions.
 
     Parameters
@@ -245,8 +249,8 @@ def _assemble_structured(kind: str, written: dict, markdown: str) -> str:
     if kind == "exec_memo":
         assumptions_data = written.get("assumptions", [])
         if assumptions_data:
-            markdown += (
-                f"\n\n## Assumptions Ledger\n\n{assumptions.render_ledger(assumptions_data)}"
+            markdown += "\n\n## Assumptions Ledger\n\n" + assumptions.render_ledger(
+                assumptions_data, trust_by_id=trust_by_id
             )
     elif kind == "market_sizing":
         sizing_data = written.get("sizing", {})
@@ -254,8 +258,8 @@ def _assemble_structured(kind: str, written: dict, markdown: str) -> str:
         if sizing_data:
             markdown += f"\n\n{assumptions.render_sizing(sizing_data)}"
         if assumptions_data:
-            markdown += (
-                f"\n\n## Assumptions Ledger\n\n{assumptions.render_ledger(assumptions_data)}"
+            markdown += "\n\n## Assumptions Ledger\n\n" + assumptions.render_ledger(
+                assumptions_data, trust_by_id=trust_by_id
             )
     elif kind == "competitive_landscape":
         positioning_map = written.get("positioning_map", {})
@@ -269,8 +273,8 @@ def _assemble_structured(kind: str, written: dict, markdown: str) -> str:
         if battlecards_data:
             markdown += f"\n\n## Battlecards\n\n{assumptions.render_battlecards(battlecards_data)}"
         if assumptions_data:
-            markdown += (
-                f"\n\n## Assumptions Ledger\n\n{assumptions.render_ledger(assumptions_data)}"
+            markdown += "\n\n## Assumptions Ledger\n\n" + assumptions.render_ledger(
+                assumptions_data, trust_by_id=trust_by_id
             )
     return markdown
 
@@ -457,7 +461,8 @@ def generate_deliverable(
     # so the initial and retry paths produce identical structure.
     citation_warnings: list[str] = []
     if kind in _CONSULTING_KINDS and isinstance(written, dict):
-        markdown = _assemble_structured(kind, written, markdown)
+        trust_map = provenance.trust_by_id(evidence)
+        markdown = _assemble_structured(kind, written, markdown, trust_by_id=trust_map)
         markdown = _append_evidence_map(markdown, evidence, themes, personas)
 
         theme_labels = tuple(t.label for t in themes)
@@ -476,7 +481,7 @@ def generate_deliverable(
             markdown = ""
             if isinstance(written, dict):
                 markdown = str(written.get("markdown", "")).strip()
-                markdown = _assemble_structured(kind, written, markdown)
+                markdown = _assemble_structured(kind, written, markdown, trust_by_id=trust_map)
                 markdown = _append_evidence_map(markdown, evidence, themes, personas)
             citation_warnings = assumptions.lint_artifact(
                 markdown,
@@ -493,8 +498,20 @@ def generate_deliverable(
         if isinstance(raw_assumptions, list):
             writer_assumptions = raw_assumptions
 
-    # Append limitations
-    markdown = f"{markdown}\n\n{LIMITATIONS_MD.strip()}\n"
+    # Append an Evidence Basis disclosure (consulting kinds) then limitations.
+    if kind in _CONSULTING_KINDS:
+        basis_note = provenance.evidence_basis_note(evidence)
+        markdown += f"\n\n## Evidence Basis\n\n{basis_note}\n"
+        limitations = LIMITATIONS_MD.strip()
+        if provenance.summarize_trust(evidence).get("unverified", 0) > 0:
+            limitations += (
+                "\n\nThe evidence base for this analysis includes unverified, "
+                "user-supplied material; treat any quantity resting on it as an "
+                "assumption to validate, not a confirmed fact."
+            )
+        markdown = f"{markdown}\n\n{limitations}\n"
+    else:
+        markdown = f"{markdown}\n\n{LIMITATIONS_MD.strip()}\n"
 
     return Deliverable(
         id=new_id("del"),

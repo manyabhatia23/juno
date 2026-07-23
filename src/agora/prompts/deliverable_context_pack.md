@@ -42,6 +42,14 @@ theme quotes below, each attributed as (theme: LABEL). Do not paraphrase in that
 section. Elsewhere, cite claims as (theme: LABEL) or (persona: NAME), and write
 "Not evidenced" for anything the research does not cover. Do not use em dashes.
 
+## Compliance
+
+Any recommendation involving third-party proof, reviews, influencers,
+testimonials, or user-generated content MUST use openly disclosed independent
+testers, require publication of the testing methodology, and publish negative
+results. NEVER recommend seeding or amplifying content that is designed to
+appear independent while concealing company involvement or sponsorship.
+
 ## Output format
 
 Return one JSON object: {"markdown": "the full context pack as markdown"}

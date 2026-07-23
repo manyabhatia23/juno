@@ -447,3 +447,187 @@ def test_regression_sonnet_memo_paragraph():
         persona_names=("Rachel Chen-Williams",),
     )
     assert warnings == []
+
+
+def test_render_ledger_marks_unverified_source():
+    """A source row citing an unverified id is rendered as user-supplied and unconfirmed."""
+    data = [
+        {
+            "quantity": "TAM",
+            "value": "$1B",
+            "basis": "source",
+            "citation": "E:e1",
+            "assumption_text": "",
+            "sensitivity": "Low",
+        }
+    ]
+    result = assumptions.render_ledger(data, trust_by_id={"e1": "unverified"})
+    assert "unverified source E:e1 (user-supplied, unconfirmed)" in result
+
+
+def test_render_ledger_trust_backward_compatible():
+    """Without trust info, or for a reported id, the citation renders verbatim."""
+    data = [
+        {
+            "quantity": "TAM",
+            "value": "$1B",
+            "basis": "source",
+            "citation": "E:e1",
+            "assumption_text": "",
+            "sensitivity": "Low",
+        }
+    ]
+    assert "| TAM | $1B | E:e1 | Low |" in assumptions.render_ledger(data)
+    reported = assumptions.render_ledger(data, trust_by_id={"e1": "reported"})
+    assert "| TAM | $1B | E:e1 | Low |" in reported
+    assert "unverified source" not in reported
+
+
+def test_quantification_unverified_only_citation_not_grounded():
+    """A quantity whose only citation is an unverified id is not counted grounded."""
+    md = "The market is 5000 buyers [E:e1]."
+    assert assumptions.quantification_coverage(md) == (1, 1)
+    assert assumptions.quantification_coverage(md, trust_by_id={"e1": "unverified"}) == (0, 1)
+    assert assumptions.quantification_coverage(md, trust_by_id={"e1": "reported"}) == (1, 1)
+
+
+def test_quantification_assumption_tag_still_grounds_with_unverified():
+    """An assumption tag grounds a quantity even beside an unverified evidence cite."""
+    md = "The market is 5000 buyers [E:e1] [assumption: modeled from panel]."
+    tagged, total = assumptions.quantification_coverage(md, trust_by_id={"e1": "unverified"})
+    assert (tagged, total) == (1, 1)
+
+
+def test_render_sizing_warns_on_ordering_violation():
+    """A computed SAM larger than TAM triggers an ordering MODEL WARNING."""
+    sizing = {
+        "tam": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {"label": "x", "value": 10, "source": "E:1"},
+                    {"label": "y", "value": 10, "source": "E:2"},
+                ],
+                "total_label": "TAM",
+            },
+            "bottom_up": {"formula": "product", "inputs": [], "total_label": "TAM"},
+        },
+        "sam": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {"label": "a", "value": 100, "source": "E:3"},
+                    {"label": "b", "value": 10, "source": "E:4"},
+                ],
+                "total_label": "SAM",
+            },
+            "bottom_up": {"formula": "product", "inputs": [], "total_label": "SAM"},
+        },
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "MODEL WARNING:" in result
+    assert "TAM >= SAM >= SOM ordering violated" in result
+
+
+def test_render_sizing_warns_on_reused_bottom_up():
+    """A bottom-up build reusing another build's inputs is flagged as not independent."""
+    inputs = [
+        {"label": "Households", "value": 14000000, "source": "E:1"},
+        {"label": "Price", "value": 100, "source": "E:2"},
+    ]
+    sizing = {
+        "tam": {
+            "top_down": {"formula": "product", "inputs": inputs, "total_label": "TAM"},
+            "bottom_up": {"formula": "product", "inputs": inputs, "total_label": "TAM"},
+        }
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "TAM bottom-up reuses the same inputs as TAM top-down" in result
+    assert "not an independent triangulation path" in result
+
+
+def test_render_sizing_warns_on_share_ratio_input():
+    """A SAM share or ratio input on an assumption basis warns about universe mismatch."""
+    sizing = {
+        "sam": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {
+                        "label": "With-children share (14M/34M)",
+                        "value": 0.41,
+                        "source": "assumption: household ratio",
+                    }
+                ],
+                "total_label": "SAM",
+            },
+            "bottom_up": {"formula": "product", "inputs": [], "total_label": "SAM"},
+        }
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "verify numerator and denominator share the TAM population universe" in result
+
+
+def test_render_sizing_warns_on_baseless_capture_rate():
+    """A capture rate on an assumption basis with no external basis token is flagged."""
+    sizing = {
+        "som": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {"label": "SOM capture rate", "value": 0.02, "source": "assumption: chosen"}
+                ],
+                "total_label": "SOM",
+            },
+            "bottom_up": {"formula": "product", "inputs": [], "total_label": "SOM"},
+        }
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "capture rate lacks an external basis" in result
+
+
+def test_render_sizing_capture_rate_with_external_basis_is_clean():
+    """A capture rate citing a benchmark basis produces no capture-rate warning."""
+    sizing = {
+        "som": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {
+                        "label": "capture rate",
+                        "value": 0.02,
+                        "source": "assumption: based on industry benchmark",
+                    }
+                ],
+                "total_label": "SOM",
+            },
+            "bottom_up": {"formula": "product", "inputs": [], "total_label": "SOM"},
+        }
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "capture rate lacks an external basis" not in result
+
+
+def test_render_sizing_never_raises_on_missing_fields():
+    """render_sizing and its warning derivation tolerate missing sizing fields."""
+    assert isinstance(assumptions.render_sizing({}), str)
+    assert isinstance(assumptions.render_sizing({"tam": {"top_down": {}}}), str)
+
+
+def test_lint_artifact_flags_astroturf_recommendation():
+    """An astroturf-adjacent seeding recommendation is flagged."""
+    md = (
+        "## Plan\n"
+        "Seed independent, unedited cook-throughs from unaffiliated home cooks "
+        "appearing without company outreach."
+    )
+    warnings = assumptions.lint_artifact(md)
+    assert any("astroturf" in w for w in warnings)
+    assert any("disclosed testers" in w for w in warnings)
+
+
+def test_lint_artifact_disclosed_program_not_flagged():
+    """A disclosed tester program with published methodology is not flagged as astroturf."""
+    md = "## Plan\nRun a disclosed tester program with published methodology."
+    warnings = assumptions.lint_artifact(md)
+    assert not any("astroturf" in w for w in warnings)
