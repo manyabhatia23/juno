@@ -30,7 +30,17 @@ from agora.store.research import BriefStore, SegmentStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.store.validations import ValidationStore
-from agora.types import Brief, Deliverable, Evidence, Persona, Report, Validation
+from agora.types import (
+    Brief,
+    Deliverable,
+    Evidence,
+    Persona,
+    Report,
+    Study,
+    Theme,
+    Transcript,
+    Validation,
+)
 
 
 def _profile(name: str) -> dict:
@@ -369,6 +379,66 @@ def test_study_detail_and_report_404s(seeded_client: TestClient, empty_client: T
     """Unknown studies 404; a study without a report 404s on its report."""
     assert seeded_client.get("/api/studies/ghost").status_code == 404
     assert empty_client.get("/api/studies/ghost/report").status_code == 404
+
+
+def test_theme_readiness_uses_interviewed_not_enrolled(tmp_path: Path) -> None:
+    """Decision-readiness breadth uses interviewed personas, not the enrolled roster."""
+    project = tmp_path / "proj"
+    conn = connect(project / "agora.db")
+    try:
+        StudyStore(conn).create(
+            Study(
+                id="stu_p",
+                kind="interview",
+                goal="adoption",
+                guide=["What stops you?"],
+                persona_ids=["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"],
+                research_questions=["What blocks adoption?", "What would unblock it?"],
+            )
+        )
+        for pid in ("p1", "p2", "p3"):
+            TranscriptStore(conn).save(
+                Transcript(
+                    id=f"t_{pid}",
+                    study_id="stu_p",
+                    persona_id=pid,
+                    turns=[{"role": "persona", "text": "cost is the blocker"}],
+                    status="complete",
+                )
+            )
+        ThemeStore(conn).save_many(
+            [
+                Theme(
+                    id="thm_p",
+                    study_id="stu_p",
+                    label="Cost sensitivity",
+                    description="Price is the blocker.",
+                    quotes=[],
+                    support=3,
+                    agreement=0.7,
+                    research_question_ids=[0],
+                )
+            ]
+        )
+    finally:
+        conn.close()
+
+    client = TestClient(create_app(project))
+    themes = client.get("/api/studies/stu_p/themes").json()
+    # 3 interviewed personas, support 3 -> full breadth over the floor -> broad.
+    # Enrolled (8) would give 3/8 breadth and only 'moderate', so this pins both
+    # the denominator (interviewed, not enrolled) and the absolute support floor.
+    assert themes[0]["decision_readiness"] == "broad"
+    assert themes[0]["decision_readiness_label"] == "Broad"
+    assert themes[0]["research_question_ids"] == [0]
+
+    detail = client.get("/api/studies/stu_p").json()["study"]
+    assert detail["research_questions"] == ["What blocks adoption?", "What would unblock it?"]
+    coverage = detail["research_question_coverage"]
+    assert coverage[0] == {"index": 0, "question": "What blocks adoption?", "theme_count": 1}
+    assert coverage[1]["theme_count"] == 0
+    # The second question drew no findings and is surfaced as an evidence gap.
+    assert detail["unanswered_research_questions"] == [1]
 
 
 def test_deliverables_list_and_detail(seeded_client: TestClient) -> None:

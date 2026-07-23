@@ -106,13 +106,14 @@ class Persona:
 
 @dataclass
 class Study:
-    """A research study: a goal, a discussion guide, and enrolled personas."""
+    """A research study: a goal, research questions, a discussion guide, and personas."""
 
     id: str
     kind: StudyKind
     goal: str
     guide: list[str]
     persona_ids: list[str]
+    research_questions: list[str] = field(default_factory=list)
     status: str = "created"
     created_at: str = field(default_factory=utcnow)
     meta: dict[str, Any] = field(default_factory=dict)
@@ -142,7 +143,9 @@ class Theme:
     "turn_idx": int, "text": str}`` where ``text`` MUST be a verbatim
     substring of the referenced turn. ``agreement`` is the internal storage field
     for coder reliability: the fraction of independent coding runs in which the
-    theme appeared.
+    theme appeared. ``research_question_ids`` lists the indices (into the owning
+    study's ``research_questions``) that this theme addresses; an empty list
+    means the theme maps to no stated research question.
     """
 
     id: str
@@ -152,6 +155,7 @@ class Theme:
     quotes: list[dict[str, Any]] = field(default_factory=list)
     support: int = 0
     agreement: float = 0.0
+    research_question_ids: list[int] = field(default_factory=list)
 
 
 @dataclass

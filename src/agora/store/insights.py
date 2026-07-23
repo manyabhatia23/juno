@@ -35,6 +35,7 @@ def _row_to_theme(row: sqlite3.Row) -> Theme:
         quotes=json_loads(row["quotes"], []),
         support=int(row["support"]),
         agreement=float(row["agreement"]),
+        research_question_ids=json_loads(row["research_question_ids"], []),
     )
 
 
@@ -93,13 +94,15 @@ class ThemeStore:
                 json_dumps(theme.quotes),
                 theme.support,
                 theme.agreement,
+                json_dumps(theme.research_question_ids),
             )
             for theme in themes
         ]
         self._conn.executemany(
             "INSERT OR REPLACE INTO themes"
-            "(id, study_id, label, description, quotes, support, agreement) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(id, study_id, label, description, quotes, support, agreement, "
+            "research_question_ids) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             rows,
         )
         self._conn.commit()

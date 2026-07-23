@@ -35,6 +35,7 @@ from pydantic import BaseModel
 from agora.config import Config
 from agora.llm.base import LLM
 from agora.pipeline.interview import chat_turn
+from agora.pipeline.readiness import readiness_label, readiness_tier
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
@@ -891,6 +892,14 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             persona = persona_store.get(persona_id)
             if persona is not None:
                 names[persona_id] = persona.name
+        study_theme_rows = ThemeStore(conn).list_by_study(study.id)
+        coverage: list[dict[str, Any]] = []
+        unanswered: list[int] = []
+        for index, question in enumerate(study.research_questions):
+            mapped = [t for t in study_theme_rows if index in t.research_question_ids]
+            coverage.append({"index": index, "question": question, "theme_count": len(mapped)})
+            if not mapped:
+                unanswered.append(index)
         return {
             "study": {
                 "id": study.id,
@@ -904,6 +913,9 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
                 "transcript_count": len(transcripts),
                 "has_report": report_store.latest_for_study(study.id) is not None,
                 "meta": study.meta or {},
+                "research_questions": list(study.research_questions),
+                "research_question_coverage": coverage,
+                "unanswered_research_questions": unanswered,
             },
             "transcripts": [
                 {
@@ -923,14 +935,22 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
 
         First occurrence of each theme id wins, guarding the UI against
         duplicate-theme rendering whether the duplication comes from the data
-        or the query.
+        or the query. Decision-readiness breadth is measured against the
+        personas actually interviewed (distinct persona ids in the transcripts),
+        never the enrolled roster, so an enrolled-but-not-interviewed persona
+        cannot dilute a finding that was universal among real respondents.
         """
+        interviewed = {
+            transcript.persona_id for transcript in TranscriptStore(conn).list_by_study(study_id)
+        }
+        n_personas = len(interviewed)
         result: list[dict[str, Any]] = []
         seen: set[str] = set()
         for theme in ThemeStore(conn).list_by_study(study_id):
             if theme.id in seen:
                 continue
             seen.add(theme.id)
+            tier = readiness_tier(theme.support, theme.agreement, n_personas)
             result.append(
                 {
                     "id": theme.id,
@@ -939,6 +959,9 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
                     "support": theme.support,
                     "agreement": theme.agreement,
                     "quotes": theme.quotes,
+                    "research_question_ids": theme.research_question_ids,
+                    "decision_readiness": tier,
+                    "decision_readiness_label": readiness_label(tier),
                 }
             )
         return result
