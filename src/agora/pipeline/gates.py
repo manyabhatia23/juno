@@ -54,6 +54,8 @@ GATE_PROFILE_BY_KIND: dict[str, str] = {
 _VETO_CAP = 59
 _PASS_THRESHOLD = 80
 _WARN_THRESHOLD = 60
+_GROUNDING_FLOOR = 70
+_QUANTIFICATION_FLOOR = 70
 
 
 def _clamp_score(value: object) -> float | None:
@@ -266,9 +268,48 @@ def run_gate(
     else:
         verdict = "BLOCK"
 
+    from agora.provenance import summarize_trust
+
+    trust_counts = summarize_trust(evidence)
+    total_ev = sum(trust_counts.values())
+    blocking: list[str] = []
+    if vetoes:
+        blocking.append(f"{len(vetoes)} open veto(es)")
+
+    def _meets_floor(score: object, floor: int) -> bool:
+        return isinstance(score, (int, float)) and not isinstance(score, bool) and score >= floor
+
+    grounding_score = dimensions.get("grounding", {}).get("score")
+    if not _meets_floor(grounding_score, _GROUNDING_FLOOR):
+        blocking.append(f"grounding {grounding_score} below floor {_GROUNDING_FLOOR}")
+    if profile == "consulting":
+        quant_score = dimensions.get("quantification_coverage", {}).get("score")
+        if not _meets_floor(quant_score, _QUANTIFICATION_FLOOR):
+            blocking.append(f"quantification {quant_score} below floor {_QUANTIFICATION_FLOOR}")
+    dr_reasons = list(blocking)
+    if (
+        total_ev > 0
+        and trust_counts.get("verified", 0) == 0
+        and trust_counts.get("reported", 0) == 0
+    ):
+        dr_reasons.append(f"all {total_ev} evidence rows unverified; market facts not confirmed")
+    # DECISION READY is intentionally unreachable here: it must derive from a
+    # persisted real-human validation record (sample, instrument, source,
+    # timestamp, result) linked to this study, not from unauthenticated caller
+    # metadata that any caller could spoof. Until that validation pipeline
+    # exists, the honest ceiling for a synthetic-persona-derived artifact is
+    # HYPOTHESIS ONLY.
+    if blocking:
+        decision_readiness = "NOT USABLE"
+    else:
+        decision_readiness = "HYPOTHESIS ONLY"
+        dr_reasons.append("derived from synthetic personas; not validated with real humans")
+
     result: dict[str, object] = {
         "composite": composite,
         "verdict": verdict,
+        "decision_readiness": decision_readiness,
+        "decision_readiness_reasons": dr_reasons,
         "dimensions": dimensions,
         "vetoes": vetoes,
     }

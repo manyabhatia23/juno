@@ -682,3 +682,47 @@ def test_render_sizing_regression_meal_kit_universe_defect():
     assert "share or ratio" in result
     assert "MODEL WARNING:" in result
     assert "reuses the same inputs" in result
+
+
+def test_render_sizing_ignores_hyphenated_label():
+    """A hyphenated word label like 'Urban/suburban' is not a population ratio."""
+    sizing = {
+        "sam": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {
+                        "label": "Urban/suburban dual-income target households",
+                        "value": 14000000,
+                        "source": "E:e1",
+                    }
+                ],
+                "total_label": "SAM",
+            },
+            "bottom_up": {"formula": "product", "inputs": [], "total_label": "SAM"},
+        }
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "MODEL REVIEW:" not in result
+
+
+def test_render_sizing_flags_numeric_ratio_label():
+    """A numeric population ratio like 14M/34M is flagged for universe review."""
+    sizing = {
+        "sam": {
+            "top_down": {
+                "formula": "product",
+                "inputs": [
+                    {
+                        "label": "Household ratio 14M/34M",
+                        "value": 0.41,
+                        "source": "assumption: ratio",
+                    }
+                ],
+                "total_label": "SAM",
+            },
+            "bottom_up": {"formula": "product", "inputs": [], "total_label": "SAM"},
+        }
+    }
+    result = assumptions.render_sizing(sizing)
+    assert "MODEL REVIEW:" in result

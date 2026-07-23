@@ -10,6 +10,7 @@ import {
   PageShell,
   PillButton,
   Skeleton,
+  readinessVariant,
   verdictVariant,
 } from '../components/ui';
 
@@ -45,9 +46,20 @@ function DeliverableCard({ deliverable }: { deliverable: DeliverableSummary }) {
             <span className="text-[16px] font-semibold leading-[1.35] tracking-[-0.32px] text-ink-black">
               {humanizeKind(deliverable.kind)}
             </span>
-            <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
+            {deliverable.decision_readiness ? (
+              <Badge
+                variant={readinessVariant(deliverable.decision_readiness)}
+                className="text-[13px] font-semibold px-3 py-1.5"
+              >
+                {deliverable.decision_readiness}
+              </Badge>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-[1.2] tracking-[-0.24px] text-smoke">
+            <span className="inline-flex items-center gap-1.5">
+              artifact quality
+              <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
+            </span>
             <span>process score {deliverable.composite}</span>
             <span>{formatDate(deliverable.created_at)}</span>
             {deliverable.revision_of ? (

@@ -1,4 +1,4 @@
-export { Badge, verdictVariant, type BadgeVariant } from './Badge';
+export { Badge, verdictVariant, readinessVariant, type BadgeVariant } from './Badge';
 export { CalibrationBadges } from './CalibrationBadges';
 export { Card, type CardRadius } from './Card';
 export { EmptyState } from './EmptyState';

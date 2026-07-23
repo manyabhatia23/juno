@@ -11,6 +11,7 @@ import {
   PillButton,
   Skeleton,
   ValidityFrame,
+  readinessVariant,
   verdictVariant,
 } from '../components/ui';
 
@@ -135,8 +136,24 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
       <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
         {title}
       </h1>
+      {deliverable.decision_readiness ? (
+        <div className="flex items-center gap-3">
+          <span className="text-[12px] font-medium uppercase tracking-[0.4px] text-smoke">
+            Decision readiness
+          </span>
+          <Badge
+            variant={readinessVariant(deliverable.decision_readiness)}
+            className="text-[14px] font-semibold px-3.5 py-1.5"
+          >
+            {deliverable.decision_readiness}
+          </Badge>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-2">
+          <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
+            artifact quality
+          </span>
           <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
           <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
             process score {deliverable.composite}
@@ -147,6 +164,55 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
         </span>
       </div>
     </div>
+  );
+}
+
+// Decision readiness is the headline gate: this panel names why the artifact
+// landed at NOT USABLE or HYPOTHESIS ONLY so the reader never treats an
+// artifact-quality PASS as permission to act. Hidden only for legacy gates that
+// predate the readiness signal (no tier and no reasons).
+function ReadinessReasons({ deliverable }: { deliverable: Deliverable }) {
+  const readiness = deliverable.decision_readiness;
+  const reasons = deliverable.decision_readiness_reasons ?? [];
+  if (!readiness && reasons.length === 0) return null;
+
+  return (
+    <Card radius={26}>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">
+            Decision readiness
+          </h2>
+          {readiness ? (
+            <Badge
+              variant={readinessVariant(readiness)}
+              className="text-[13px] font-semibold px-3 py-1.5"
+            >
+              {readiness}
+            </Badge>
+          ) : null}
+        </div>
+        {reasons.length > 0 ? (
+          <ul className="flex flex-col gap-2">
+            {reasons.map((reason, index) => (
+              <li
+                key={index}
+                className="flex gap-2 text-[14px] leading-[1.4] tracking-[-0.28px] text-graphite"
+              >
+                <span aria-hidden className="text-smoke">
+                  -
+                </span>
+                <span>{reason}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[14px] leading-[1.4] tracking-[-0.28px] text-smoke">
+            No blocking reasons recorded.
+          </p>
+        )}
+      </div>
+    </Card>
   );
 }
 
@@ -200,6 +266,7 @@ export default function DeliverableDetail() {
         body="Generated from your brief, synthetic personas, and coded themes. A PASS verdict means internal grounding checks passed, not that the market has been validated."
         validationCount={validations?.length ?? 0}
       />
+      <ReadinessReasons deliverable={data} />
       <Scorecard gate={data.gate} />
       <Markdown>{data.markdown}</Markdown>
     </PageShell>

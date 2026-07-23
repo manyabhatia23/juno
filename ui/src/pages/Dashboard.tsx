@@ -10,6 +10,7 @@ import {
   Skeleton,
   StatCapsule,
   ValidityFrame,
+  readinessVariant,
   verdictVariant,
 } from '../components/ui';
 import { ApiError, type DeliverableSummary, type Validation } from '../lib/api';
@@ -154,14 +155,25 @@ function DeliverableRow({ item }: { item: DeliverableSummary }) {
       to={`/deliverables/${item.id}`}
       className="flex flex-col gap-1.5 rounded-[16px] py-2.5 transition-opacity hover:opacity-60"
     >
-      <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">
-        {humanizeKind(item.kind)}
-      </span>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[12px] tracking-[-0.24px] text-smoke">
-          {formatDate(item.created_at)}
+        <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">
+          {humanizeKind(item.kind)}
         </span>
-        <Badge variant={verdictVariant(item.verdict)}>{item.verdict}</Badge>
+        {item.decision_readiness ? (
+          <Badge
+            variant={readinessVariant(item.decision_readiness)}
+            className="text-[13px] font-semibold px-3 py-1.5"
+          >
+            {item.decision_readiness}
+          </Badge>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-[12px] tracking-[-0.24px] text-smoke">
+        <span>{formatDate(item.created_at)}</span>
+        <span className="inline-flex items-center gap-1.5">
+          artifact quality
+          <Badge variant={verdictVariant(item.verdict)}>{item.verdict}</Badge>
+        </span>
       </div>
     </Link>
   );

@@ -568,7 +568,8 @@ def test_deliverable_generate_gated_prints_verdict(
 
     assert exit_code == 0
     out = capsys.readouterr().out
-    assert "verdict=PASS" in out
+    assert "Artifact quality: PASS" in out
+    assert "Decision readiness:" in out
 
     config = Config.load(project)
     conn = connect(config.db_path)
@@ -833,13 +834,13 @@ def test_deliverable_export_includes_gate_header(
 
     out_path = project / "deliverables" / f"positioning_{deliverable.id}.md"
     text = out_path.read_text(encoding="utf-8")
-    assert text.startswith("> Quality gate: PASS 85")
+    assert text.startswith("> Decision readiness: HYPOTHESIS ONLY. Artifact quality: PASS 85")
     assert "Full scorecard in the appendix." in text.splitlines()[0]
     assert "## Quality gate appendix" in text
     assert text.index("Grounded in Price sensitivity") < text.index("## Quality gate appendix")
     assert text.index("## Quality gate appendix") < text.index("> **Quality gate**")
-    assert "> Verdict: PASS" in text
-    assert "> Composite: 85" in text
+    assert "> Decision readiness: HYPOTHESIS ONLY" in text
+    assert "> Artifact quality: PASS (composite 85)" in text
     assert "brf_test" in text
     assert "> Themes: 1" in text
     assert "Grounded in Price sensitivity" in text
@@ -876,13 +877,13 @@ def test_deliverable_export_warn_badge_with_appendix(
     text = out_path.read_text(encoding="utf-8")
     first_line = text.splitlines()[0]
     assert first_line == (
-        "> Quality gate: WARN 77 (lowest: internal_consistency 55). Full scorecard in the appendix."
+        "> Decision readiness: HYPOTHESIS ONLY. Artifact quality: WARN 77 "
+        "(lowest: internal_consistency 55). Full scorecard in the appendix."
     )
     assert "## Quality gate appendix" in text
     assert text.index("Answer first, then support.") < text.index("## Quality gate appendix")
     assert text.index("## Quality gate appendix") < text.index("> **Quality gate**")
-    assert "> Verdict: WARN" in text
-    assert "> Composite: 77" in text
+    assert "> Artifact quality: WARN (composite 77)" in text
 
 
 def test_deliverable_block_verdict_naming_and_force(
@@ -909,7 +910,7 @@ def test_deliverable_block_verdict_naming_and_force(
     normal = project / "deliverables" / f"positioning_{first.id}.md"
     assert blocked.exists()
     assert not normal.exists()
-    assert "> Verdict: BLOCK" in blocked.read_text(encoding="utf-8")
+    assert "> Artifact quality: BLOCK" in blocked.read_text(encoding="utf-8")
 
     _set_llm(monkeypatch, [json.dumps(writer), json.dumps(_marketing_gate(70, vetoes))])
     assert cli.main(["deliverable", "generate", "positioning", "--force", "-p", str(project)]) == 0
@@ -922,7 +923,7 @@ def test_deliverable_block_verdict_naming_and_force(
     forced = project / "deliverables" / f"positioning_{second.id}.md"
     assert forced.exists()
     assert not (project / "deliverables" / f"positioning_{second.id}.BLOCKED.md").exists()
-    assert "> Verdict: BLOCK" in forced.read_text(encoding="utf-8")
+    assert "> Artifact quality: BLOCK" in forced.read_text(encoding="utf-8")
 
 
 def test_deliverable_messaging_without_active_personas(
