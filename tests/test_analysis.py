@@ -7,7 +7,12 @@ import json
 import pytest
 
 from agora.llm.base import FakeLLM
-from agora.pipeline.analysis import code_transcripts, saturation_curve
+from agora.pipeline.analysis import (
+    code_transcripts,
+    derive_research_questions,
+    map_themes_to_questions,
+    saturation_curve,
+)
 from agora.pipeline.report import LIMITATIONS_MD, write_report
 from agora.store.insights import ReportStore, ThemeStore
 from agora.types import Persona, Report, Study, Theme, Transcript
@@ -606,6 +611,128 @@ def test_write_report_renders_raw_run_counts_not_percentages() -> None:
     assert "- Coding runs: 2" in report.markdown
 
 
+def test_write_report_uses_interviewed_panel_not_enrolled() -> None:
+    """A partial study reports the interviewed panel consistently; enrolled stated apart."""
+    personas = [_persona(f"p{i}", f"Name{i}") for i in range(8)]
+    study = Study(
+        id="stu_partial",
+        kind="interview",
+        goal="adoption",
+        guide=["What stops you?"],
+        persona_ids=[p.id for p in personas],
+    )
+    # Only p0, p1, p2 were actually interviewed.
+    transcripts = [
+        Transcript(
+            id=f"t{i}",
+            study_id="stu_partial",
+            persona_id=f"p{i}",
+            turns=[{"role": "persona", "text": "cost matters a lot here"}],
+            status="complete",
+        )
+        for i in range(3)
+    ]
+    theme = Theme(
+        id="thm_x",
+        study_id="stu_partial",
+        label="Cost",
+        description="Price matters.",
+        quotes=[
+            {
+                "persona_id": f"p{i}",
+                "transcript_id": f"t{i}",
+                "turn_idx": 0,
+                "text": "cost matters a lot here",
+            }
+            for i in range(3)
+        ],
+        support=3,
+        agreement=1.0,
+    )
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(
+        llm, study, personas, [theme], saturation=[1, 2, 3], transcripts=transcripts
+    )
+    md = report.markdown
+
+    # Panel size, breadth denominator, and matrix all use the 3 interviewed personas.
+    assert "Synthetic panel (n=3)" in md
+    assert "Breadth: 3 of 3 synthetic personas" in md
+    # Enrolled versus interviewed are stated separately, never conflated.
+    assert "- Personas enrolled: 8" in md
+    assert "- Personas interviewed: 3" in md
+    # An enrolled-but-not-interviewed persona is not a support-matrix column.
+    assert "Name2" in md
+    assert "Name7" not in md
+
+
+def test_write_report_empty_transcripts_do_not_fabricate_panel() -> None:
+    """Zero interviews report n=0, never a silent fallback to the enrolled roster."""
+    personas = [_persona(f"p{i}", f"Name{i}") for i in range(4)]
+    study = Study(
+        id="stu_empty",
+        kind="interview",
+        goal="adoption",
+        guide=["What stops you?"],
+        persona_ids=[p.id for p in personas],
+    )
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(llm, study, personas, [], saturation=[], transcripts=[])
+    md = report.markdown
+
+    assert "Synthetic panel (n=0)" in md
+    assert "- Personas enrolled: 4" in md
+    assert "- Personas interviewed: 0" in md
+
+
+def test_write_report_missing_persona_profile_still_counts() -> None:
+    """A transcript persona missing from the roster still counts toward interviewed n."""
+    personas = [_persona("p0", "Name0")]
+    study = Study(
+        id="stu_missing",
+        kind="interview",
+        goal="adoption",
+        guide=["What stops you?"],
+        persona_ids=["p0"],
+    )
+    transcripts = [
+        Transcript(
+            id="t0",
+            study_id="stu_missing",
+            persona_id="p0",
+            turns=[{"role": "persona", "text": "x"}],
+            status="complete",
+        ),
+        Transcript(
+            id="t1",
+            study_id="stu_missing",
+            persona_id="p_ghost",
+            turns=[{"role": "persona", "text": "x"}],
+            status="complete",
+        ),
+    ]
+    theme = _report_theme(support=2, agreement=1.0, persona_id="p0")
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(llm, study, personas, [theme], saturation=[1, 2], transcripts=transcripts)
+    md = report.markdown
+
+    # Two distinct personas were interviewed; the count is authoritative even
+    # though one profile is unavailable and cannot be rendered.
+    assert "Synthetic panel (n=2)" in md
+    assert "- Personas enrolled: 1" in md
+    assert "- Personas interviewed: 2" in md
+    assert "Name0" in md
+    # Breadth denominator is the authoritative interviewed count, so the matrix
+    # reads 2/2, never a contradictory 2/1 against the single rendered column.
+    assert "2/2" in md
+    assert "2/1" not in md
+    # The unavailable profile is disclosed, not silently dropped.
+    assert "unavailable" in md
+
+
 def test_write_report_groups_themes_into_pillars() -> None:
     """Duplicate pillar claims resolve to one owner; leftovers are collected."""
     study = _study()
@@ -840,3 +967,239 @@ def test_compare_distributions_similar_samples() -> None:
     assert result["means"]["simulated"] == pytest.approx(sum(simulated) / len(simulated))
     # Two similar samples should not be flagged as different distributions.
     assert result["same_distribution"] is True
+
+
+# --------------------------------------------------------------------------- #
+# derive_research_questions
+# --------------------------------------------------------------------------- #
+def test_derive_research_questions_parses_list() -> None:
+    """A JSON list is parsed, trimmed, and non-string or empty entries dropped."""
+    llm = FakeLLM([json.dumps(["Q1?", "  Q2?  ", "", 5])])
+    result = derive_research_questions(llm, "Understand pricing", ["What about price?"])
+    assert result == ["Q1?", "Q2?"]
+    assert llm.calls[0]["role"] == "analyst"
+
+
+def test_derive_research_questions_falls_back_to_goal_on_garbage() -> None:
+    """An unparseable response falls back deterministically to [goal]."""
+    llm = FakeLLM(["not json at all"])
+    assert derive_research_questions(llm, "Understand pricing", ["Q?"]) == ["Understand pricing"]
+
+
+def test_derive_research_questions_empty_list_falls_back_to_goal() -> None:
+    """An empty list is unusable, so the goal is carried forward as the sole question."""
+    llm = FakeLLM([json.dumps([])])
+    assert derive_research_questions(llm, "Goal here", ["Q?"]) == ["Goal here"]
+
+
+# --------------------------------------------------------------------------- #
+# map_themes_to_questions
+# --------------------------------------------------------------------------- #
+def test_map_themes_keeps_valid_indices_and_drops_out_of_range() -> None:
+    """Valid indices survive (deduped, sorted); out-of-range indices are dropped."""
+    research_questions = ["Q0", "Q1"]
+    first = _report_theme(label="A")
+    second = _report_theme(label="B")
+    second.id = "thm_2"
+    response = [
+        {"theme_index": 0, "question_ids": [0, 2, 1, 0]},
+        {"theme_index": 1, "question_ids": []},
+    ]
+    llm = FakeLLM([json.dumps(response)])
+
+    mapped_ok = map_themes_to_questions(llm, research_questions, [first, second])
+
+    assert mapped_ok is True
+    assert first.research_question_ids == [0, 1]
+    assert second.research_question_ids == []
+    assert llm.calls[0]["role"] == "analyst"
+
+
+def test_map_themes_empties_on_garbage_and_signals_failure() -> None:
+    """An unusable response returns False and leaves every mapping empty."""
+    theme = _report_theme()
+    theme.research_question_ids = [0]
+    llm = FakeLLM(["totally not json"])
+
+    mapped_ok = map_themes_to_questions(llm, ["Q0"], [theme])
+
+    assert mapped_ok is False
+    assert theme.research_question_ids == []
+
+
+def test_map_themes_empty_list_fails_closed() -> None:
+    """An empty list addresses no theme, so it is malformed, not all-gaps."""
+    first = _report_theme(label="A")
+    second = _report_theme(label="B")
+    first.research_question_ids = [0]
+    llm = FakeLLM([json.dumps([])])
+
+    mapped_ok = map_themes_to_questions(llm, ["Q0", "Q1"], [first, second])
+
+    assert mapped_ok is False
+    assert first.research_question_ids == []
+    assert second.research_question_ids == []
+
+
+def test_map_themes_partial_coverage_fails_closed() -> None:
+    """A response that omits a theme is incomplete, so it fails closed."""
+    first = _report_theme(label="A")
+    second = _report_theme(label="B")
+    llm = FakeLLM([json.dumps([{"theme_index": 0, "question_ids": [0]}])])
+
+    mapped_ok = map_themes_to_questions(llm, ["Q0", "Q1"], [first, second])
+
+    assert mapped_ok is False
+    assert first.research_question_ids == []
+    assert second.research_question_ids == []
+
+
+def test_map_themes_duplicate_theme_index_fails_closed() -> None:
+    """A repeated theme index is malformed and fails closed."""
+    first = _report_theme(label="A")
+    second = _report_theme(label="B")
+    response = [
+        {"theme_index": 0, "question_ids": [0]},
+        {"theme_index": 0, "question_ids": [1]},
+    ]
+    llm = FakeLLM([json.dumps(response)])
+
+    mapped_ok = map_themes_to_questions(llm, ["Q0", "Q1"], [first, second])
+
+    assert mapped_ok is False
+    assert first.research_question_ids == []
+    assert second.research_question_ids == []
+
+
+def test_map_themes_unknown_theme_index_fails_closed() -> None:
+    """A theme index outside the theme range is malformed and fails closed."""
+    theme = _report_theme()
+    llm = FakeLLM([json.dumps([{"theme_index": 5, "question_ids": [0]}])])
+
+    mapped_ok = map_themes_to_questions(llm, ["Q0"], [theme])
+
+    assert mapped_ok is False
+    assert theme.research_question_ids == []
+
+
+def test_map_themes_non_list_question_ids_fails_closed() -> None:
+    """A malformed question_ids value fails the whole mapping closed."""
+    theme = _report_theme()
+    llm = FakeLLM([json.dumps([{"theme_index": 0, "question_ids": "0"}])])
+
+    mapped_ok = map_themes_to_questions(llm, ["Q0"], [theme])
+
+    assert mapped_ok is False
+    assert theme.research_question_ids == []
+
+
+def test_map_themes_all_orphan_but_well_formed_is_complete() -> None:
+    """Every theme addressed with empty question_ids is a genuine (usable) result."""
+    first = _report_theme(label="A")
+    second = _report_theme(label="B")
+    response = [
+        {"theme_index": 0, "question_ids": []},
+        {"theme_index": 1, "question_ids": []},
+    ]
+    llm = FakeLLM([json.dumps(response)])
+
+    mapped_ok = map_themes_to_questions(llm, ["Q0", "Q1"], [first, second])
+
+    assert mapped_ok is True
+    assert first.research_question_ids == []
+    assert second.research_question_ids == []
+
+
+# --------------------------------------------------------------------------- #
+# write_report: findings by research question
+# --------------------------------------------------------------------------- #
+def _rq_study() -> Study:
+    """A pricing study carrying two research questions."""
+    study = _study()
+    study.research_questions = [
+        "How price sensitive are buyers?",
+        "What features matter most?",
+    ]
+    return study
+
+
+def test_write_report_findings_by_question_tiers_answers_and_gaps() -> None:
+    """A completed mapping renders tiers, per-question answers, and evidence gaps."""
+    study = _rq_study()
+    personas = [_persona("p1", "Alice"), _persona("p2", "Bob"), _persona("p3", "Cara")]
+    theme = _report_theme(support=3, agreement=1.0)
+    theme.research_question_ids = [0]
+    llm = FakeLLM(
+        [_writer_json(pillars=[{"label": "Pricing", "governing_line": "", "theme_numbers": ["1"]}])]
+    )
+
+    report = write_report(
+        llm,
+        study,
+        personas,
+        [theme],
+        saturation=[1],
+        n_interviewed=3,
+        mapping_complete=True,
+    )
+    md = report.markdown
+
+    assert "## Findings by research question" in md
+    assert "Decision-readiness: Broad." in md
+    assert "(Broad)" in md
+    assert "Synthetic answer (directional):" in md
+    assert (
+        "No synthetic findings addressed this question. Evidence gap - "
+        "design a follow-up study or run real research." in md
+    )
+    assert "1 of 2 research questions drew at least one synthetic finding." in md
+    assert "Decision-readiness legend:" in md
+    assert "validated" not in md.lower()
+
+
+def test_write_report_mapping_unavailable_is_not_an_evidence_gap() -> None:
+    """When mapping did not complete, coverage is unavailable, never a full gap sweep."""
+    study = _rq_study()
+    personas = [_persona("p1", "Alice")]
+    theme = _report_theme()
+    theme.research_question_ids = []
+    llm = FakeLLM([_writer_json()])
+
+    report = write_report(
+        llm,
+        study,
+        personas,
+        [theme],
+        saturation=[1],
+        n_interviewed=1,
+        mapping_complete=False,
+    )
+    md = report.markdown
+
+    assert "## Findings by research question" in md
+    assert "Coverage is UNAVAILABLE" in md
+    assert "Evidence gap" not in md
+    assert "drew at least one synthetic finding" not in md
+
+
+def test_write_report_readiness_uses_interviewed_denominator() -> None:
+    """Breadth uses the interviewed count, not the enrolled roster size."""
+    study = _rq_study()
+    personas = [_persona(f"p{i}", f"Name{i}") for i in range(6)]
+    theme = _report_theme(support=2, agreement=1.0)
+    theme.research_question_ids = [0]
+    llm = FakeLLM(
+        [_writer_json(pillars=[{"label": "Pricing", "governing_line": "", "theme_numbers": ["1"]}])]
+    )
+
+    report = write_report(
+        llm,
+        study,
+        personas,
+        [theme],
+        saturation=[1],
+        n_interviewed=2,
+        mapping_complete=True,
+    )
+
+    assert "Breadth: 2 of 2 synthetic personas." in report.markdown

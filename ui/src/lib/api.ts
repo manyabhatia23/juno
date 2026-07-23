@@ -141,7 +141,23 @@ export interface Study {
   created_at: string;
   persona_count: number;
   transcript_count: number;
+  // Distinct personas actually interviewed (present in transcripts). This is the
+  // breadth denominator for decision-readiness, not the enrolled roster.
+  interviewed_persona_count: number;
   has_report: boolean;
+  // Explicit research questions the study set out to answer, in order.
+  research_questions: string[];
+  // Per-question coverage: how many coded themes (synthetic findings) map to
+  // each research question index.
+  research_question_coverage: { index: number; question: string; theme_count: number }[];
+  // Mapping state for findings -> questions. 'none' = no research questions;
+  // 'unavailable' = mapping not computed yet (re-run the report); 'complete' =
+  // findings have been mapped. Widened to string for forward compatibility.
+  research_question_mapping: 'none' | 'unavailable' | 'complete' | string;
+  // Indices (into research_questions) that drew zero synthetic findings. NULL
+  // when mapping is not complete; a list only after a successful mapping ([]
+  // means mapping ran and found no gaps).
+  unanswered_research_questions: number[] | null;
   [key: string]: unknown;
 }
 
@@ -172,6 +188,12 @@ export interface Theme {
   support: number;
   agreement: number;
   quotes: ThemeQuote[];
+  // Indices (into the owning study's research_questions) this theme maps to.
+  research_question_ids: number[];
+  // Goodhart-safe decision-readiness tier key: single | narrow | moderate | broad.
+  decision_readiness: string;
+  // Human label for the tier, e.g. "Broad panel signal".
+  decision_readiness_label: string;
 }
 
 export interface Report {

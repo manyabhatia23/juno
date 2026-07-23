@@ -394,6 +394,7 @@ def test_theme_readiness_uses_interviewed_not_enrolled(tmp_path: Path) -> None:
                 guide=["What stops you?"],
                 persona_ids=["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"],
                 research_questions=["What blocks adoption?", "What would unblock it?"],
+                meta={"question_mapping": "complete"},
             )
         )
         for pid in ("p1", "p2", "p3"):
@@ -434,11 +435,50 @@ def test_theme_readiness_uses_interviewed_not_enrolled(tmp_path: Path) -> None:
 
     detail = client.get("/api/studies/stu_p").json()["study"]
     assert detail["research_questions"] == ["What blocks adoption?", "What would unblock it?"]
+    # Enrolled roster is 8, but only 3 personas were interviewed; the breadth
+    # denominator the UI must show is the interviewed count, matching readiness.
+    assert detail["persona_count"] == 8
+    assert detail["interviewed_persona_count"] == 3
     coverage = detail["research_question_coverage"]
     assert coverage[0] == {"index": 0, "question": "What blocks adoption?", "theme_count": 1}
     assert coverage[1]["theme_count"] == 0
-    # The second question drew no findings and is surfaced as an evidence gap.
+    # Mapping completed, so the second question genuinely drew no findings.
+    assert detail["research_question_mapping"] == "complete"
     assert detail["unanswered_research_questions"] == [1]
+
+
+def test_gap_list_is_null_until_mapping_completes(tmp_path: Path) -> None:
+    """Gaps are only reported after a completed mapping; otherwise null or empty."""
+    project = tmp_path / "proj"
+    conn = connect(project / "agora.db")
+    try:
+        # Research questions present but the mapping never ran (no meta flag).
+        StudyStore(conn).create(
+            Study(
+                id="stu_unmapped",
+                kind="interview",
+                goal="g",
+                guide=["q"],
+                persona_ids=["p1"],
+                research_questions=["What blocks adoption?"],
+            )
+        )
+        # A study with no research questions at all.
+        StudyStore(conn).create(
+            Study(id="stu_norq", kind="interview", goal="g", guide=["q"], persona_ids=["p1"])
+        )
+    finally:
+        conn.close()
+
+    client = TestClient(create_app(project))
+    unmapped = client.get("/api/studies/stu_unmapped").json()["study"]
+    # Mapping unavailable: gaps unknown, never a bogus sweep of every question.
+    assert unmapped["research_question_mapping"] == "unavailable"
+    assert unmapped["unanswered_research_questions"] is None
+
+    norq = client.get("/api/studies/stu_norq").json()["study"]
+    assert norq["research_question_mapping"] == "none"
+    assert norq["unanswered_research_questions"] == []
 
 
 def test_deliverables_list_and_detail(seeded_client: TestClient) -> None:

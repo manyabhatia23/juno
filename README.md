@@ -13,7 +13,7 @@ Agora runs a fixed research pipeline, storing every stage in a per-project SQLit
 5. **Calibration gate**: an 8-call adherence and sycophancy check (4 probe Q&A pairs judged for adherence and self-consistency, plus a reaction to a deliberately flawed concept judged for pushback). A persona is promoted to `active` only if it passes; otherwise it is `rejected`.
 6. **Synthetic interviews with adaptive probing**: walk a discussion guide with each active persona, letting a moderator model decide, per question, whether to probe deeper (bounded by `--max-probes`) or move on.
 7. **Multi-run thematic coding**: code each transcript set several independent times, merge equivalent themes across runs to produce an agreement score, and drop any quote that is not a verbatim substring of the transcript it cites (the verbatim-quote guard).
-8. **Consolidated report**: assemble a markdown report in code (roster, saturation curve, quotes) and let the LLM write only connective prose, so every quote a reader sees is code-injected, never model-generated, with full claim-to-quote traceability back to a transcript and turn index.
+8. **Research questions and consolidated report**: a study carries explicit research questions (supplied or derived from the goal and guide). After coding, each theme is mapped back to the questions it addresses, and the report assembles in code (roster, saturation curve, quotes, a per-finding decision-readiness tier, and a "Findings by research question" section that names which questions drew findings and flags the ones that drew none as evidence gaps). The LLM writes only connective prose, so every quote is code-injected with full claim-to-quote traceability.
 
 ## Requirements
 
@@ -66,18 +66,34 @@ agora personas show -p ./agora_project per_1a2b3c4d5e
 # Free-form chat with one persona (not persisted)
 agora chat -p ./agora_project per_1a2b3c4d5e
 
-# Run a study: interview every active persona against a discussion guide
+# Run a study: interview every active persona against a discussion guide.
+# Research questions are derived from the goal and guide unless you pass a file.
 agora study run -p ./agora_project --goal "pricing sensitivity" --questions guide.txt \
     --personas active --max-probes 2 --kind interview
+agora study run -p ./agora_project --goal "pricing sensitivity" --questions guide.txt \
+    --research-questions rqs.txt
 
-# Code transcripts (3 independent runs) and write the consolidated report
+# Code transcripts (3 independent runs), map findings to research questions, and
+# write the consolidated report. Safe to re-run: it replaces the prior coding set.
 agora study report -p ./agora_project stu_9f8e7d6c5b --runs 3
+
+# Follow up: a new study over only the research questions that drew no findings,
+# with an open-ended interview guide derived from them.
+agora study followup -p ./agora_project stu_9f8e7d6c5b --personas active
 
 # Project-wide counts
 agora status -p ./agora_project
 ```
 
-`guide.txt` is one discussion-guide question per non-empty line. `study run --kind` also accepts `focus_group` and `survey` as forward-looking values; only `interview` is implemented today (see `PLAN.md`).
+`guide.txt` is one discussion-guide question per non-empty line; `rqs.txt` (optional) is one research question per line. `study run --kind` also accepts `focus_group` and `survey` as forward-looking values; only `interview` is implemented today (see `PLAN.md`).
+
+## Research questions and decision-readiness
+
+A study is anchored to explicit research questions: the analytical objectives it sets out to answer. You pass them with `--research-questions FILE`, or Agora derives 3 to 5 from the goal and guide. After coding, one call maps each theme back to the research questions it addresses; the mapping either completes or is recorded as unavailable, so a failed mapping is never presented as "every question is a gap." The report's `## Findings by research question` section then names, per question, the findings that answered it and flags any question that drew zero findings as an explicit evidence gap.
+
+Every finding carries a `decision-readiness` tier: `Single panelist`, `Narrow`, `Moderate`, or `Broad`. It is computed in code from two panel-internal signals only, the breadth across distinct interviewed personas and the coder reliability across independent coding passes, and it is capped so a tiny panel cannot look strong (`Broad` requires at least three distinct personas). It is deliberately synthetic-panel language, never a confidence or validity claim: these are hypotheses to test, not market evidence. Small-n breadth is measured against personas actually interviewed, not the enrolled roster.
+
+`agora study followup STUDY_ID` closes the loop: it starts a new study over only the research questions the prior study left unanswered, deriving an open-ended, non-leading interview guide from them (it fails closed rather than asking the raw analytical questions verbatim). It refuses when the prior mapping is unavailable or when every question already drew a finding.
 
 ## Deep brief
 

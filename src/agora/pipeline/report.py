@@ -16,8 +16,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agora.llm.base import LLM
+from agora.pipeline.readiness import READINESS_CAVEAT, readiness_label, readiness_tier
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
-from agora.types import Persona, Report, Study, Theme, new_id, utcnow
+from agora.types import Persona, Report, Study, Theme, Transcript, new_id, utcnow
 
 LIMITATIONS_MD = """## Limitations
 
@@ -348,7 +349,9 @@ def _recommendations_table(recommendations: Sequence[Any]) -> str:
     return "\n".join(rows)
 
 
-def _support_matrix(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
+def _support_matrix(
+    themes: Sequence[Theme], personas: Sequence[Persona], breadth_n: int | None = None
+) -> str:
     """Render a theme-by-persona support matrix from code.
 
     Rows are numbered themes; columns are persona names plus a breadth k/N
@@ -362,13 +365,18 @@ def _support_matrix(themes: Sequence[Theme], personas: Sequence[Persona]) -> str
         Themes in rendered order.
     personas : Sequence[Persona]
         Personas enrolled in the study, used as columns.
+    breadth_n : int, optional
+        Denominator for the breadth k/N column. Defaults to the number of
+        columns; pass the authoritative interviewed count when some interviewed
+        profiles are unavailable, so k/N reflects the interviewed synthetic
+        personas and never exceeds the true panel.
 
     Returns
     -------
     str
         A markdown table mapping themes to the personas that support them.
     """
-    n_personas = len(personas)
+    n_personas = len(personas) if breadth_n is None else max(0, int(breadth_n))
     header = ["Theme"] + [persona.name for persona in personas] + ["Breadth k/N"]
     rows = [
         "_Breadth (k of N synthetic personas)_",
@@ -391,6 +399,7 @@ def _limitations_section(
     themes: Sequence[Theme],
     runs: int,
     saturation: list[int],
+    panel_n: int | None = None,
 ) -> str:
     """Build the report's Limitations section from actual study statistics.
 
@@ -417,7 +426,7 @@ def _limitations_section(
     str
         The rendered ``## Limitations`` section.
     """
-    n_personas = len(personas)
+    n_personas = len(personas) if panel_n is None else max(0, int(panel_n))
     n_interviews = len(saturation)
     lines = [
         "## Limitations",
@@ -475,6 +484,104 @@ def _limitations_section(
     return "\n".join(lines)
 
 
+def _synthesize_answer(themes: Sequence[Theme]) -> str:
+    """Assemble a one-line answer grounded only in the mapped findings.
+
+    Parameters
+    ----------
+    themes : Sequence[Theme]
+        The themes mapped to one research question.
+
+    Returns
+    -------
+    str
+        A short answer built from the mapped findings' descriptions (falling back
+        to labels), never fabricated beyond what those findings state.
+    """
+    parts: list[str] = []
+    for theme in themes:
+        source = (
+            _normalize_dashes(str(theme.description)).strip()
+            or _normalize_dashes(str(theme.label)).strip()
+        )
+        if not source:
+            continue
+        if not source.endswith((".", "!", "?")):
+            source += "."
+        parts.append(source)
+    if not parts:
+        return "See the mapped findings above."
+    return " ".join(parts)
+
+
+def _findings_by_question(
+    research_questions: Sequence[str],
+    themes: Sequence[Theme],
+    n_interviewed: int,
+    mapping_complete: bool,
+) -> str:
+    """Render the per-research-question findings section.
+
+    Parameters
+    ----------
+    research_questions : Sequence[str]
+        The study's research questions, in order.
+    themes : Sequence[Theme]
+        Coded themes carrying ``research_question_ids`` mappings.
+    n_interviewed : int
+        Distinct interviewed personas, the decision-readiness breadth denominator.
+    mapping_complete : bool
+        Whether the theme-to-question mapping completed. When ``False``, coverage
+        is reported as unavailable rather than as a sweep of evidence gaps.
+
+    Returns
+    -------
+    str
+        The rendered ``## Findings by research question`` section.
+    """
+    out: list[str] = ["## Findings by research question", ""]
+    if not mapping_complete:
+        out.append(
+            "Coverage is UNAVAILABLE: the theme-to-question mapping did not complete "
+            "for this study, so which research questions the synthetic panel addressed "
+            "is unknown. Re-run `agora study report` to compute coverage."
+        )
+        for index, question in enumerate(research_questions):
+            out.append("")
+            out.append(f"### RQ{index + 1}. {_normalize_dashes(str(question)).strip()}")
+            out.append("")
+            out.append("Mapping unavailable; coverage for this question is unknown.")
+        return "\n".join(out)
+
+    covered = 0
+    for index, question in enumerate(research_questions):
+        mapped = [theme for theme in themes if index in theme.research_question_ids]
+        out.append("")
+        out.append(f"### RQ{index + 1}. {_normalize_dashes(str(question)).strip()}")
+        out.append("")
+        if mapped:
+            covered += 1
+            for theme in mapped:
+                tier = readiness_tier(theme.support, theme.agreement, n_interviewed)
+                label = _normalize_dashes(str(theme.label)).strip()
+                desc = _normalize_dashes(str(theme.description)).strip()
+                detail = f": {desc}" if desc else ""
+                out.append(f"- {label} ({readiness_label(tier)}){detail}")
+            out.append("")
+            out.append(f"Synthetic answer (directional): {_synthesize_answer(mapped)}")
+        else:
+            out.append(
+                "No synthetic findings addressed this question. Evidence gap - "
+                "design a follow-up study or run real research."
+            )
+    out.append("")
+    out.append(
+        f"{covered} of {len(research_questions)} research questions drew at least "
+        "one synthetic finding."
+    )
+    return "\n".join(out)
+
+
 def write_report(
     llm: LLM,
     study: Study,
@@ -484,6 +591,9 @@ def write_report(
     *,
     segment_names: Mapping[str, str] | None = None,
     runs: int = 3,
+    transcripts: Sequence[Transcript] | None = None,
+    n_interviewed: int | None = None,
+    mapping_complete: bool = False,
 ) -> Report:
     """Assemble the consolidated pyramid-principle report for a study.
 
@@ -507,7 +617,10 @@ def write_report(
     study : Study
         The study being reported on.
     personas : Sequence[Persona]
-        Personas enrolled in the study, rendered in the roster table.
+        Personas enrolled in the study. The roster, support matrix, and
+        limitations render the personas actually interviewed (the enrolled list
+        filtered to those present in ``transcripts``); the full enrolled roster
+        is used only when ``transcripts`` is not given.
     themes : Sequence[Theme]
         Coded themes; sections are ordered by coder reliability then synthetic
         breadth, descending.
@@ -519,17 +632,48 @@ def write_report(
         Number of coding runs that produced the themes, by default ``3``. Used
         to render the raw "seen in k/N" coder-reliability counts and the method
         line.
+    transcripts : Sequence[Transcript], optional
+        Study transcripts. When given they take precedence and are authoritative:
+        the distinct transcript persona count is the interviewed count and the
+        breadth denominator, and the roster is filtered to those personas.
+    n_interviewed : int, optional
+        Fallback interviewed count used only when ``transcripts`` is not given.
+        Passing both ``transcripts`` and ``n_interviewed`` is a caller error and
+        raises ``ValueError`` rather than silently ignoring one. When neither is
+        given the enrolled roster size is used.
+    mapping_complete : bool, optional
+        Whether the theme-to-research-question mapping completed. When ``False``,
+        the per-question findings section reports coverage as unavailable rather
+        than listing every question as an evidence gap, by default ``False``.
 
     Returns
     -------
     Report
         The assembled report with a fresh ``rep`` id.
     """
+    if transcripts is not None and n_interviewed is not None:
+        raise ValueError("pass transcripts or n_interviewed, not both")
     persona_names = {persona.id: persona.name for persona in personas}
+    enrolled = len(personas)
+    if transcripts is not None:
+        interviewed_ids = {transcript.persona_id for transcript in transcripts}
+        # The distinct interviewed-persona count is authoritative even if a
+        # transcript references a persona whose profile is missing from the
+        # roster. panel holds only the profiles we can render, so it may be
+        # partial or empty; it is never widened back to the enrolled roster,
+        # which would fabricate interview completion.
+        interviewed = len(interviewed_ids)
+        panel = [persona for persona in personas if persona.id in interviewed_ids]
+    elif n_interviewed is not None:
+        panel = list(personas)
+        interviewed = max(0, int(n_interviewed))
+    else:
+        panel = list(personas)
+        interviewed = len(personas)
     ordered_themes = sorted(themes, key=lambda theme: (-theme.agreement, -theme.support))
     numbered = {str(i): theme for i, theme in enumerate(ordered_themes, start=1)}
 
-    payload = _theme_payload(ordered_themes, persona_names, len(personas))
+    payload = _theme_payload(ordered_themes, persona_names, interviewed)
     writer_prompt = render_prompt(
         "report_writer",
         goal=study.goal,
@@ -578,7 +722,7 @@ def write_report(
 
     answer = governing_thought or "Not provided."
     parts.append(
-        f"> **Answer:** {answer}\n>\n> Synthetic panel (n={len(personas)}), directional only"
+        f"> **Answer:** {answer}\n>\n> Synthetic panel (n={interviewed}), directional only"
     )
 
     if executive_summary:
@@ -589,7 +733,8 @@ def write_report(
         "",
         f"- Study type: {study.kind}",
         f"- Goal: {study.goal}",
-        f"- Personas interviewed: {len(personas)}",
+        f"- Personas enrolled: {enrolled}",
+        f"- Personas interviewed: {interviewed}",
         f"- Coding runs: {runs}",
         f"- Discussion guide length: {len(study.guide)} question(s)",
         (
@@ -601,7 +746,15 @@ def write_report(
     ]
     parts.append("\n".join(method_lines))
 
-    parts.append("## Participants\n\n" + _roster_table(personas, segment_names))
+    participants = "## Participants\n\n" + _roster_table(panel, segment_names)
+    unavailable = interviewed - len(panel)
+    if unavailable > 0:
+        participants += (
+            f"\n\n{unavailable} interviewed persona profile(s) are unavailable and are "
+            "omitted from the roster and support matrix; the breadth denominator still "
+            "counts them."
+        )
+    parts.append(participants)
 
     parts.append("## Saturation\n\n" + _saturation_sentence(saturation))
 
@@ -611,6 +764,8 @@ def write_report(
         "> Every finding below is a hypothesis from synthetic personas, not real users. "
         "The two numbers are process-internal (coder stability + how many personas raised it), "
         "not real-market prevalence. Validate before betting.",
+        "",
+        f"_Decision-readiness legend: {READINESS_CAVEAT}_",
     ]
     if not pillars:
         findings.append("No themes met the verbatim grounding bar for this study.")
@@ -622,13 +777,15 @@ def write_report(
         for number in pillar["theme_numbers"]:
             theme = numbered[number]
             seen = max(0, min(runs, int(round(theme.agreement * runs))))
+            tier = readiness_tier(theme.support, theme.agreement, interviewed)
             section = [
                 f"#### {theme.label}",
                 "",
                 (
                     f"Coder reliability: re-identified in {seen}/{runs} independent coding passes "
                     f"of the same transcripts (coding stability, not market agreement). "
-                    f"Breadth: {theme.support} of {len(personas)} synthetic personas."
+                    f"Breadth: {theme.support} of {interviewed} synthetic personas. "
+                    f"Decision-readiness: {readiness_label(tier)}."
                 ),
             ]
             narrative = _normalize_dashes(str(theme_narratives.get(number, "")).strip())
@@ -646,9 +803,18 @@ def write_report(
                 section.append(_render_quote(quote, persona_names))
             findings.append("\n".join(section))
     parts.append("\n\n".join(findings))
+    if study.research_questions:
+        parts.append(
+            _findings_by_question(
+                study.research_questions, ordered_themes, interviewed, mapping_complete
+            )
+        )
 
     if ordered_themes:
-        parts.append("## Theme support matrix\n\n" + _support_matrix(ordered_themes, personas))
+        parts.append(
+            "## Theme support matrix\n\n"
+            + _support_matrix(ordered_themes, panel, breadth_n=interviewed)
+        )
 
     rec_lines = ["## Recommendations", ""]
     if recommendations:
@@ -657,7 +823,9 @@ def write_report(
         rec_lines.append("No recommendations were generated.")
     parts.append("\n".join(rec_lines))
 
-    parts.append(_limitations_section(study, personas, ordered_themes, runs, saturation))
+    parts.append(
+        _limitations_section(study, panel, ordered_themes, runs, saturation, panel_n=interviewed)
+    )
 
     markdown = "\n\n".join(parts) + "\n"
     return Report(id=new_id("rep"), study_id=study.id, markdown=markdown)

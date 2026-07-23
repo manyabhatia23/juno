@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../lib/cn';
@@ -24,7 +24,20 @@ import {
   ValidityFrame,
 } from '../components/ui';
 
-type Pane = 'transcripts' | 'themes' | 'report';
+type Pane = 'transcripts' | 'themes' | 'questions' | 'report';
+
+// Tooltip caveat carried on every decision-readiness badge. Read verbatim from
+// the research-question spine contract: readiness is evidential strength across
+// the synthetic panel, never a claim of market validity.
+const READINESS_CAVEAT =
+  'Decision-readiness is synthetic-panel evidential strength (breadth across ' +
+  'personas and coding stability), not market validity. Validate with real ' +
+  'people before deciding.';
+
+// One-line legend shown near the findings list.
+const READINESS_LEGEND =
+  'Decision-readiness reflects synthetic-panel evidential strength (breadth ' +
+  'across personas and coding stability), not market validity.';
 
 // A single chat turn. Moderator questions read as smoke italic prefixed with a
 // bold Q; persona replies are graphite body copy.
@@ -147,16 +160,18 @@ function TranscriptsPane({
 function ThemeCard({
   theme,
   personaCount,
+  researchQuestions,
   onQuoteClick,
 }: {
   theme: Theme;
   personaCount: number;
+  researchQuestions: string[];
   onQuoteClick: (quote: ThemeQuote) => void;
 }) {
   const reliabilityPct = Math.round(theme.agreement * 100);
   const breadthLabel =
     personaCount > 0
-      ? `Breadth: ${theme.support} of ${personaCount} personas`
+      ? `Breadth: ${theme.support} of ${personaCount} interviewed personas`
       : `Breadth: ${theme.support} ${theme.support === 1 ? 'persona' : 'personas'}`;
   return (
     <Card radius={26}>
@@ -169,7 +184,7 @@ function ThemeCard({
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="neutral" className="cursor-help">
-            <span title="How many distinct synthetic personas voiced this theme (k of N). Breadth across the panel, not market prevalence.">
+            <span title="How many distinct interviewed personas voiced this theme (k of N interviewed). Breadth across the panel, not market prevalence.">
               {breadthLabel}
             </span>
           </Badge>
@@ -178,7 +193,26 @@ function ThemeCard({
               Coder reliability: {reliabilityPct}% of coding passes
             </span>
           </Badge>
+          <Badge variant="neutral" className="cursor-help">
+            <span title={READINESS_CAVEAT}>
+              Decision-readiness: {theme.decision_readiness_label}
+            </span>
+          </Badge>
         </div>
+        {theme.research_question_ids.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
+              Maps to:
+            </span>
+            {theme.research_question_ids.map((qid) => (
+              <Badge key={qid} variant="neutral" className="cursor-help">
+                <span title={researchQuestions[qid] ?? `Question ${qid + 1}`}>
+                  Q{qid + 1}
+                </span>
+              </Badge>
+            ))}
+          </div>
+        ) : null}
         {theme.quotes.length > 0 ? (
           <div className="mt-1 flex flex-col gap-3">
             {theme.quotes.map((quote, index) => (
@@ -211,10 +245,12 @@ function ThemeCard({
 function ThemesPane({
   studyId,
   personaCount,
+  researchQuestions,
   onQuoteClick,
 }: {
   studyId: string;
   personaCount: number;
+  researchQuestions: string[];
   onQuoteClick: (quote: ThemeQuote) => void;
 }) {
   const { data, isLoading, isError, refetch } = useStudyThemes(studyId);
@@ -240,14 +276,142 @@ function ThemesPane({
   }
   return (
     <div className="flex flex-col gap-4">
+      <p className="text-[12px] leading-[1.4] tracking-[-0.24px] text-smoke">
+        {READINESS_LEGEND}
+      </p>
       {data.map((theme) => (
         <ThemeCard
           key={theme.id}
           theme={theme}
           personaCount={personaCount}
+          researchQuestions={researchQuestions}
           onQuoteClick={onQuoteClick}
         />
       ))}
+    </div>
+  );
+}
+
+function QuestionCard({
+  question,
+  index,
+  children,
+}: {
+  question: string;
+  index: number;
+  children?: ReactNode;
+}) {
+  return (
+    <Card radius={26}>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="text-[12px] font-semibold tracking-[-0.24px] text-signal-blue">
+            Q{index + 1}
+          </span>
+          <p className="text-[16px] font-semibold leading-[1.35] tracking-[-0.32px] text-ink-black">
+            {question}
+          </p>
+        </div>
+        {children}
+      </div>
+    </Card>
+  );
+}
+
+function QuestionsPane({ study, studyId }: { study: Study; studyId: string }) {
+  const { data: themes } = useStudyThemes(studyId);
+  const questions = study.research_questions;
+  const total = questions.length;
+  const unanswered = study.unanswered_research_questions;
+  const mappingComplete =
+    study.research_question_mapping === 'complete' && unanswered !== null;
+
+  // No research questions on this study at all: gentle empty state.
+  if (study.research_question_mapping === 'none' || total === 0) {
+    return (
+      <EmptyState
+        title="No research questions"
+        body="This study did not declare explicit research questions."
+      />
+    );
+  }
+
+  // Mapping not computed yet: list the questions but never mark anything a gap.
+  if (!mappingComplete) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Card radius={22} glow={false}>
+          <p className="text-[14px] leading-[1.4] tracking-[-0.28px] text-graphite">
+            Question coverage unavailable - re-run the report to map findings to
+            questions.
+          </p>
+        </Card>
+        {questions.map((question, index) => (
+          <QuestionCard key={index} question={question} index={index} />
+        ))}
+      </div>
+    );
+  }
+
+  const unansweredSet = new Set(unanswered);
+  const answeredCount = total - unansweredSet.size;
+  const coverageByIndex = new Map(
+    study.research_question_coverage.map((entry) => [entry.index, entry]),
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-[14px] font-medium leading-[1.4] tracking-[-0.28px] text-graphite">
+        {answeredCount} of {total} questions drew at least one synthetic finding.
+      </p>
+      <p className="text-[12px] leading-[1.4] tracking-[-0.24px] text-smoke">
+        {READINESS_LEGEND}
+      </p>
+      {questions.map((question, index) => {
+        const isGap = unansweredSet.has(index);
+        const themeCount = coverageByIndex.get(index)?.theme_count ?? 0;
+        const mapped = (themes ?? []).filter((theme) =>
+          theme.research_question_ids.includes(index),
+        );
+        return (
+          <QuestionCard key={index} question={question} index={index}>
+            {isGap ? (
+              <div className="flex flex-col gap-2">
+                <Badge variant="outline">Evidence gap: no synthetic findings</Badge>
+                <p className="text-[14px] leading-[1.4] tracking-[-0.28px] text-smoke">
+                  No coded theme mapped to this question. Treat it as an open
+                  question for real-world research.
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                <Badge variant="neutral">
+                  {themeCount} synthetic {themeCount === 1 ? 'finding' : 'findings'}
+                </Badge>
+                {mapped.length > 0 ? (
+                  <ul className="flex flex-col gap-2">
+                    {mapped.map((theme) => (
+                      <li
+                        key={theme.id}
+                        className="flex flex-wrap items-center gap-2 rounded-[16px] bg-ash-mist px-3 py-2"
+                      >
+                        <span className="text-[14px] font-medium leading-[1.35] tracking-[-0.28px] text-ink-black">
+                          {theme.label}
+                        </span>
+                        <Badge variant="neutral" className="cursor-help">
+                          <span title={READINESS_CAVEAT}>
+                            {theme.decision_readiness_label}
+                          </span>
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            )}
+          </QuestionCard>
+        );
+      })}
     </div>
   );
 }
@@ -304,6 +468,7 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
 const TABS: { key: Pane; label: string }[] = [
   { key: 'transcripts', label: 'Transcripts' },
   { key: 'themes', label: 'Themes' },
+  { key: 'questions', label: 'Questions' },
   { key: 'report', label: 'Report' },
 ];
 
@@ -370,9 +535,12 @@ export default function StudyDetail() {
           ) : pane === 'themes' ? (
             <ThemesPane
               studyId={studyId}
-              personaCount={data.study.persona_count}
+              personaCount={data.study.interviewed_persona_count}
+              researchQuestions={data.study.research_questions}
               onQuoteClick={handleQuoteClick}
             />
+          ) : pane === 'questions' ? (
+            <QuestionsPane study={data.study} studyId={studyId} />
           ) : (
             <ReportPane studyId={studyId} />
           )}

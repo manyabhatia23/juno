@@ -9,6 +9,7 @@ Every write commits immediately so a crash mid-study leaves durable state.
 from __future__ import annotations
 
 import sqlite3
+from typing import Any
 
 from agora.store.db import json_dumps, json_loads
 from agora.types import Study, StudyKind, Transcript
@@ -98,6 +99,24 @@ class StudyStore:
         """
         self.conn.execute("UPDATE studies SET status = ? WHERE id = ?", (status, study_id))
         self.conn.commit()
+
+    def set_meta(self, study_id: str, meta: dict[str, Any], *, commit: bool = True) -> None:
+        """Replace a study's meta bag in place.
+
+        Parameters
+        ----------
+        study_id : str
+            Identifier of the study to update.
+        meta : dict
+            The full replacement meta mapping (callers merge before saving).
+        commit : bool, optional
+            Commit immediately, by default ``True``. Pass ``False`` to stage the
+            update inside a larger transaction the caller commits, so meta and
+            related writes land atomically.
+        """
+        self.conn.execute("UPDATE studies SET meta = ? WHERE id = ?", (json_dumps(meta), study_id))
+        if commit:
+            self.conn.commit()
 
     @staticmethod
     def _row_to_study(row: sqlite3.Row) -> Study:

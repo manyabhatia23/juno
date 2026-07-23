@@ -20,12 +20,12 @@ from agora.llm.base import FakeLLM
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
-from agora.store.insights import ThemeStore
+from agora.store.insights import ReportStore, ThemeStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Brief, Deliverable, Evidence, Persona, SocialPulse, Theme
+from agora.types import Brief, Deliverable, Evidence, Persona, SocialPulse, Study, Theme
 
 
 def _profile(name: str) -> dict:
@@ -251,6 +251,7 @@ def test_study_run_and_report_end_to_end(tmp_path: Path, monkeypatch: pytest.Mon
     _set_llm(
         monkeypatch,
         [
+            json.dumps(["How sensitive are buyers to price?", "Would buyers switch tools?"]),
             "The price is too high for me.",
             json.dumps({"action": "next", "question": None}),
             "I might switch to a cheaper tool.",
@@ -306,7 +307,15 @@ def test_study_run_and_report_end_to_end(tmp_path: Path, monkeypatch: pytest.Mon
         "theme_narratives": {"Price": "They balk at the price."},
         "recommendations": ["Validate the price point."],
     }
-    _set_llm(monkeypatch, [json.dumps(coding), json.dumps(merge), json.dumps(writer)])
+    _set_llm(
+        monkeypatch,
+        [
+            json.dumps(coding),
+            json.dumps(merge),
+            json.dumps([{"theme_index": 0, "question_ids": [0]}]),
+            json.dumps(writer),
+        ],
+    )
 
     assert cli.main(["study", "report", study.id, "--runs", "1", "-p", str(project)]) == 0
 
@@ -315,6 +324,96 @@ def test_study_run_and_report_end_to_end(tmp_path: Path, monkeypatch: pytest.Mon
     markdown = report_file.read_text(encoding="utf-8")
     assert "price is too high" in markdown
     assert "(Dana Reyes, T1)" in markdown
+
+
+def test_study_report_rerun_replaces_themes_and_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Re-running ``study report`` replaces themes and report; coverage never accumulates."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    PersonaStore(conn).save(
+        Persona(id="per_cli", name="Dana Reyes", profile=_profile("Dana Reyes"), status="active")
+    )
+    conn.close()
+
+    questions = tmp_path / "guide.txt"
+    questions.write_text("What about pricing?\n", encoding="utf-8")
+    # study run: derive one research question, then answer + probe-next.
+    _set_llm(
+        monkeypatch,
+        [
+            json.dumps(["What drives willingness to pay?"]),
+            "The price is too high for me.",
+            json.dumps({"action": "next", "question": None}),
+        ],
+    )
+    assert (
+        cli.main(
+            ["study", "run", "--goal", "Pricing", "--questions", str(questions), "-p", str(project)]
+        )
+        == 0
+    )
+
+    conn = connect(config.db_path)
+    try:
+        study = StudyStore(conn).list()[-1]
+        transcript_id = TranscriptStore(conn).list_by_study(study.id)[0].id
+    finally:
+        conn.close()
+
+    def _report_script(label: str, title: str) -> list[str]:
+        quote = {"transcript_id": transcript_id, "turn_idx": 1, "text": "price is too high"}
+        coding = [{"label": label, "description": "cost", "quotes": [quote]}]
+        merge = [
+            {
+                "label": label,
+                "description": "Respondents balk at the price.",
+                "source": [{"run": 0}],
+                "quotes": [quote],
+            }
+        ]
+        writer = {
+            "title": title,
+            "governing_thought": "Buyers gate the purchase on price.",
+            "executive_summary": "Pricing dominates.",
+            "pillars": [
+                {"label": "Pricing", "governing_line": "Price drives it.", "theme_numbers": [1]}
+            ],
+            "theme_narratives": {label: "They balk at the price."},
+            "recommendations": [],
+        }
+        return [
+            json.dumps(coding),
+            json.dumps(merge),
+            json.dumps([{"theme_index": 0, "question_ids": [0]}]),
+            json.dumps(writer),
+        ]
+
+    _set_llm(monkeypatch, _report_script("Price sensitivity", "First headline"))
+    assert cli.main(["study", "report", study.id, "--runs", "1", "-p", str(project)]) == 0
+    _set_llm(monkeypatch, _report_script("Cost anxiety", "Second headline"))
+    assert cli.main(["study", "report", study.id, "--runs", "1", "-p", str(project)]) == 0
+
+    conn = connect(config.db_path)
+    try:
+        themes = ThemeStore(conn).list_by_study(study.id)
+        latest = ReportStore(conn).latest_for_study(study.id)
+        reloaded = StudyStore(conn).get(study.id)
+    finally:
+        conn.close()
+
+    # Themes were replaced, not accumulated: exactly one, from the latest run.
+    assert len(themes) == 1
+    assert themes[0].label == "Cost anxiety"
+    # The latest report reflects the second run, deterministically.
+    assert latest is not None
+    assert "Second headline" in latest.markdown
+    # Mapping status persisted as complete for the re-run.
+    assert reloaded is not None
+    assert reloaded.meta.get("question_mapping") == "complete"
 
 
 def test_study_run_without_active_personas_exits_one(
@@ -1170,6 +1269,7 @@ def test_run_executes_all_stages(
         "# Market Brief\n\nAcme sells widgets.",
         json.dumps([{"name": "SMBs", "description": "small businesses", "jtbd": "grow fast"}]),
         json.dumps([_profile("Panelist")]),
+        json.dumps(["Are buyers sensitive to price?"]),
         "The price is too high for me.",
         json.dumps([{"label": "Price", "description": "cost concern", "quotes": [quote]}]),
         json.dumps(
@@ -1182,6 +1282,7 @@ def test_run_executes_all_stages(
                 }
             ]
         ),
+        json.dumps([{"theme_index": 0, "question_ids": [0]}]),
         json.dumps(
             {
                 "title": "Price dominates",
@@ -1415,3 +1516,158 @@ def test_social_list_prints_saved_pulses(
 def test_social_no_subcommand_exits_one(capsys: pytest.CaptureFixture[str]) -> None:
     """Bare ``agora social`` with no subcommand exits 1 via the shared guard."""
     assert cli.main(["social"]) == 1
+
+
+def _seed_prior_study(
+    project: Path,
+    *,
+    research_questions: Sequence[str],
+    answered_indices: Sequence[int],
+    mapping: str = "complete",
+) -> None:
+    """Seed a prior study with mapped themes and a persisted mapping status."""
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        PersonaStore(conn).save(
+            Persona(
+                id="per_cli",
+                name="Dana Reyes",
+                profile=_profile("Dana Reyes"),
+                status="active",
+            )
+        )
+        prior = Study(
+            id="stu_prior",
+            kind="interview",
+            goal="Pricing",
+            guide=["What about pricing?"],
+            persona_ids=["per_cli"],
+            research_questions=list(research_questions),
+        )
+        StudyStore(conn).create(prior)
+        themes = [
+            Theme(
+                id=f"thm_{index}",
+                study_id="stu_prior",
+                label=f"Theme {index}",
+                description="grounded finding",
+                quotes=[],
+                support=1,
+                agreement=1.0,
+                research_question_ids=[index],
+            )
+            for index in answered_indices
+        ]
+        if themes:
+            ThemeStore(conn).save_many(themes)
+        StudyStore(conn).set_meta("stu_prior", {"question_mapping": mapping})
+    finally:
+        conn.close()
+
+
+def test_study_followup_carries_unanswered_forward(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``study followup`` builds a new study from the unanswered research questions."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_prior_study(
+        project,
+        research_questions=["Are buyers price sensitive?", "Do buyers want integrations?"],
+        answered_indices=[0],
+    )
+
+    # Follow-up first derives an open-ended interview question for the single
+    # unanswered research question, then interviews the persona over it.
+    _set_llm(
+        monkeypatch,
+        [
+            json.dumps(
+                [{"rq_index": 0, "question": "Walk me through how integrations fit your workflow."}]
+            ),
+            "We really need integrations.",
+            json.dumps({"action": "next", "question": None}),
+        ],
+    )
+    assert cli.main(["study", "followup", "stu_prior", "-p", str(project)]) == 0
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        followups = [study for study in StudyStore(conn).list() if study.id != "stu_prior"]
+    finally:
+        conn.close()
+    assert len(followups) == 1
+    followup = followups[0]
+    # The unanswered research question is carried forward as an objective ...
+    assert followup.research_questions == ["Do buyers want integrations?"]
+    # ... but the guide asks a derived, open-ended prompt, never the raw question.
+    assert followup.guide == ["Walk me through how integrations fit your workflow."]
+    assert followup.guide != followup.research_questions
+    assert followup.meta.get("followup_of") == "stu_prior"
+    # Lineage: the child question maps to prior index 1 (the unanswered one).
+    assert followup.meta.get("parent_research_question_indices") == [1]
+    assert followup.meta.get("guide_question_map") == [0]
+    assert followup.meta.get("guide_design_status") == "derived"
+    assert "carried forward 1 unanswered question(s)" in capsys.readouterr().out
+
+
+def test_study_followup_errors_when_nothing_to_follow_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A study whose every question drew a finding cannot be followed up."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_prior_study(
+        project,
+        research_questions=["Are buyers price sensitive?"],
+        answered_indices=[0],
+    )
+
+    assert cli.main(["study", "followup", "stu_prior", "-p", str(project)]) == 1
+    assert "nothing to follow up" in capsys.readouterr().err.lower()
+
+
+def test_study_followup_refuses_when_mapping_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unavailable mapping is refused, never treated as a full evidence gap."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_prior_study(
+        project,
+        research_questions=["Are buyers price sensitive?", "Do buyers want integrations?"],
+        answered_indices=[],
+        mapping="unavailable",
+    )
+
+    assert cli.main(["study", "followup", "stu_prior", "-p", str(project)]) == 1
+    err = capsys.readouterr().err.lower()
+    assert "question mapping unavailable" in err
+    assert "re-run" in err
+
+
+def test_study_followup_fails_closed_when_guide_not_derived(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """If the open-ended guide cannot be derived, follow-up fails closed and creates nothing."""
+    project = tmp_path / "proj"
+    _init(project)
+    _seed_prior_study(
+        project,
+        research_questions=["Are buyers price sensitive?", "Do buyers want integrations?"],
+        answered_indices=[0],
+    )
+    # Guide derivation returns unusable output: never fall back to raw questions.
+    _set_llm(monkeypatch, ["not a json guide at all"])
+
+    assert cli.main(["study", "followup", "stu_prior", "-p", str(project)]) == 1
+    assert "non-leading follow-up guide" in capsys.readouterr().err.lower()
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        assert [study.id for study in StudyStore(conn).list()] == ["stu_prior"]
+    finally:
+        conn.close()
