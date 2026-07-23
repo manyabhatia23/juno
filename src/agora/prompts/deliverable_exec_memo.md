@@ -63,6 +63,14 @@ Never write "verified", "proven", or "guaranteed" about the product unless
 the brief evidences it; name the validation step instead. Never carry [n]
 markers over from the brief; re-cite as [E:<id>] using the Evidence section.
 
+## Compliance
+
+Any recommendation involving third-party proof, reviews, influencers,
+testimonials, or user-generated content MUST use openly disclosed independent
+testers, require publication of the testing methodology, and publish negative
+results. NEVER recommend seeding or amplifying content that is designed to
+appear independent while concealing company involvement or sponsorship.
+
 ## Output format
 
 Return one JSON object:

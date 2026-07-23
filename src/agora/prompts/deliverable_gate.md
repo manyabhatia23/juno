@@ -45,6 +45,11 @@ reasons.
 - specificity: is the artifact concrete and specific rather than generic?
 - differentiation_truth: are differentiation and superiority claims substantiated,
   with no unsupported superlatives? Veto a false or unsupported differentiation.
+  Also veto any recommendation that breaches endorsement-disclosure norms:
+  undisclosed sponsorship or paid endorsement without clear disclosure; simulated,
+  seeded, or incentivized "grassroots", "organic", or "independent" content that
+  conceals company involvement (astroturfing); or unlabeled testimonials or
+  reviews presented as spontaneous.
 - actionability: can a team act on this deliverable as written?
 - internal_consistency: is the artifact free of self-contradiction?
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from agora.llm.base import FakeLLM
-from agora.pipeline.gates import GATE_PROFILE_BY_KIND, run_gate
+from agora.pipeline.gates import DIMENSIONS_BY_PROFILE, GATE_PROFILE_BY_KIND, run_gate
 from agora.types import Brief, Deliverable, Evidence, Persona, Theme
 
 
@@ -33,6 +33,7 @@ def _consulting_dims(**overrides: dict[str, object]) -> str:
         "assumption_transparency": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
         "grounding": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
         "internal_consistency": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "ethics_compliance": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
     }
     for name, entry in overrides.items():
         dims[name] = entry
@@ -183,7 +184,7 @@ def test_gate_consulting_quantification_override_averaged_into_composite() -> No
     llm.push(_consulting_dims())
     deliverable = _deliverable(kind="exec_memo", markdown=markdown)
     verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
-    # Six model dims at 80 plus the overridden 50 -> (80*6 + 50) / 7 = 75.71 -> 76.
+    # Seven model dims at 80 plus the overridden 50 -> (80*7 + 50) / 8 = 76.25 -> 76.
     assert verdict["composite"] == 76
 
 
@@ -299,7 +300,7 @@ def test_gate_two_vetoes_block_unchanged() -> None:
 
 
 def test_gate_consulting_dimensions_for_exec_memo() -> None:
-    """exec_memo scores all seven consulting dimensions, none of the marketing set."""
+    """exec_memo scores all eight consulting dimensions, none of the marketing set."""
     markdown = "## Governing Thought\nRevenue is $500K [E:ev_1]."
     llm = FakeLLM()
     llm.push(
@@ -317,6 +318,7 @@ def test_gate_consulting_dimensions_for_exec_memo() -> None:
         "assumption_transparency",
         "grounding",
         "internal_consistency",
+        "ethics_compliance",
     ):
         assert name in verdict["dimensions"]
     assert "specificity" not in verdict["dimensions"]
@@ -397,3 +399,84 @@ def test_gate_all_dimensions_unknown_blocks_with_note() -> None:
     assert verdict["verdict"] == "BLOCK"
     assert verdict["composite"] == 0
     assert verdict["note"] == "gate response unusable"
+
+
+def test_gate_consulting_profile_has_eight_dimensions() -> None:
+    """The consulting profile defines eight dimensions including ethics_compliance."""
+    consulting = DIMENSIONS_BY_PROFILE["consulting"]
+    assert len(consulting) == 8
+    assert "ethics_compliance" in consulting
+
+
+def test_gate_marketing_profile_stays_five_dimensions() -> None:
+    """The marketing profile stays at five dimensions with no ethics dimension."""
+    marketing = DIMENSIONS_BY_PROFILE["marketing"]
+    assert len(marketing) == 5
+    assert "ethics_compliance" not in marketing
+
+
+def test_gate_ethics_veto_caps_composite_at_59() -> None:
+    """An ethics_compliance veto caps the composite at 59 and yields BLOCK."""
+    llm = FakeLLM()
+    llm.push(
+        _consulting_dims(
+            ethics_compliance={
+                "score": 90,
+                "note": "Astroturf recommendation",
+                "veto": True,
+                "veto_reason": "Recommends seeded independent cook-throughs concealing outreach",
+            },
+        )
+    )
+    deliverable = _deliverable(kind="exec_memo", markdown="## Governing Thought\nGrow now.")
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["composite"] == 59
+    assert verdict["verdict"] == "BLOCK"
+    assert any(v["dimension"] == "ethics_compliance" for v in verdict["vetoes"])
+
+
+def test_gate_two_vetoes_across_dimensions_block() -> None:
+    """A grounding veto plus an ethics_compliance veto force BLOCK."""
+    llm = FakeLLM()
+    llm.push(
+        _consulting_dims(
+            grounding={
+                "score": 95,
+                "note": "",
+                "veto": True,
+                "veto_reason": "Universe mismatch in sizing",
+            },
+            ethics_compliance={
+                "score": 95,
+                "note": "",
+                "veto": True,
+                "veto_reason": "Undisclosed paid endorsement",
+            },
+        )
+    )
+    deliverable = _deliverable(kind="exec_memo", markdown="## Governing Thought\nGrow now.")
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert len(verdict["vetoes"]) == 2
+    assert verdict["verdict"] == "BLOCK"
+
+
+def test_gate_unknown_ethics_excluded_from_mean() -> None:
+    """A missing ethics_compliance dimension is unknown and excluded, not a failure."""
+    dims = {
+        "answer_first": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "mece_structure": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "quantification_coverage": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "so_what_discipline": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "assumption_transparency": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "grounding": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+        "internal_consistency": {"score": 80, "note": "", "veto": False, "veto_reason": ""},
+    }
+    llm = FakeLLM()
+    llm.push(json.dumps({"dimensions": dims}))
+    deliverable = _deliverable(kind="exec_memo", markdown="## Governing Thought\nGrow now.")
+    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    assert verdict["dimensions"]["ethics_compliance"]["score"] == "unknown"
+    assert verdict["dimensions"]["ethics_compliance"]["veto"] is False
+    # The seven known dims average to 80; the unknown eighth is excluded, not zeroed.
+    assert verdict["composite"] == 80
+    assert verdict["verdict"] == "PASS"

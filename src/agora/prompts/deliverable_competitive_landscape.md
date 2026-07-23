@@ -56,6 +56,17 @@ Never write "verified", "proven", or "guaranteed" about the product unless
 the brief evidences it; name the validation step instead. Never carry [n]
 markers over from the brief; re-cite as [E:<id>] using the Evidence section.
 
+## Trust and universe discipline
+
+Each evidence row above is tagged `| trust: <tier>` (verified, reported, or
+unverified). A quantity whose only support is an `unverified` row MUST be
+tagged `[assumption: unverified source E:<id>]`, never a bare `[E:<id>]`
+source cite. State the population universe of every share or ratio
+explicitly: its numerator and denominator MUST come from the same universe.
+Never reuse one input set for two builds and present them as independent. Any
+capture or conversion rate needs an external basis (a benchmark or an evidence
+id) or an explicit `[assumption: ...]`.
+
 ## Structured fields (code renders these deterministically)
 
 Return a `positioning_map` with the two axis labels and one coordinate per

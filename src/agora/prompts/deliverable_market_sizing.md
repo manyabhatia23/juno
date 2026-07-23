@@ -58,6 +58,19 @@ Never write "verified", "proven", or "guaranteed" about the product unless
 the brief evidences it; name the validation step instead. Never carry [n]
 markers over from the brief; re-cite as [E:<id>] using the Evidence section.
 
+## Trust and universe discipline
+
+Each evidence row above is tagged `| trust: <tier>` (verified, reported, or
+unverified). A quantity whose only support is an `unverified` row MUST be
+tagged `[assumption: unverified source E:<id>]`, never a bare `[E:<id>]`
+source cite. State the population universe of every share or ratio
+explicitly: its numerator and denominator MUST come from the same universe
+(for example, do not apply a with-children household share against an
+all-households total). Never reuse the same inputs for both the top-down and
+bottom-up builds and call them independent triangulation. Any capture or
+conversion rate needs an external basis (a benchmark or an evidence id) or an
+explicit `[assumption: ...]`.
+
 ## Structured sizing (code performs the arithmetic; you supply the inputs)
 
 For TAM, SAM, and SOM, supply a top-down and a bottom-up build as a small

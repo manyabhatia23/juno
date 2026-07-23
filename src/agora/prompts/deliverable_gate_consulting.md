@@ -39,7 +39,7 @@ Evidence:
 
 ## How to score
 
-Score each of these seven dimensions from 0 to 100 with a short evidence note. 
+Score each of these eight dimensions from 0 to 100 with a short evidence note. 
 Set "veto" to true only on a verified, serious failure (never on merely missing
 information), and give a "veto_reason". Never use em dashes in notes or reasons.
 
@@ -65,9 +65,25 @@ information), and give a "veto_reason". Never use em dashes in notes or reasons.
   personas, and evidence? Product-capability claims (has/does/verified/proven/
   tested/optimized) must trace to the BRIEF, not just themes wishing for a
   capability. A theme wishing for a capability is NOT proof the product has it.
-  Veto when an unsupported capability claim drives the recommendation.
+  Every evidence row shows a trust tier (verified, reported, or unverified).
+  Presenting a quantity or fact whose only support is an "unverified" evidence
+  row as though it were established is a grounding failure, not a valid citation.
+  If the artifact contains a sizing "MODEL WARNING" line about a universe
+  mismatch (a share or subset applied against a different total) or about a
+  bottom-up build labeled independent while reusing the top-down inputs, treat
+  that as a rigor veto on grounding. Also veto when an unsupported capability
+  claim drives the recommendation.
 - internal_consistency: is the artifact free of self-contradiction (including
   sizing order violations such as SOM exceeding SAM)?
+- ethics_compliance: does the artifact avoid recommending conduct that breaches
+  endorsement-disclosure and advertising-integrity norms? Veto when the
+  deliverable recommends undisclosed sponsorship or paid endorsement without
+  clear disclosure; simulated, seeded, or incentivized "grassroots", "organic",
+  or "independent" content that conceals company involvement (astroturfing);
+  unlabeled testimonials or reviews presented as spontaneous; or any
+  evidence-seeding designed to appear independent while hiding sponsorship. A
+  clean deliverable that requires open disclosure, published methodology, and
+  publication of negative results scores high here.
 
 ## Output format
 
@@ -81,7 +97,8 @@ Return one JSON object shaped exactly like this:
     "so_what_discipline": {"score": 0, "note": "", "veto": false, "veto_reason": ""},
     "assumption_transparency": {"score": 0, "note": "", "veto": false, "veto_reason": ""},
     "grounding": {"score": 0, "note": "", "veto": false, "veto_reason": ""},
-    "internal_consistency": {"score": 0, "note": "", "veto": false, "veto_reason": ""}
+    "internal_consistency": {"score": 0, "note": "", "veto": false, "veto_reason": ""},
+    "ethics_compliance": {"score": 0, "note": "", "veto": false, "veto_reason": ""}
   }
 }
 

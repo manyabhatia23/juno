@@ -554,3 +554,80 @@ def test_exec_memo_evidence_map_resolves_compound_tags() -> None:
     assert "- (theme: Price sensitivity)" in deliverable.markdown
     assert "- (persona: Dana)" in deliverable.markdown
     assert deliverable.meta["citation_warnings"] == []
+
+
+def _market_sizing_written() -> str:
+    """Return a clean, lint-safe market_sizing writer JSON payload."""
+    return json.dumps(
+        {
+            "markdown": "## Governing Thought\nThe opportunity is real.",
+            "sizing": {
+                "tam": {
+                    "top_down": {"formula": "product", "inputs": [], "total_label": "TAM"},
+                    "bottom_up": {"formula": "product", "inputs": [], "total_label": "TAM"},
+                }
+            },
+            "assumptions": [],
+        }
+    )
+
+
+def test_market_sizing_prompt_tags_evidence_trust() -> None:
+    """The market_sizing prompt tags each evidence line with its trust tier."""
+    llm = FakeLLM([_market_sizing_written()])
+    generate_deliverable(
+        llm,
+        "market_sizing",
+        _brief(),
+        [_persona()],
+        [_theme()],
+        evidence=[_evidence()],
+        product_name="Acme",
+    )
+    prompt = llm.calls[0]["prompt"]
+    assert "| trust: unverified" in prompt
+
+
+def test_market_sizing_output_has_evidence_basis_when_unverified() -> None:
+    """A consulting output gains an Evidence Basis section and an unverified limitations note."""
+    llm = FakeLLM([_market_sizing_written()])
+    deliverable = generate_deliverable(
+        llm,
+        "market_sizing",
+        _brief(),
+        [_persona()],
+        [_theme()],
+        evidence=[_evidence()],
+        product_name="Acme",
+    )
+    assert "## Evidence Basis" in deliverable.markdown
+    assert "1 unverified" in deliverable.markdown
+    assert "includes unverified" in deliverable.markdown
+    # Evidence Basis precedes the Limitations section.
+    assert deliverable.markdown.index("## Evidence Basis") < deliverable.markdown.index(
+        "## Limitations"
+    )
+
+
+def test_competitive_landscape_prompt_tags_evidence_trust() -> None:
+    """The competitive_landscape prompt also tags evidence lines with a trust tier."""
+    written = json.dumps(
+        {
+            "markdown": "## Governing Thought\nWe lead on price.",
+            "positioning_map": {"x_axis": "low to high", "y_axis": "low to high", "points": []},
+            "capabilities": {"dimensions": ["Price"], "rows": []},
+            "battlecards": [],
+            "assumptions": [],
+        }
+    )
+    llm = FakeLLM([written])
+    generate_deliverable(
+        llm,
+        "competitive_landscape",
+        _brief(),
+        [_persona()],
+        [_theme()],
+        evidence=[_evidence()],
+        product_name="Acme",
+    )
+    assert "| trust: unverified" in llm.calls[0]["prompt"]
