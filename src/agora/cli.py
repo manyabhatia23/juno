@@ -350,14 +350,22 @@ def _panel_stats(personas: Sequence[Persona]) -> dict[str, object]:
     Returns
     -------
     dict of str to object
-        Keys ``n_personas``, ``coding_runs``, and ``max_confidence_label``;
-        confidence is capped at Medium below three personas.
+        Keys ``n_personas``, ``coding_runs``, and ``max_support_label``; the
+        synthetic-panel support breadth is capped at Narrow below three personas.
     """
     count = len(personas)
+    if count <= 0:
+        max_support = "No panel signal"
+    elif count == 1:
+        max_support = "Single panelist"
+    elif count == 2:
+        max_support = "Moderate"
+    else:
+        max_support = "Broad"
     return {
         "n_personas": count,
         "coding_runs": "unknown",
-        "max_confidence_label": "High" if count >= 3 else "Medium",
+        "max_support_label": max_support,
     }
 
 

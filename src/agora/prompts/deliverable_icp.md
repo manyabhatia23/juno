@@ -39,19 +39,25 @@ Produce these fields, each with source citations:
 - Vocabulary (words customers actually use, drawn from theme quotes)
 - Reach channels (where these customers can be found)
 
-Give each field a confidence label using this rubric, based on how much support
-the underlying themes and personas carry:
+Give each field a synthetic-panel support label using the same four tiers the
+study report computes in code (breadth across personas plus coder reliability).
+This is process-internal panel breadth, never real-market confidence or
+validation:
 
-- High: evidenced by three or more synthetic personas and stable coder reliability
-- Medium: evidenced by two sources, or limited to one segment
-- Low: single source, needs validation
+- Single: voiced by at most one synthetic persona (one voice is one voice),
+  whatever the coder reliability.
+- Broad: at least three distinct personas, a majority of the panel (breadth 0.5
+  or more), and coder reliability 0.67 or more.
+- Moderate: clears either bar alone, breadth 0.34 or more, or coder reliability
+  0.5 or more.
+- Narrow: anything below the Moderate bars but voiced by more than one persona.
 
 Forbid 'inferred' numeric values where the rubric requires Not evidenced. If a
 "## Panel stats" note appears later in this prompt stating a maximum attainable
-confidence label, respect it: never claim a higher confidence than that cap, even
-when field-level breadth appears high (a small or low-reliability synthetic panel bounds the
-strongest claim you may make). When no such note is present, apply the rubric
-directly. Do not use em dashes. Do not invent quotes.
+support tier, respect it: never claim broader panel support than that ceiling,
+even when field-level breadth appears high (a small or low-reliability synthetic
+panel bounds the strongest claim you may make). When no such note is present,
+apply the rubric directly. Do not use em dashes. Do not invent quotes.
 
 ## Output format
 
