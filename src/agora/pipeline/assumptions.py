@@ -224,9 +224,10 @@ def _sizing_model_warnings(
                     label = str(inp.get("label", ""))
                     low = label.lower()
                     has_numeric_ratio = bool(re.search(r"\d[\d,.]*\s*[mbk]?\s*/\s*\d", low))
-                    is_ratio = (
-                        has_numeric_ratio or "/" in label or "share" in low or "proportion" in low
+                    has_share_word = bool(
+                        re.search(r"\b(share|proportion|fraction|percent(?:age)?)\b", low)
                     )
+                    is_ratio = has_numeric_ratio or has_share_word
                     if is_ratio:
                         warnings.append(
                             (

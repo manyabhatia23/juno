@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import type { Verdict } from '../../lib/api';
 
-export type BadgeVariant = 'neutral' | 'blue-tint' | 'outline';
+export type BadgeVariant = 'neutral' | 'blue-tint' | 'outline' | 'solid';
 
 interface BadgeProps {
   variant?: BadgeVariant;
@@ -17,6 +17,9 @@ const VARIANTS: Record<BadgeVariant, string> = {
   'blue-tint': 'bg-[rgba(0,122,255,0.12)] text-signal-blue',
   // BLOCK: ghost pill, 1.5px black border, black text. No red semantics.
   outline: 'bg-transparent text-ink-black border-[1.5px] border-ink-black',
+  // NOT USABLE: solid ink fill, paper-white text. The strongest stop affordance
+  // in the monochrome canon; never borrows the blue accent reserved for PASS.
+  solid: 'bg-ink-black text-paper-white',
 };
 
 /**
@@ -31,6 +34,23 @@ export function verdictVariant(verdict: Verdict | string): BadgeVariant {
     case 'BLOCK':
       return 'outline';
     case 'WARN':
+    default:
+      return 'neutral';
+  }
+}
+
+/**
+ * Map a gate decision-readiness tier to its canon badge variant. NOT USABLE is
+ * the most severe state (solid ink pill, the strongest stop affordance);
+ * HYPOTHESIS ONLY reads as a caution (neutral). Neither ever borrows the blue
+ * accent reserved for a clean PASS, so a floored or capped artifact can never
+ * masquerade as usable.
+ */
+export function readinessVariant(readiness: string): BadgeVariant {
+  switch (readiness) {
+    case 'NOT USABLE':
+      return 'solid';
+    case 'HYPOTHESIS ONLY':
     default:
       return 'neutral';
   }

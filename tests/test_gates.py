@@ -553,3 +553,67 @@ def test_run_gate_review_alone_does_not_block() -> None:
     result = run_gate(llm, deliverable, themes=[], personas=[], brief=_brief(), evidence=[ev])
     assert not any("deterministic sizing defect" in v["reason"] for v in result["vetoes"])
     assert result["verdict"] == "PASS"
+
+
+def _ms_deliverable() -> Deliverable:
+    """A market-sizing deliverable with one tagged quantity for gate tests."""
+    return Deliverable(
+        id="del_dr",
+        kind="market_sizing",
+        markdown="## TAM\nThe market is $4.5B [E:e1].\n",
+        meta={"assumptions": []},
+    )
+
+
+def _verified_ev() -> Evidence:
+    """A verified evidence row so the all-unverified note does not fire."""
+    return Evidence(
+        id="e1", source_type="report", text="n", url="https://x.gov", meta={"trust": "verified"}
+    )
+
+
+def test_readiness_not_usable_when_grounding_below_floor() -> None:
+    """Strong structure cannot lift readiness when grounding is below the floor."""
+    dims = _consulting_dims(grounding={"score": 62, "note": "", "veto": False, "veto_reason": ""})
+    result = run_gate(
+        FakeLLM([dims]),
+        _ms_deliverable(),
+        themes=[],
+        personas=[],
+        brief=_brief(),
+        evidence=[_verified_ev()],
+    )
+    assert result["verdict"] == "PASS"
+    assert result["decision_readiness"] == "NOT USABLE"
+    assert any("grounding" in r for r in result["decision_readiness_reasons"])
+
+
+def test_readiness_fail_closed_on_unknown_grounding() -> None:
+    """A missing or non-numeric grounding score blocks readiness (fail closed)."""
+    dims = _consulting_dims(
+        grounding={"score": "n/a", "note": "", "veto": False, "veto_reason": ""}
+    )
+    result = run_gate(
+        FakeLLM([dims]),
+        _ms_deliverable(),
+        themes=[],
+        personas=[],
+        brief=_brief(),
+        evidence=[_verified_ev()],
+    )
+    assert result["decision_readiness"] == "NOT USABLE"
+
+
+def test_readiness_hypothesis_only_on_clean_pass() -> None:
+    """A clean pass caps at HYPOTHESIS ONLY: synthetic personas are never decision ready."""
+    result = run_gate(
+        FakeLLM([_consulting_dims()]),
+        _ms_deliverable(),
+        themes=[],
+        personas=[],
+        brief=_brief(),
+        evidence=[_verified_ev()],
+    )
+    assert result["verdict"] == "PASS"
+    assert result["decision_readiness"] == "HYPOTHESIS ONLY"
+    assert any("synthetic personas" in r for r in result["decision_readiness_reasons"])

@@ -251,11 +251,17 @@ def _render_gate_header(deliverable: Deliverable) -> str:
     """
     gate = deliverable.gate or {}
     meta = deliverable.meta or {}
+    readiness = gate.get("decision_readiness", "UNGATED")
     lines = [
         "> **Quality gate**",
-        f"> Verdict: {gate.get('verdict', 'UNGATED')}",
-        f"> Composite: {gate.get('composite', 'n/a')}",
+        f"> Decision readiness: {readiness}",
+        f"> Artifact quality: {gate.get('verdict', 'UNGATED')} "
+        f"(composite {gate.get('composite', 'n/a')})",
     ]
+    dr_reasons = gate.get("decision_readiness_reasons")
+    if isinstance(dr_reasons, list) and dr_reasons:
+        for reason in dr_reasons:
+            lines.append(f"> - readiness: {reason}")
     dimensions = gate.get("dimensions")
     if isinstance(dimensions, dict):
         for name, entry in dimensions.items():
@@ -297,6 +303,7 @@ def _render_gate_badge(deliverable: Deliverable) -> str:
         when no numeric dimension score is available.
     """
     gate = deliverable.gate or {}
+    readiness = gate.get("decision_readiness", "UNGATED")
     verdict = gate.get("verdict", "UNGATED")
     composite = gate.get("composite", "n/a")
     dimensions = gate.get("dimensions")
@@ -308,7 +315,28 @@ def _render_gate_badge(deliverable: Deliverable) -> str:
             if isinstance(score, (int, float)) and (lowest_score is None or score < lowest_score):
                 lowest_name, lowest_score = name, score
     detail = f" (lowest: {lowest_name} {lowest_score})" if lowest_name is not None else ""
-    return f"> Quality gate: {verdict} {composite}{detail}. Full scorecard in the appendix."
+    return (
+        f"> Decision readiness: {readiness}. Artifact quality: {verdict} {composite}{detail}. "
+        "Full scorecard in the appendix."
+    )
+
+
+def _print_gate_summary(verdict: dict) -> None:
+    """Print the decision-readiness-led gate summary shared by generate and revise.
+
+    Parameters
+    ----------
+    verdict : dict
+        A gate result from :func:`agora.pipeline.gates.run_gate`.
+    """
+    print(
+        f"Decision readiness: {verdict.get('decision_readiness', 'UNGATED')} | "
+        f"Artifact quality: {verdict['verdict']} (composite {verdict['composite']})"
+    )
+    for reason in verdict.get("decision_readiness_reasons", []):
+        print(f"  readiness: {reason}")
+    for veto in verdict.get("vetoes", []):
+        print(f"  veto: {veto}")
 
 
 def _panel_stats(personas: Sequence[Persona]) -> dict[str, object]:
@@ -333,26 +361,48 @@ def _panel_stats(personas: Sequence[Persona]) -> dict[str, object]:
     }
 
 
+def _export_is_blocked(deliverable: Deliverable) -> bool:
+    """Return True when a deliverable must not export under a production name.
+
+    Blocked when the gate BLOCKs the artifact quality, or when decision
+    readiness is ``NOT USABLE`` (a strong-prose artifact that still fails a
+    non-compensatory grounding or quantification floor, or carries an open
+    veto). Either condition routes the export to a ``.BLOCKED.md`` workfile
+    unless ``--force`` is passed.
+
+    Parameters
+    ----------
+    deliverable : Deliverable
+        The gated deliverable.
+
+    Returns
+    -------
+    bool
+        True when the export should be treated as blocked.
+    """
+    gate = deliverable.gate or {}
+    return gate.get("verdict") == "BLOCK" or gate.get("decision_readiness") == "NOT USABLE"
+
+
 def _deliverable_filename(kind: str, deliverable: Deliverable, *, force: bool) -> str:
-    """Compute the export filename, flagging BLOCK verdicts unless forced.
+    """Compute the export filename, flagging blocked exports unless forced.
 
     Parameters
     ----------
     kind : str
         Deliverable kind, used as the filename prefix.
     deliverable : Deliverable
-        The deliverable whose gate verdict drives the suffix.
+        The deliverable whose gate verdict and decision readiness drive the suffix.
     force : bool
-        When ``True``, a BLOCK verdict still exports under the normal name.
+        When ``True``, a blocked export still uses the normal name.
 
     Returns
     -------
     str
         ``<kind>_<id>.md`` normally, or ``<kind>_<id>.BLOCKED.md`` for an
-        unforced BLOCK verdict.
+        unforced blocked export (BLOCK verdict or NOT USABLE readiness).
     """
-    verdict = (deliverable.gate or {}).get("verdict")
-    if verdict == "BLOCK" and not force:
+    if _export_is_blocked(deliverable) and not force:
         return f"{kind}_{deliverable.id}.BLOCKED.md"
     return f"{kind}_{deliverable.id}.md"
 
@@ -362,10 +412,11 @@ def _export_deliverable(
 ) -> Path:
     """Write a deliverable to disk with its gate verdict rendered above it.
 
-    A BLOCK verdict keeps the full scorecard header at the top, since a
-    ``.BLOCKED.md`` file is a workfile whose reader needs the vetoes first.
-    A PASS or WARN verdict instead gets a single badge line at the top and
-    the full scorecard moved to a trailing ``## Quality gate appendix``
+    A blocked export (BLOCK verdict or NOT USABLE readiness) keeps the full
+    scorecard header at the top, since a ``.BLOCKED.md`` file is a workfile
+    whose reader needs the readiness reasons and vetoes first. An otherwise
+    exportable artifact gets a single decision-readiness badge line at the top
+    and the full scorecard moved to a trailing ``## Quality gate appendix``
     section, so an answer-first artifact does not open with QA telemetry.
 
     Parameters
@@ -377,7 +428,7 @@ def _export_deliverable(
     kind : str
         Deliverable kind, used for the filename.
     force : bool
-        Whether to export a BLOCK verdict under the normal name.
+        Whether to export a blocked deliverable under the normal name.
 
     Returns
     -------
@@ -388,8 +439,7 @@ def _export_deliverable(
     out_dir.mkdir(parents=True, exist_ok=True)
     body = deliverable.markdown
     if deliverable.gate:
-        verdict = deliverable.gate.get("verdict")
-        if verdict == "BLOCK":
+        if _export_is_blocked(deliverable):
             body = f"{_render_gate_header(deliverable)}\n\n{body}"
         else:
             badge = _render_gate_badge(deliverable)
@@ -1074,9 +1124,7 @@ def _cmd_deliverable_generate(args: argparse.Namespace) -> int:
 
     print(f"Deliverable {deliverable.id} ({kind}) written to {out_path}")
     if verdict is not None:
-        print(f"Gate: composite={verdict['composite']} verdict={verdict['verdict']}")
-        for veto in verdict.get("vetoes", []):
-            print(f"  veto: {veto}")
+        _print_gate_summary(verdict)
     return 0
 
 
@@ -1140,24 +1188,26 @@ def _cmd_deliverable_revise(args: argparse.Namespace) -> int:
 
     print(f"Deliverable {deliverable.id} ({kind}) revised from {prior.id}; written to {out_path}")
     if verdict is not None:
-        print(f"Gate: composite={verdict['composite']} verdict={verdict['verdict']}")
-        for veto in verdict.get("vetoes", []):
-            print(f"  veto: {veto}")
+        _print_gate_summary(verdict)
     return 0
 
 
 def _cmd_deliverable_list(args: argparse.Namespace) -> int:
-    """List every saved deliverable with its kind, creation time, and verdict."""
+    """List every saved deliverable with kind, creation time, readiness, and verdict."""
     _, conn = _open(args.project)
     deliverables = DeliverableStore(conn).list()
     if not deliverables:
         print("No deliverables found.")
         return 0
     for deliverable in deliverables:
-        verdict = deliverable.gate.get("verdict") if deliverable.gate else None
+        gate = deliverable.gate or {}
         line = f"{deliverable.id}  {deliverable.kind}  {deliverable.created_at}"
+        readiness = gate.get("decision_readiness")
+        if readiness:
+            line += f"  readiness={readiness}"
+        verdict = gate.get("verdict")
         if verdict:
-            line += f"  {verdict}"
+            line += f"  quality={verdict}"
         print(line)
     return 0
 

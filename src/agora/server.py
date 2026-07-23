@@ -996,7 +996,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
     # ----------------------------------------------------------- deliverables
     @app.get("/api/deliverables")
     def deliverables(conn: ConnDep) -> list[dict[str, Any]]:
-        """List deliverables newest first with gate verdict and composite."""
+        """List deliverables newest first with decision readiness and gate verdict."""
         result: list[dict[str, Any]] = []
         for deliverable in DeliverableStore(conn).list():
             gate = deliverable.gate or {}
@@ -1008,6 +1008,8 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
                     "created_at": deliverable.created_at,
                     "verdict": gate.get("verdict"),
                     "composite": gate.get("composite"),
+                    "decision_readiness": gate.get("decision_readiness"),
+                    "decision_readiness_reasons": gate.get("decision_readiness_reasons") or [],
                     "revision_of": meta.get("revision_of"),
                 }
             )
@@ -1027,6 +1029,8 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             "created_at": deliverable.created_at,
             "verdict": gate.get("verdict"),
             "composite": gate.get("composite"),
+            "decision_readiness": gate.get("decision_readiness"),
+            "decision_readiness_reasons": gate.get("decision_readiness_reasons") or [],
             "revision_of": meta.get("revision_of"),
             "study_id": deliverable.study_id,
             "markdown": deliverable.markdown,

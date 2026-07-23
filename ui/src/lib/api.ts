@@ -242,6 +242,15 @@ export interface DeliverableSummary {
   id: string;
   kind: string;
   created_at: string;
+  // Headline signal: decision readiness gates whether the artifact can drive a
+  // decision at all. "NOT USABLE" means a grounding/quantification floor failed
+  // or a veto is open; "HYPOTHESIS ONLY" means a synthetic-persona-derived cap
+  // applies. This is more load-bearing than the artifact-quality verdict below.
+  decision_readiness: string;
+  // Non-compensatory reasons the readiness tier was set (floors failed, vetoes
+  // open, synthetic cap). Populated on the list DTO and the detail payload.
+  decision_readiness_reasons: string[];
+  // Artifact-quality verdict only. A PASS here never implies decision readiness.
   verdict: Verdict | string;
   composite: number;
   revision_of: string | null;

@@ -165,7 +165,15 @@ def _seed(project: Path) -> None:
                 kind="exec_memo",
                 markdown="# Exec Memo\n\nRecommendation.",
                 study_id="stu_1",
-                gate={"verdict": "PASS", "composite": 88, "vetoes": []},
+                gate={
+                    "verdict": "PASS",
+                    "composite": 88,
+                    "vetoes": [],
+                    "decision_readiness": "HYPOTHESIS ONLY",
+                    "decision_readiness_reasons": [
+                        "derived from synthetic personas; not validated with real humans"
+                    ],
+                },
                 meta={"revision_of": "del_0"},
             )
         )
@@ -482,7 +490,7 @@ def test_gap_list_is_null_until_mapping_completes(tmp_path: Path) -> None:
 
 
 def test_deliverables_list_and_detail(seeded_client: TestClient) -> None:
-    """Deliverables list carries gate verdict/composite; detail adds markdown."""
+    """Deliverables list and detail lead with decision readiness alongside verdict/composite."""
     listed = seeded_client.get("/api/deliverables").json()
     assert listed == [
         {
@@ -491,6 +499,10 @@ def test_deliverables_list_and_detail(seeded_client: TestClient) -> None:
             "created_at": listed[0]["created_at"],
             "verdict": "PASS",
             "composite": 88,
+            "decision_readiness": "HYPOTHESIS ONLY",
+            "decision_readiness_reasons": [
+                "derived from synthetic personas; not validated with real humans"
+            ],
             "revision_of": "del_0",
         }
     ]
@@ -498,6 +510,7 @@ def test_deliverables_list_and_detail(seeded_client: TestClient) -> None:
     detail = seeded_client.get("/api/deliverables/del_1").json()
     assert detail["markdown"].startswith("# Exec Memo")
     assert detail["gate"]["verdict"] == "PASS"
+    assert detail["gate"]["decision_readiness"] == "HYPOTHESIS ONLY"
     assert detail["meta"]["revision_of"] == "del_0"
 
     assert seeded_client.get("/api/deliverables/ghost").status_code == 404
