@@ -330,15 +330,24 @@ export default function Dashboard() {
     );
   }
 
+  // A company field like "QuickHearth: a 15-minute meal kit for ..." splits into
+  // a short display name (hero title) and its descriptor (subtitle), so the hero
+  // never repeats one long sentence twice.
+  const colonAt = company ? company.indexOf(':') : -1;
+  const projectName = company && colonAt > 0 ? company.slice(0, colonAt).trim() : company;
+  const descriptor = company && colonAt > 0 ? company.slice(colonAt + 1).trim() : null;
+
   return (
     <PageShell>
       <DuskHero
         eyebrow={company ? 'Project' : undefined}
-        title={company ?? 'Agora'}
+        title={projectName ?? 'Agora'}
         subtitle={
-          company
-            ? `Synthetic market research for ${company}`
-            : 'Synthetic market research studio'
+          descriptor
+            ? `Synthetic market research: ${descriptor}`
+            : company
+              ? `Synthetic market research for ${company}`
+              : 'Synthetic market research studio'
         }
         action={heroAction}
       />

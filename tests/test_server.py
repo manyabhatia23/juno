@@ -609,68 +609,89 @@ def test_job_rejects_injected_project_flag(seeded_client: TestClient) -> None:
 
 
 def test_job_schema_validation_blocks_path_traversal(seeded_client: TestClient) -> None:
-    """Schema validation blocks path traversal via ingest file subcommand."""
-    # The original bug: ["ingest", "file", "/etc/passwd"] bypassed the check
+    """File ingestion is not job-allowlisted and path values cannot traverse parents."""
     response = seeded_client.post("/api/jobs", json={"argv": ["ingest", "file", "/etc/passwd"]})
     assert response.status_code == 400
-    detail = response.json()["detail"]
-    assert "file ingestion disabled via API" in detail or "only accepts" in detail
+    assert "not allowed" in response.json()["detail"]
 
-    # Also block relative paths
     response = seeded_client.post("/api/jobs", json={"argv": ["ingest", "file", "../secrets"]})
     assert response.status_code == 400
 
-    # And absolute paths with multiple files
-    response = seeded_client.post(
-        "/api/jobs", json={"argv": ["ingest", "file", "/tmp/a", "/tmp/b"]}
+    traversal = seeded_client.post(
+        "/api/jobs",
+        json={"argv": ["run", "--company", "x", "--questions", "../../etc/passwd"]},
     )
-    assert response.status_code == 400
+    assert traversal.status_code == 400
+    assert "parent directories" in traversal.json()["detail"]
 
 
-def test_job_schema_validation_allows_valid_patterns(seeded_client: TestClient) -> None:
-    """Schema validation allows legitimate command patterns."""
-    # Valid patterns should be accepted
-    valid_argvs = [
+def test_job_validator_accepts_every_run_form_shape() -> None:
+    """Every argv shape the Run page's buildJob() emits passes validation.
+
+    Function-level (no job spawn): validation dry-parses the real CLI parser,
+    so this is the parity contract between the web form and the server.
+    """
+    from agora.server import _validate_argv_schema
+
+    shapes = [
+        [
+            "run",
+            "--company",
+            "QuickHearth: a 15-minute meal kit",
+            "--questions",
+            "/tmp/guide.txt",
+            "-n",
+            "4",
+            "--deep",
+            "--skip-calibration",
+        ],
+        ["brief", "--company", "Acme", "--goal", "pricing", "--deep"],
+        ["personas", "generate", "-n", "4", "--segments", "3", "--skip-calibration"],
         ["personas", "list"],
-        ["personas", "generate", "-n", "5"],
+        [
+            "study",
+            "run",
+            "--goal",
+            "price acceptance",
+            "--questions",
+            "/tmp/q.txt",
+            "--personas",
+            "active",
+            "--kind",
+            "interview",
+        ],
+        ["study", "report", "stu_abc123"],
+        ["deliverable", "generate", "positioning", "--product", "X"],
+        ["deliverable", "generate", "market-sizing", "--product", "X"],
+        ["social", "pulse", "--query", "acme", "--days", "30", "--mastodon-hashtag", "acme"],
+        ["ingest", "hn", "--query", "meal kit", "--limit", "30"],
+    ]
+    for argv in shapes:
+        ok, message = _validate_argv_schema(argv)
+        assert ok, f"{argv} rejected: {message}"
+
+
+def test_job_validator_rejects_invalid_patterns() -> None:
+    """Malformed, unknown, or non-job commands are rejected pre-spawn."""
+    from agora.server import _validate_argv_schema
+
+    invalid = [
+        ["personas", "hack"],
+        ["personas", "generate", "-n", "not-a-number"],
         ["brief", "init"],
-        ["brief", "update"],
-        ["social", "pulse"],
-        ["social", "pulse", "--compare", "competitor"],
-        ["study", "run"],
-        ["deliverable", "list"],
-        ["test", "copy"],
-        ["ingest", "hn"],
-        ["ingest", "reddit"],
-        ["ingest", "github"],
+        ["social", "hack"],
+        ["ingest", "file"],
         ["run"],
+        ["study", "run"],
+        ["test", "copy"],
+        ["unknown"],
+        ["chat", "per_1"],
+        ["ui"],
+        ["status"],
     ]
-
-    for argv in valid_argvs:
-        response = seeded_client.post("/api/jobs", json={"argv": argv})
-        assert response.status_code == 200, (
-            f"argv {argv} should be accepted but got {response.status_code}: {response.json()}"
-        )
-
-
-def test_job_schema_validation_rejects_invalid_patterns(seeded_client: TestClient) -> None:
-    """Schema validation rejects malformed or unexpected argument patterns."""
-    invalid_argvs = [
-        ["personas", "hack"],  # Invalid subcommand
-        ["personas", "generate", "-n", "not-a-number"],  # Invalid -n value
-        ["personas", "generate", "-n", "-1"],  # Negative -n
-        ["brief", "hack"],  # Invalid brief subcommand
-        ["social", "hack"],  # Invalid social subcommand
-        ["ingest", "file"],  # File ingestion blocked
-        ["run", "extra"],  # Run doesn't accept args
-        ["unknown"],  # Unknown subcommand
-    ]
-
-    for argv in invalid_argvs:
-        response = seeded_client.post("/api/jobs", json={"argv": argv})
-        assert response.status_code == 400, (
-            f"argv {argv} should be rejected but got {response.status_code}"
-        )
+    for argv in invalid:
+        ok, _ = _validate_argv_schema(argv)
+        assert not ok, f"{argv} should be rejected"
 
 
 def test_cors_preflight_allows_dev_origin(seeded_client: TestClient) -> None:

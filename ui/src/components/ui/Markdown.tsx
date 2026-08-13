@@ -159,7 +159,7 @@ export function Markdown({ children, demoteHeadings = false, className }: Markdo
   return (
     <div className={cn('max-w-[720px]', className)}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkSanitizeStale]}
+        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkSanitizeStale]}
         components={demoteHeadings ? DEMOTED_COMPONENTS : COMPONENTS}
       >
         {children}
