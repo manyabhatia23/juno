@@ -568,20 +568,22 @@ def parse_citation_tags(text: str) -> list[dict[str, Any]]:
     return tags
 
 
-_MIN_COMMON_PREFIX = 12
+_DASH_VARIANTS_RE = re.compile(r"\s*(?:--+|\u2014|\u2013)\s*")
+_WHITESPACE_RE = re.compile(r"\s+")
 
 
 def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> bool:
     """Return True when a cited name or label resolves to exactly one valid entry.
 
-    Resolution is casefolded and accepts, besides an exact match: the cited
-    text being a prefix of one valid entry, one valid entry being a prefix of
-    the cited text (a label restated with an explanatory suffix), a shared
-    common prefix of at least ``_MIN_COMMON_PREFIX`` characters (a label whose
-    restated tail diverges mid-string), and, when ``first_token`` is set, the
-    cited text equalling the first whitespace token of one valid entry (a
-    persona cited by first name). Anything matching zero or more than one
-    valid entry stays unresolved: ambiguity is never guessed.
+    Resolution is casefolded and punctuation-normalized (dash variants such as
+    ``--``, an en dash, or an em dash all read as ``-``; whitespace runs
+    collapse) and accepts, besides an exact match: the cited text being a
+    prefix of one valid entry, one valid entry being a prefix of the cited
+    text (a label restated with an explanatory suffix), and, when
+    ``first_token`` is set, the cited text equalling the first whitespace
+    token of one valid entry (a persona cited by first name). Anything
+    matching zero or more than one valid entry stays unresolved: ambiguity
+    is never guessed, and divergent text past a shared prefix never resolves.
 
     Parameters
     ----------
@@ -599,15 +601,9 @@ def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> boo
     """
 
     def _norm(text: str) -> str:
-        return text.casefold().strip().strip("\"'").strip()
-
-    def _common_prefix_len(a: str, b: str) -> int:
-        length = 0
-        for ch_a, ch_b in zip(a, b, strict=False):
-            if ch_a != ch_b:
-                break
-            length += 1
-        return length
+        text = text.casefold().strip().strip("\"'").strip()
+        text = _DASH_VARIANTS_RE.sub(" - ", text)
+        return _WHITESPACE_RE.sub(" ", text).strip()
 
     needle = _norm(cited)
     if not needle:
@@ -619,7 +615,6 @@ def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> boo
             needle == hay
             or hay.startswith(needle)
             or needle.startswith(hay)
-            or _common_prefix_len(needle, hay) >= _MIN_COMMON_PREFIX
             or (first_token and hay.split() and needle == hay.split()[0])
         ):
             matches.add(entry)
