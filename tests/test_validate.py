@@ -32,16 +32,7 @@ from agora.store.db import connect
 from agora.store.personas import PersonaStore
 from agora.store.validations import ValidationStore
 from agora.types import Persona
-
-
-def _profile(name: str) -> dict:
-    """Build a minimal persona profile sufficient for embodiment rendering."""
-    return {
-        "name": name,
-        "age": 37,
-        "occupation": {"title": "Buyer", "description": "Evaluates products."},
-        "quote": "Show me the value.",
-    }
+from conftest import make_profile
 
 
 def _seed_personas(conn, count: int) -> list[Persona]:
@@ -52,7 +43,7 @@ def _seed_personas(conn, count: int) -> list[Persona]:
         persona = Persona(
             id=f"per_{index}",
             name=f"Persona {index}",
-            profile=_profile(f"Persona {index}"),
+            profile=make_profile(f"Persona {index}"),
             status="active",
         )
         store.save(persona)
@@ -70,7 +61,7 @@ def _set_llm(monkeypatch: pytest.MonkeyPatch, responses: Sequence[str]) -> None:
 # --------------------------------------------------------------------------- #
 def test_elicit_numeric_parses_clamps_and_varies_framing() -> None:
     """Elicitation parses numbers, clamps to scale, and varies the framing."""
-    persona = Persona(id="per_1", name="P", profile=_profile("P"), status="active")
+    persona = Persona(id="per_1", name="P", profile=make_profile("P"), status="active")
     fake = FakeLLM(["I'd say 4 out of 5", "9 easily", "no opinion", "2"])
 
     values = elicit_numeric_responses(fake, persona, "Rate the appeal", 1, 5, draws=4)
@@ -86,7 +77,7 @@ def test_elicit_numeric_parses_clamps_and_varies_framing() -> None:
 
 def test_elicit_numeric_no_parseable_answer_raises() -> None:
     """A persona that never emits a number is a hard error, not a silent zero."""
-    persona = Persona(id="per_1", name="P", profile=_profile("P"), status="active")
+    persona = Persona(id="per_1", name="P", profile=make_profile("P"), status="active")
     fake = FakeLLM(["no idea", "pass", "skip"])
 
     with pytest.raises(LLMError):
@@ -95,7 +86,7 @@ def test_elicit_numeric_no_parseable_answer_raises() -> None:
 
 def test_elicit_numeric_rejects_bad_arguments() -> None:
     """Non-positive draws and an inverted scale are rejected up front."""
-    persona = Persona(id="per_1", name="P", profile=_profile("P"), status="active")
+    persona = Persona(id="per_1", name="P", profile=make_profile("P"), status="active")
     fake = FakeLLM(["3"])
     with pytest.raises(ValueError):
         elicit_numeric_responses(fake, persona, "Rate", 1, 5, draws=0)

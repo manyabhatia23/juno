@@ -580,7 +580,7 @@ class TestRunSocialPulse:
         store = EvidenceStore(conn)
 
         pulse = run_social_pulse(
-            None, store, "agora", days=30, mastodon_hashtag="agora", skip_digest=True
+            None, store, "agora", days=30, mastodon_hashtag="agora", skip_digest=True, now=_NOW
         )
         srcs = pulse.stats["sources"]
         assert srcs["hackernews"]["reachable"] is True
@@ -601,7 +601,7 @@ class TestRunSocialPulse:
         store = EvidenceStore(conn)
         assert store.count() == 0
 
-        pulse = run_social_pulse(None, store, "agora", skip_digest=True)
+        pulse = run_social_pulse(None, store, "agora", skip_digest=True, now=_NOW)
         assert store.count() == 2
         assert len(pulse.evidence_ids) == 2
         assert all(eid.startswith("ev_") for eid in pulse.evidence_ids)
@@ -617,7 +617,7 @@ class TestRunSocialPulse:
         store = EvidenceStore(conn)
         llm = FakeLLM()
 
-        pulse = run_social_pulse(llm, store, "agora", skip_digest=True)
+        pulse = run_social_pulse(llm, store, "agora", skip_digest=True, now=_NOW)
         assert llm.calls == []
         assert "## Sentiment & themes" not in pulse.markdown
 
@@ -636,7 +636,7 @@ class TestRunSocialPulse:
                 }
             )
         )
-        pulse = run_social_pulse(llm, store, "agora")
+        pulse = run_social_pulse(llm, store, "agora", now=_NOW)
         assert len(llm.calls) == 1
         assert "## Sentiment & themes" in pulse.markdown
 
@@ -654,7 +654,7 @@ class TestRunSocialPulse:
         store = EvidenceStore(conn)
 
         # Without creds: reddit not attempted, not in stats sources.
-        pulse = run_social_pulse(None, store, "agora", skip_digest=True)
+        pulse = run_social_pulse(None, store, "agora", skip_digest=True, now=_NOW)
         assert "reddit" not in pulse.stats["sources"]
         assert calls == []
 
@@ -701,7 +701,9 @@ class TestRunSocialPulse:
         _patch_connectors(monkeypatch, hn=hn, bsky=bsky)
         store = EvidenceStore(conn)
 
-        pulse = run_social_pulse(None, store, "agora", compare="competitor", skip_digest=True)
+        pulse = run_social_pulse(
+            None, store, "agora", compare="competitor", skip_digest=True, now=_NOW
+        )
 
         # Verify both sources were queried with both the main query and compare query
         assert ("hackernews", "agora") in queries_received
@@ -747,7 +749,7 @@ class TestRunSocialPulseConcurrency:
         self._patch_three_sources(monkeypatch)
         store = EvidenceStore(conn)
 
-        pulse = run_social_pulse(None, store, "agora", days=30, skip_digest=True)
+        pulse = run_social_pulse(None, store, "agora", days=30, skip_digest=True, now=_NOW)
 
         sources = pulse.stats["sources"]
         assert sources["hackernews"]["reachable"] is True
@@ -771,7 +773,7 @@ class TestRunSocialPulseConcurrency:
         monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
         store = EvidenceStore(conn)
 
-        pulse = run_social_pulse(None, store, "agora", days=30, skip_digest=True)
+        pulse = run_social_pulse(None, store, "agora", days=30, skip_digest=True, now=_NOW)
 
         sources = pulse.stats["sources"]
         assert sources["hackernews"]["reachable"] is True

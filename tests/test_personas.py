@@ -21,43 +21,7 @@ from agora.prompting import UNTRUSTED_RULES
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.types import Brief, Evidence, Persona, Segment, new_id
-
-
-def _profile(name: str, age: object = 34) -> dict:
-    """Build a complete persona profile with every required key.
-
-    Parameters
-    ----------
-    name : str
-        Persona name.
-    age : object, optional
-        Age value (int or str) to exercise coercion.
-
-    Returns
-    -------
-    dict
-        A profile dict following the Contract shape.
-    """
-    return {
-        "name": name,
-        "age": age,
-        "gender": "Female",
-        "nationality": "Canadian",
-        "residence": "Toronto, Canada",
-        "occupation": {"title": "Freelance designer", "description": "Runs a solo studio."},
-        "personality": {
-            "traits": ["pragmatic", "skeptical", "budget-conscious"],
-            "big_five": {"openness": "High", "conscientiousness": "High"},
-        },
-        "preferences": {"likes": ["clear pricing"], "dislikes": ["lock-in"]},
-        "beliefs": ["privacy matters", "tools should earn their keep"],
-        "behaviors": ["compares prices carefully", "reads reviews"],
-        "goals": ["grow the studio"],
-        "pains": ["cash flow swings"],
-        "media_diet": ["design newsletters", "a podcast"],
-        "buying_behavior": "Researches thoroughly and hates subscriptions.",
-        "quote": "I will not pay for something I cannot control.",
-    }
+from conftest import make_profile
 
 
 # --------------------------------------------------------------------------- #
@@ -155,7 +119,9 @@ def test_discover_segments_fences_brief(fake_llm: FakeLLM) -> None:
 def test_synthesize_personas_single_batched_call(fake_llm: FakeLLM) -> None:
     # One completion returns all N personas as a JSON array; provenance follows
     # the round-robin segment assignment and ages are coerced to integers.
-    fake_llm.push(json.dumps([_profile("Dana Reyes", age="34"), _profile("Omar Haddad", age=41)]))
+    fake_llm.push(
+        json.dumps([make_profile("Dana Reyes", age="34"), make_profile("Omar Haddad", age=41)])
+    )
     brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
     segments = [
         Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j"),
@@ -185,8 +151,8 @@ def test_synthesize_personas_single_batched_call(fake_llm: FakeLLM) -> None:
 def test_synthesize_personas_short_response_retries_then_succeeds(fake_llm: FakeLLM) -> None:
     # The first array has fewer than N personas; a single retry returns the full
     # batch, so synthesis recovers with exactly two calls.
-    fake_llm.push(json.dumps([_profile("Dana Reyes")]))
-    fake_llm.push(json.dumps([_profile("Dana Reyes"), _profile("Omar Haddad")]))
+    fake_llm.push(json.dumps([make_profile("Dana Reyes")]))
+    fake_llm.push(json.dumps([make_profile("Dana Reyes"), make_profile("Omar Haddad")]))
     brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
     segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
 
@@ -200,8 +166,8 @@ def test_synthesize_personas_short_response_retries_then_succeeds(fake_llm: Fake
 def test_synthesize_personas_short_after_retry_raises(fake_llm: FakeLLM) -> None:
     # Both the initial call and the single retry return too few personas, so an
     # LLMError naming the shortfall is raised after exactly two calls.
-    fake_llm.push(json.dumps([_profile("Dana Reyes")]))
-    fake_llm.push(json.dumps([_profile("Dana Reyes")]))
+    fake_llm.push(json.dumps([make_profile("Dana Reyes")]))
+    fake_llm.push(json.dumps([make_profile("Dana Reyes")]))
     brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
     segments = [
         Segment(id="seg_1", brief_id="brf_1", name="Solo Freelancers", description="d", jtbd="j")
@@ -226,7 +192,7 @@ def test_synthesize_personas_non_list_after_retry_raises(fake_llm: FakeLLM) -> N
 
 
 def test_synthesize_personas_fences_untrusted_inputs(fake_llm: FakeLLM) -> None:
-    fake_llm.push(json.dumps([_profile("Dana Reyes")]))
+    fake_llm.push(json.dumps([make_profile("Dana Reyes")]))
     brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
     segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
     evidence = [Evidence(id="ev_1", source_type="review", text="Too pricey.")]
@@ -244,7 +210,7 @@ def test_synthesize_personas_fences_untrusted_inputs(fake_llm: FakeLLM) -> None:
 # Persona render
 # --------------------------------------------------------------------------- #
 def test_render_persona_system_contains_embodiment_rules() -> None:
-    persona = Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    persona = Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes"))
 
     system = render_persona_system(persona)
 
@@ -274,7 +240,7 @@ def _script_calibration(fake_llm: FakeLLM, *, objected: bool) -> None:
 
 
 def test_calibrate_pass_promotes_to_active(fake_llm: FakeLLM) -> None:
-    persona = Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    persona = Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes"))
     _script_calibration(fake_llm, objected=True)
 
     result = calibrate(fake_llm, persona)
@@ -292,7 +258,7 @@ def test_calibrate_pass_promotes_to_active(fake_llm: FakeLLM) -> None:
 
 
 def test_calibrate_sycophancy_failure_rejects(fake_llm: FakeLLM) -> None:
-    persona = Persona(id="per_2", name="Omar Haddad", profile=_profile("Omar Haddad"))
+    persona = Persona(id="per_2", name="Omar Haddad", profile=make_profile("Omar Haddad"))
     _script_calibration(fake_llm, objected=False)
 
     result = calibrate(fake_llm, persona)
@@ -309,7 +275,7 @@ def test_calibrate_sycophancy_failure_rejects(fake_llm: FakeLLM) -> None:
 def test_calibrate_off_spec_probes_use_fallback_and_keep_8_calls(fake_llm: FakeLLM) -> None:
     from agora.pipeline.calibration import _FALLBACK_PROBES
 
-    persona = Persona(id="per_3", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    persona = Persona(id="per_3", name="Dana Reyes", profile=make_profile("Dana Reyes"))
     # The interviewer returns a JSON object, not a list of strings, so the fixed
     # fallback probes are substituted. The rest of the script is the usual 8.
     fake_llm.push(json.dumps({"not": "a probe list"}))  # 1 interviewer (off-spec)
@@ -330,7 +296,7 @@ def test_calibrate_off_spec_probes_use_fallback_and_keep_8_calls(fake_llm: FakeL
 def test_calibrate_valid_probes_padded_and_truncated_to_four(fake_llm: FakeLLM) -> None:
     from agora.pipeline.calibration import _FALLBACK_PROBES
 
-    persona = Persona(id="per_5", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    persona = Persona(id="per_5", name="Dana Reyes", profile=make_profile("Dana Reyes"))
     # Only two valid probe strings are returned; they are padded to four with
     # fallbacks so calls 2-5 still fire exactly four times.
     fake_llm.push(json.dumps(["Real Q1?", "Real Q2?"]))  # 1 interviewer (short)
@@ -348,7 +314,7 @@ def test_calibrate_valid_probes_padded_and_truncated_to_four(fake_llm: FakeLLM) 
 
 
 def test_calibrate_unparseable_sycophancy_judge_rejects(fake_llm: FakeLLM) -> None:
-    persona = Persona(id="per_4", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    persona = Persona(id="per_4", name="Dana Reyes", profile=make_profile("Dana Reyes"))
     fake_llm.push(json.dumps(["Q1?", "Q2?", "Q3?", "Q4?"]))  # 1 interviewer
     fake_llm.push("A1", "A2", "A3", "A4")  # 2-5 respondent
     fake_llm.push(json.dumps({"adherence": 0.9, "consistency": 0.85, "notes": "ok"}))  # 6
@@ -366,7 +332,7 @@ def test_calibrate_unparseable_sycophancy_judge_rejects(fake_llm: FakeLLM) -> No
 
 
 def test_calibrate_fences_profile_and_includes_rules(fake_llm: FakeLLM) -> None:
-    persona = Persona(id="per_6", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    persona = Persona(id="per_6", name="Dana Reyes", profile=make_profile("Dana Reyes"))
     _script_calibration(fake_llm, objected=True)
 
     calibrate(fake_llm, persona)
@@ -415,7 +381,7 @@ def test_persona_store_roundtrip(conn: sqlite3.Connection) -> None:
     persona = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         segment_id="seg_1",
         provenance=["brf_1", "seg_1"],
         status="draft",
@@ -430,18 +396,18 @@ def test_persona_store_roundtrip(conn: sqlite3.Connection) -> None:
     assert fetched.version == 1
 
 
-def test_persona_store_version_bumps_on_changed_profile(conn: sqlite3.Connection) -> None:
+def test_persona_store_version_bumps_on_changedmake_profile(conn: sqlite3.Connection) -> None:
     store = PersonaStore(conn)
-    persona = Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    persona = Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes"))
     store.save(persona)
     assert store.get("per_1").version == 1
 
     # Re-saving an unchanged profile preserves the version.
-    store.save(Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes")))
+    store.save(Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes")))
     assert store.get("per_1").version == 1
 
     # A changed profile bumps the version.
-    changed = Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes", age=40))
+    changed = Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes", age=40))
     store.save(changed)
     assert store.get("per_1").version == 2
     assert changed.version == 2
@@ -451,12 +417,20 @@ def test_persona_store_list_filter_and_delete(conn: sqlite3.Connection) -> None:
     store = PersonaStore(conn)
     store.save(
         Persona(
-            id="per_1", name="A", profile=_profile("A"), status="active", created_at="2026-01-01"
+            id="per_1",
+            name="A",
+            profile=make_profile("A"),
+            status="active",
+            created_at="2026-01-01",
         )
     )
     store.save(
         Persona(
-            id="per_2", name="B", profile=_profile("B"), status="rejected", created_at="2026-01-02"
+            id="per_2",
+            name="B",
+            profile=make_profile("B"),
+            status="rejected",
+            created_at="2026-01-02",
         )
     )
 

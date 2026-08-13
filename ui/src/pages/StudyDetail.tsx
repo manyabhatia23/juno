@@ -16,9 +16,11 @@ import {
   Badge,
   Card,
   EmptyState,
+  ErrorState,
+  FilterPill,
   Markdown,
   PageShell,
-  PillButton,
+  PageTitle,
   Skeleton,
   StatusBadge,
   ValidityFrame,
@@ -34,10 +36,13 @@ const READINESS_CAVEAT =
   'personas and coding stability), not market validity. Validate with real ' +
   'people before deciding.';
 
-// One-line legend shown near the findings list.
-const READINESS_LEGEND =
-  'Decision-readiness reflects synthetic-panel evidential strength (breadth ' +
-  'across personas and coding stability), not market validity.';
+// Page-level framing: the banner body carries the readiness legend, so no
+// floating fine print is needed near the findings list.
+const VALIDITY_BODY =
+  'Transcripts, themes, and coverage below are LLM simulations from your ' +
+  'brief. Decision-readiness reflects synthetic-panel evidential strength ' +
+  '(breadth across personas and coding stability), not market validity. ' +
+  'Validate with real people before deciding.';
 
 // A single chat turn. Moderator questions read as smoke italic prefixed with a
 // bold Q; persona replies are graphite body copy.
@@ -76,7 +81,7 @@ function TranscriptCard({
     }
   }, [open, highlightTurn]);
   return (
-    <Card radius={22}>
+    <Card radius={26}>
       <button
         type="button"
         onClick={onToggle}
@@ -160,11 +165,13 @@ function TranscriptsPane({
 function ThemeCard({
   theme,
   personaCount,
+  personaNames,
   researchQuestions,
   onQuoteClick,
 }: {
   theme: Theme;
   personaCount: number;
+  personaNames: Record<string, string>;
   researchQuestions: string[];
   onQuoteClick: (quote: ThemeQuote) => void;
 }) {
@@ -183,6 +190,13 @@ function ThemeCard({
           {theme.description}
         </p>
         <div className="flex flex-wrap items-center gap-2">
+          {/* Readiness leads: the product's headline signal takes the canon
+              caution treatment so it never blends into the process metrics. */}
+          <Badge variant="outline" className="cursor-help font-semibold">
+            <span title={READINESS_CAVEAT}>
+              Decision-readiness: {theme.decision_readiness_label}
+            </span>
+          </Badge>
           <Badge variant="neutral" className="cursor-help">
             <span title="How many distinct interviewed personas voiced this theme (k of N interviewed). Breadth across the panel, not market prevalence.">
               {breadthLabel}
@@ -191,11 +205,6 @@ function ThemeCard({
           <Badge variant="neutral" className="cursor-help">
             <span title="Share of independent re-coding passes over the same transcripts in which this theme reappeared. Measures coding stability, not market agreement.">
               Coder reliability: {reliabilityPct}% of coding passes
-            </span>
-          </Badge>
-          <Badge variant="neutral" className="cursor-help">
-            <span title={READINESS_CAVEAT}>
-              Decision-readiness: {theme.decision_readiness_label}
             </span>
           </Badge>
         </div>
@@ -227,7 +236,11 @@ function ThemeCard({
                 </p>
                 <span className="mt-2 flex items-center gap-2 text-[12px] tracking-[-0.24px] text-smoke">
                   {quote.persona_id ? (
-                    <span className="font-mono">{quote.persona_id}</span>
+                    personaNames[quote.persona_id] ? (
+                      <span title={quote.persona_id}>{personaNames[quote.persona_id]}</span>
+                    ) : (
+                      <span className="font-mono">{quote.persona_id}</span>
+                    )
                   ) : null}
                   <span className="text-signal-blue opacity-0 transition-opacity group-hover:opacity-100">
                     View in transcript &rarr;
@@ -245,11 +258,13 @@ function ThemeCard({
 function ThemesPane({
   studyId,
   personaCount,
+  personaNames,
   researchQuestions,
   onQuoteClick,
 }: {
   studyId: string;
   personaCount: number;
+  personaNames: Record<string, string>;
   researchQuestions: string[];
   onQuoteClick: (quote: ThemeQuote) => void;
 }) {
@@ -264,7 +279,7 @@ function ThemesPane({
     );
   }
   if (isError) {
-    return <LoadError onRetry={() => void refetch()} />;
+    return <ErrorState message="Themes could not be loaded. Check that the Agora backend is running, then try again." onRetry={() => void refetch()} />;
   }
   if (!data || data.length === 0) {
     return (
@@ -276,14 +291,12 @@ function ThemesPane({
   }
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-[12px] leading-[1.4] tracking-[-0.24px] text-smoke">
-        {READINESS_LEGEND}
-      </p>
       {data.map((theme) => (
         <ThemeCard
           key={theme.id}
           theme={theme}
           personaCount={personaCount}
+          personaNames={personaNames}
           researchQuestions={researchQuestions}
           onQuoteClick={onQuoteClick}
         />
@@ -364,9 +377,6 @@ function QuestionsPane({ study, studyId }: { study: Study; studyId: string }) {
       <p className="text-[14px] font-medium leading-[1.4] tracking-[-0.28px] text-graphite">
         {answeredCount} of {total} questions drew at least one synthetic finding.
       </p>
-      <p className="text-[12px] leading-[1.4] tracking-[-0.24px] text-smoke">
-        {READINESS_LEGEND}
-      </p>
       {questions.map((question, index) => {
         const isGap = unansweredSet.has(index);
         const themeCount = coverageByIndex.get(index)?.theme_count ?? 0;
@@ -436,7 +446,12 @@ function ReportPane({ studyId }: { studyId: string }) {
         />
       );
     }
-    return <LoadError onRetry={() => void refetch()} />;
+    return (
+      <ErrorState
+        message="The report could not be loaded. Check that the Agora backend is running, then try again."
+        onRetry={() => void refetch()}
+      />
+    );
   }
   if (!data) {
     return (
@@ -449,35 +464,19 @@ function ReportPane({ studyId }: { studyId: string }) {
   return <Markdown>{data.markdown}</Markdown>;
 }
 
-function LoadError({ onRetry }: { onRetry: () => void }) {
-  return (
-    <div className="flex flex-col items-start gap-4 py-8">
-      <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-        Something went sideways
-      </h2>
-      <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-        We could not load this just now. Try again in a moment.
-      </p>
-      <PillButton variant="ghost" onClick={onRetry}>
-        Retry
-      </PillButton>
-    </div>
-  );
-}
-
+// Findings first, provenance one click away: quote-click already jumps into
+// the matching transcript.
 const TABS: { key: Pane; label: string }[] = [
-  { key: 'transcripts', label: 'Transcripts' },
   { key: 'themes', label: 'Themes' },
   { key: 'questions', label: 'Questions' },
+  { key: 'transcripts', label: 'Transcripts' },
   { key: 'report', label: 'Report' },
 ];
 
 function StudyHeader({ study }: { study: Study }) {
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="max-w-[820px] font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-        {study.goal}
-      </h1>
+      <PageTitle className="max-w-[820px]">{study.goal}</PageTitle>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="neutral">{humanizeKind(study.kind)}</Badge>
         <StatusBadge status={study.status} />
@@ -491,7 +490,7 @@ export default function StudyDetail() {
   const studyId = id ?? '';
   const { data, isLoading, isError, refetch } = useStudy(studyId);
   const { data: validations } = useValidations();
-  const [pane, setPane] = useState<Pane>('transcripts');
+  const [pane, setPane] = useState<Pane>('themes');
   const [focus, setFocus] = useState<QuoteFocus | null>(null);
 
   const handleQuoteClick = (quote: ThemeQuote) => {
@@ -507,26 +506,30 @@ export default function StudyDetail() {
           <Skeleton className="h-64 w-full" radius={26} />
         </>
       ) : isError || !data ? (
-        <LoadError onRetry={() => void refetch()} />
+        <ErrorState
+          message="This study could not be loaded. Check that the Agora backend is running, then try again."
+          onRetry={() => void refetch()}
+        />
       ) : (
         <>
           <StudyHeader study={data.study} />
 
           <ValidityFrame
             variant="banner"
+            body={VALIDITY_BODY}
             personaCount={data.study.persona_count}
             validationCount={validations?.length ?? 0}
           />
 
           <div className="flex flex-wrap gap-2">
             {TABS.map((tab) => (
-              <PillButton
+              <FilterPill
                 key={tab.key}
-                variant={pane === tab.key ? 'primary' : 'ghost'}
+                selected={pane === tab.key}
                 onClick={() => setPane(tab.key)}
               >
                 {tab.label}
-              </PillButton>
+              </FilterPill>
             ))}
           </div>
 
@@ -536,6 +539,9 @@ export default function StudyDetail() {
             <ThemesPane
               studyId={studyId}
               personaCount={data.study.interviewed_persona_count}
+              personaNames={Object.fromEntries(
+                data.transcripts.map((t) => [t.persona_id, t.persona_name]),
+              )}
               researchQuestions={data.study.research_questions}
               onQuoteClick={handleQuoteClick}
             />

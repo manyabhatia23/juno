@@ -16,8 +16,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from agora.llm.base import LLM
+from agora.pipeline.assumptions import quantification_coverage
+from agora.pipeline.brief import format_evidence_snippets
 from agora.pipeline.deliverables import render_personas, render_themes
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.provenance import summarize_trust
 from agora.types import Brief, Deliverable, Evidence, Persona, Theme
 
 DIMENSIONS_BY_PROFILE: dict[str, tuple[str, ...]] = {
@@ -142,8 +145,6 @@ def run_gate(
     else:
         prompt_vars["brief"] = "(not provided)"
 
-    from agora.pipeline.brief import format_evidence_snippets
-
     if evidence:
         evidence_md, _ = format_evidence_snippets(list(evidence), limit=len(evidence))
         prompt_vars["evidence"] = fence_data(evidence_md, "EVIDENCE")
@@ -153,8 +154,6 @@ def run_gate(
     quant_tagged = 0
     quant_total = 0
     if profile == "consulting":
-        from agora.pipeline.assumptions import quantification_coverage
-
         ledger_values: list[str] = []
         meta_assumptions = deliverable.meta.get("assumptions", [])
         if isinstance(meta_assumptions, list):
@@ -267,8 +266,6 @@ def run_gate(
         verdict = "WARN"
     else:
         verdict = "BLOCK"
-
-    from agora.provenance import summarize_trust
 
     trust_counts = summarize_trust(evidence)
     total_ev = sum(trust_counts.values())

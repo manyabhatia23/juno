@@ -58,3 +58,18 @@ export function humanizeKind(kind: string): string {
 export function humanizeCriterion(name: string): string {
   return toWords(name).map(titleWord).join(' ');
 }
+
+/** Display labels for brief generation modes; raw values never reach the UI. */
+const BRIEF_MODE_LABELS: Record<string, string> = {
+  deep: 'Deep research',
+  standard: 'Standard',
+};
+
+/**
+ * Render a brief mode identifier ("deep", "standard") as its display label,
+ * falling back to Title Case for unknown modes.
+ */
+export function humanizeBriefMode(mode: string): string {
+  const key = mode.trim().toLowerCase();
+  return BRIEF_MODE_LABELS[key] ?? toWords(mode).map(titleWord).join(' ');
+}

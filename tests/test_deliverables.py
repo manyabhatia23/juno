@@ -17,47 +17,13 @@ from agora.pipeline.gates import run_gate
 from agora.store.deliverables import DeliverableStore
 from agora.store.insights import ReportStore, ThemeStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Brief, Deliverable, Evidence, Persona, Theme
+from agora.types import Brief, Deliverable, Evidence, Theme
+from conftest import make_persona, make_theme
 
 
 def _brief() -> Brief:
     """Build a minimal cited brief."""
     return Brief(id="bri_1", company="Acme", markdown="Acme helps teams. Evidence [E:e1].")
-
-
-def _persona(persona_id: str = "per_1", name: str = "Dana") -> Persona:
-    """Build a minimal persona with a TinyTroupe-shaped profile."""
-    return Persona(
-        id=persona_id,
-        name=name,
-        profile={
-            "age": 34,
-            "occupation": {"title": "Operations Lead"},
-            "goals": ["cut recurring costs"],
-            "frustrations": ["manual reconciliation"],
-            "vocabulary": ["too expensive"],
-        },
-    )
-
-
-def _theme() -> Theme:
-    """Build a theme grounded in one verbatim persona quote."""
-    return Theme(
-        id="thm_1",
-        study_id="stu_1",
-        label="Price sensitivity",
-        description="Buyers worry about price.",
-        quotes=[
-            {
-                "persona_id": "per_1",
-                "transcript_id": "tra_1",
-                "turn_idx": 1,
-                "text": "too expensive",
-            }
-        ],
-        support=2,
-        agreement=1.0,
-    )
 
 
 def _deliverable() -> Deliverable:
@@ -83,7 +49,7 @@ def test_missing_context_lists_exact_missing_inputs() -> None:
     """positioning without brief or personas reports both, and makes no LLM call."""
     llm = FakeLLM()
     with pytest.raises(MissingContextError) as excinfo:
-        generate_deliverable(llm, "positioning", None, [], [_theme()])
+        generate_deliverable(llm, "positioning", None, [], [make_theme()])
     assert excinfo.value.missing == ["brief", "personas"]
     assert llm.calls == []
 
@@ -92,7 +58,7 @@ def test_missing_context_for_messaging_flags_only_themes() -> None:
     """messaging requires brief and themes; personas are irrelevant to its gate."""
     llm = FakeLLM()
     with pytest.raises(MissingContextError) as excinfo:
-        generate_deliverable(llm, "messaging", _brief(), [_persona()], [])
+        generate_deliverable(llm, "messaging", _brief(), [make_persona(name="Dana")], [])
     assert excinfo.value.missing == ["themes"]
     assert llm.calls == []
 
@@ -101,7 +67,12 @@ def test_positioning_generation_fences_brief_and_theme_quote() -> None:
     """The prompt fences the brief and a theme quote; output carries Limitations."""
     llm = FakeLLM([json.dumps({"markdown": "## Positioning\nFOR ops leads (persona: Dana)."})])
     deliverable = generate_deliverable(
-        llm, "positioning", _brief(), [_persona()], [_theme()], product_name="Acme"
+        llm,
+        "positioning",
+        _brief(),
+        [make_persona(name="Dana")],
+        [make_theme()],
+        product_name="Acme",
     )
     prompt = llm.calls[0]["prompt"]
     assert "<<<BRIEF>>>" in prompt
@@ -260,7 +231,7 @@ def test_theme_store_list_all_ordered_by_study_then_label(conn) -> None:
 def test_panel_test_end_to_end(conn, monkeypatch) -> None:
     """A one-persona panel test persists study, themes, and report; Q1 holds the artifact."""
     monkeypatch.setattr("agora.pipeline.interview.new_id", lambda prefix: f"{prefix}_test")
-    persona = _persona()
+    persona = make_persona(name="Dana")
     answer = "My reaction: the price feels fair and the promise is clear."
     stop = json.dumps({"action": "stop"})
     coding = json.dumps(
@@ -349,7 +320,14 @@ def test_market_sizing_without_evidence_lists_evidence() -> None:
     """market_sizing without evidence raises MissingContextError listing evidence."""
     llm = FakeLLM()
     with pytest.raises(MissingContextError) as excinfo:
-        generate_deliverable(llm, "market_sizing", _brief(), [_persona()], [_theme()], evidence=[])
+        generate_deliverable(
+            llm,
+            "market_sizing",
+            _brief(),
+            [make_persona(name="Dana")],
+            [make_theme()],
+            evidence=[],
+        )
     assert "evidence" in excinfo.value.missing
     assert llm.calls == []
 
@@ -359,7 +337,12 @@ def test_competitive_landscape_without_evidence_lists_evidence() -> None:
     llm = FakeLLM()
     with pytest.raises(MissingContextError) as excinfo:
         generate_deliverable(
-            llm, "competitive_landscape", _brief(), [_persona()], [_theme()], evidence=[]
+            llm,
+            "competitive_landscape",
+            _brief(),
+            [make_persona(name="Dana")],
+            [make_theme()],
+            evidence=[],
         )
     assert "evidence" in excinfo.value.missing
     assert llm.calls == []
@@ -387,7 +370,7 @@ def test_exec_memo_appends_ledger_and_evidence_map_one_writer_call() -> None:
     )
     llm = FakeLLM([written])
     deliverable = generate_deliverable(
-        llm, "exec_memo", _brief(), [_persona()], [_theme()], product_name="Acme"
+        llm, "exec_memo", _brief(), [make_persona(name="Dana")], [make_theme()], product_name="Acme"
     )
     assert len(llm.calls) == 1  # lint clean, no retry
     assert "## Assumptions Ledger" in deliverable.markdown
@@ -414,7 +397,7 @@ def test_exec_memo_lint_retry_consumes_two_calls() -> None:
     )
     llm = FakeLLM([dirty, clean])
     deliverable = generate_deliverable(
-        llm, "exec_memo", _brief(), [_persona()], [_theme()], product_name="Acme"
+        llm, "exec_memo", _brief(), [make_persona(name="Dana")], [make_theme()], product_name="Acme"
     )
     assert len(llm.calls) == 2  # one retry after lint failure
     assert "LINT REPORT" in llm.calls[1]["prompt"]
@@ -434,8 +417,8 @@ def test_exec_memo_revision_and_recommendations_fenced_in_prompt() -> None:
         llm,
         "exec_memo",
         _brief(),
-        [_persona()],
-        [_theme()],
+        [make_persona(name="Dana")],
+        [make_theme()],
         product_name="Acme",
         revision={"prior_markdown": "old draft", "gate_vetoes": ["too vague"]},
         recommendations_feed="Consider tiered pricing.",
@@ -452,7 +435,7 @@ def test_panel_test_records_deliverable_id_and_hash(conn, monkeypatch) -> None:
     import hashlib
 
     monkeypatch.setattr("agora.pipeline.interview.new_id", lambda prefix: f"{prefix}_test")
-    persona = _persona()
+    persona = make_persona(name="Dana")
     answer = "My reaction: clear and fair."
     stop = json.dumps({"action": "stop"})
     coding = json.dumps(
@@ -531,7 +514,7 @@ def test_exec_memo_persists_writer_assumptions_in_meta() -> None:
     )
     llm = FakeLLM([written])
     deliverable = generate_deliverable(
-        llm, "exec_memo", _brief(), [_persona()], [_theme()], product_name="Acme"
+        llm, "exec_memo", _brief(), [make_persona(name="Dana")], [make_theme()], product_name="Acme"
     )
     assert deliverable.meta["assumptions"] == assumptions_payload
 
@@ -548,7 +531,7 @@ def test_exec_memo_evidence_map_resolves_compound_tags() -> None:
     )
     llm = FakeLLM([written])
     deliverable = generate_deliverable(
-        llm, "exec_memo", _brief(), [_persona()], [_theme()], product_name="Acme"
+        llm, "exec_memo", _brief(), [make_persona(name="Dana")], [make_theme()], product_name="Acme"
     )
     assert "## Evidence Map" in deliverable.markdown
     assert "- (theme: Price sensitivity)" in deliverable.markdown
@@ -579,8 +562,8 @@ def test_market_sizing_prompt_tags_evidence_trust() -> None:
         llm,
         "market_sizing",
         _brief(),
-        [_persona()],
-        [_theme()],
+        [make_persona(name="Dana")],
+        [make_theme()],
         evidence=[_evidence()],
         product_name="Acme",
     )
@@ -595,8 +578,8 @@ def test_market_sizing_output_has_evidence_basis_when_unverified() -> None:
         llm,
         "market_sizing",
         _brief(),
-        [_persona()],
-        [_theme()],
+        [make_persona(name="Dana")],
+        [make_theme()],
         evidence=[_evidence()],
         product_name="Acme",
     )
@@ -625,8 +608,8 @@ def test_competitive_landscape_prompt_tags_evidence_trust() -> None:
         llm,
         "competitive_landscape",
         _brief(),
-        [_persona()],
-        [_theme()],
+        [make_persona(name="Dana")],
+        [make_theme()],
         evidence=[_evidence()],
         product_name="Acme",
     )

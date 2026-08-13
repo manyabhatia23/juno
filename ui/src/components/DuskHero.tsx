@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
+import { Eyebrow } from './ui';
 
 interface DuskHeroProps {
+  /** Small uppercase slot above the title, e.g. "Project", so the serif title
+   * reads as a project name rather than the product name. */
+  eyebrow?: string;
   title: string;
   subtitle?: string;
   /** Hero pill CTA slot (white fill / black text on the gradient). */
@@ -14,7 +18,7 @@ interface DuskHeroProps {
  * display copy and an optional hero pill. White text only, never black, per the
  * design hard rules.
  */
-export function DuskHero({ title, subtitle, action, className }: DuskHeroProps) {
+export function DuskHero({ eyebrow, title, subtitle, action, className }: DuskHeroProps) {
   return (
     <section
       className={cn(
@@ -23,7 +27,8 @@ export function DuskHero({ title, subtitle, action, className }: DuskHeroProps) 
       )}
     >
       <div className="flex flex-col gap-3">
-        <h1 className="font-display text-[48px] leading-none tracking-[-1px] text-paper-white">
+        {eyebrow ? <Eyebrow className="text-paper-white/70">{eyebrow}</Eyebrow> : null}
+        <h1 className="font-display text-display leading-display tracking-display text-paper-white">
           {title}
         </h1>
         {subtitle ? (

@@ -52,6 +52,7 @@ from agora.pipeline.deliverables import (
 from agora.pipeline.factory import discover_segments, synthesize_personas
 from agora.pipeline.gates import run_gate
 from agora.pipeline.interview import chat_turn, run_study
+from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
@@ -587,7 +588,7 @@ def _render_theme_summary(themes: Sequence[Theme]) -> str:
         return "No themes were available from the panel study."
     lines = [
         f"- {theme.label}: {theme.description} "
-        f"(coder reliability {theme.agreement:.0%}, breadth {theme.support} persona(s))"
+        f"({format_theme_reliability(theme.agreement)}, breadth {theme.support} persona(s))"
         for theme in themes
     ]
     return "\n".join(lines)

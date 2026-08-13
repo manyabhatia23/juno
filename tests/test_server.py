@@ -41,16 +41,13 @@ from agora.types import (
     Transcript,
     Validation,
 )
+from conftest import make_persona, make_profile
 
-
-def _profile(name: str) -> dict:
-    """Build a persona profile with the fields the list view surfaces."""
-    return {
-        "name": name,
-        "age": 41,
-        "occupation": {"title": "Operations lead", "description": "Runs logistics."},
-        "quote": "Show me the numbers.",
-    }
+_PERSONA_PROFILE_OVERRIDES: dict[str, object] = {
+    "age": 41,
+    "occupation": {"title": "Operations lead", "description": "Runs logistics."},
+    "quote": "Show me the numbers.",
+}
 
 
 def _seed(project: Path) -> None:
@@ -88,7 +85,7 @@ def _seed(project: Path) -> None:
             Persona(
                 id="per_active",
                 name="Dana Reyes",
-                profile=_profile("Dana Reyes"),
+                profile=make_profile("Dana Reyes", **_PERSONA_PROFILE_OVERRIDES),
                 segment_id="seg_1",
                 status="active",
                 calibration={"adherence": 0.9, "consistency": 0.85},
@@ -98,7 +95,7 @@ def _seed(project: Path) -> None:
             Persona(
                 id="per_draft",
                 name="Sam Cole",
-                profile=_profile("Sam Cole"),
+                profile=make_profile("Sam Cole", **_PERSONA_PROFILE_OVERRIDES),
                 status="draft",
             )
         )
@@ -106,7 +103,7 @@ def _seed(project: Path) -> None:
             Persona(
                 id="per_rej",
                 name="Lee Park",
-                profile=_profile("Lee Park"),
+                profile=make_profile("Lee Park", **_PERSONA_PROFILE_OVERRIDES),
                 status="rejected",
             )
         )
@@ -904,11 +901,6 @@ def test_jobs_registry_never_evicts_running_jobs() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _persona(pid: str, status: str) -> Persona:
-    """Build a minimal persona with a given lifecycle status."""
-    return Persona(id=pid, name=pid, profile=_profile(pid), status=status)
-
-
 class _FakeJobs:
     """Stand-in job registry: records ``create`` calls; list/get scriptable."""
 
@@ -932,14 +924,16 @@ class _FakeJobs:
 def test_prime_status_needed_ready_capped() -> None:
     """State reflects active count vs target and total vs the cap."""
     target = server.PRIME_TARGET
-    needed = server._prime_status([_persona("p1", "active")], [])
+    needed = server._prime_status([make_persona("p1", "p1", status="active")], [])
     assert needed["state"] == "needed"
     assert needed["active"] == 1
     assert needed["target"] == target
-    ready = server._prime_status([_persona(f"p{i}", "active") for i in range(target)], [])
+    personas = [make_persona(f"p{i}", f"p{i}", status="active") for i in range(target)]
+    ready = server._prime_status(personas, [])
     assert ready["state"] == "ready"
     capped = server._prime_status(
-        [_persona(f"r{i}", "rejected") for i in range(server.PRIME_MAX_TOTAL)], []
+        [make_persona(f"r{i}", f"r{i}", status="rejected") for i in range(server.PRIME_MAX_TOTAL)],
+        [],
     )
     assert capped["state"] == "capped"
     assert capped["active"] == 0
@@ -948,14 +942,15 @@ def test_prime_status_needed_ready_capped() -> None:
 def test_prime_status_detects_running_generate_job() -> None:
     """Only a running ``personas generate`` job counts as priming."""
     running = [{"id": "job_1", "status": "running", "argv": ["personas", "generate", "-n", "3"]}]
-    status = server._prime_status([_persona("p1", "draft")], running)
+    status = server._prime_status([make_persona("p1", "p1", status="draft")], running)
     assert status["state"] == "priming"
     assert status["job_id"] == "job_1"
     ignore = [
         {"id": "j2", "status": "completed", "argv": ["personas", "generate"]},
         {"id": "j3", "status": "running", "argv": ["personas", "list"]},
     ]
-    assert server._prime_status([_persona("p1", "draft")], ignore)["state"] == "needed"
+    still_needed = server._prime_status([make_persona("p1", "p1", status="draft")], ignore)
+    assert still_needed["state"] == "needed"
     assert server._running_prime_job(ignore) is None
 
 
@@ -1002,7 +997,7 @@ def test_launch_prime_ready_when_target_met(tmp_path: Path) -> None:
     try:
         store = PersonaStore(conn)
         for i in range(server.PRIME_TARGET):
-            store.save(_persona(f"extra_{i}", "active"))
+            store.save(make_persona(f"extra_{i}", f"extra_{i}", status="active"))
     finally:
         conn.close()
     fake = _FakeJobs()
@@ -1028,7 +1023,7 @@ def test_prime_loop_tops_up_to_ready(tmp_path: Path) -> None:
                 store = PersonaStore(conn)
                 base = len(store.list())
                 for i in range(n):
-                    store.save(_persona(f"gen_{base}_{i}", "active"))
+                    store.save(make_persona(f"gen_{base}_{i}", f"gen_{base}_{i}", status="active"))
             finally:
                 conn.close()
             return {"id": f"job_{len(self.created)}", "argv": list(argv), "status": "completed"}
@@ -1116,7 +1111,7 @@ def test_prime_loop_aborts_on_persistent_failure(
     assert "claude: command not found" in server._prime_error
     assert "claude: command not found" in caplog.text
     # The UI-facing status now reports failed so the frontend stops polling.
-    failed = server._prime_status([_persona("p1", "draft")], [])
+    failed = server._prime_status([make_persona("p1", "p1", status="draft")], [])
     assert failed["state"] == "failed"
     assert failed["error"] == server._prime_error
 

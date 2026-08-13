@@ -5,78 +5,35 @@ import {
   Badge,
   Card,
   EmptyState,
+  ErrorState,
+  Eyebrow,
   PageShell,
   PillButton,
   Skeleton,
   StatCapsule,
   ValidityFrame,
   readinessVariant,
-  verdictVariant,
 } from '../components/ui';
+import { cn } from '../lib/cn';
 import { ApiError, type DeliverableSummary, type Validation } from '../lib/api';
+import { formatDate } from '../lib/format';
 import { useBriefLatest, useDeliverables, useStatus, useValidations } from '../lib/queries';
-import { humanizeKind } from '../lib/labels';
+import { humanizeBriefMode, humanizeKind } from '../lib/labels';
 
 // Strip common markdown syntax to a plain-text excerpt for the preview card.
+// Heading lines are dropped wholesale: gluing "Market Brief" into the body
+// produced garbled lead-ins like "Market Brief Pricing pressure".
 function excerpt(markdown: string, max = 200): string {
   const text = markdown
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^#{1,6}\s.*$/gm, ' ')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
     .replace(/[*_~>#|]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > max ? `${text.slice(0, max).trimEnd()}\u2026` : text;
-}
-
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      });
-}
-
-// Section label: Inter caption, never serif (serif is display-only at 36px+).
-function ColumnLabel({ children }: { children: ReactNode }) {
-  return (
-    <span className="text-[12px] font-medium uppercase tracking-[-0.24px] text-smoke">
-      {children}
-    </span>
-  );
-}
-
-// Editorial error line with a ghost retry pill, per the loading/error canon.
-function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div className="flex flex-col items-start gap-4">
-      <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-graphite">
-        {message}
-      </p>
-      <PillButton variant="ghost" onClick={onRetry}>
-        Try again
-      </PillButton>
-    </div>
-  );
-}
-
-// White-outline ghost pill: canon forbids black text on the gradient, so the
-// hero secondary uses a white border/text ghost rather than the black ghost pill.
-function HeroGhostPill({ children, onClick }: { children: ReactNode; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="inline-flex items-center justify-center gap-2 rounded-[50px] border-[1.5px] border-paper-white bg-transparent px-6 py-3 text-[14px] font-medium leading-none tracking-[-0.28px] text-paper-white transition-opacity duration-150 hover:opacity-60"
-    >
-      {children}
-    </button>
-  );
 }
 
 function LatestBriefCard() {
@@ -96,8 +53,8 @@ function LatestBriefCard() {
   } else if (notFound || !briefQ.data) {
     if (briefQ.error && !notFound) {
       body = (
-        <ErrorRetry
-          message="The latest brief could not be loaded."
+        <ErrorState
+          message="The latest brief could not be loaded. Check that the Agora backend is running, then try again."
           onRetry={() => void briefQ.refetch()}
         />
       );
@@ -123,7 +80,7 @@ function LatestBriefCard() {
             <h3 className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">
               {brief.company}
             </h3>
-            {mode ? <Badge variant="neutral">{mode}</Badge> : null}
+            {mode ? <Badge variant="neutral">{humanizeBriefMode(mode)}</Badge> : null}
           </div>
           <span className="text-[12px] tracking-[-0.24px] text-smoke">
             {formatDate(brief.created_at)}
@@ -143,12 +100,15 @@ function LatestBriefCard() {
 
   return (
     <Card radius={26} className="flex flex-col gap-4">
-      <ColumnLabel>Latest brief</ColumnLabel>
+      <Eyebrow>Latest brief</Eyebrow>
       {body}
     </Card>
   );
 }
 
+// Summary row: decision readiness leads; artifact quality is the subordinate
+// signal and stays neutral here so readiness keeps the eye. The blue verdict
+// treatment is reserved for detail pages where the gate is the subject.
 function DeliverableRow({ item }: { item: DeliverableSummary }) {
   return (
     <Link
@@ -170,10 +130,7 @@ function DeliverableRow({ item }: { item: DeliverableSummary }) {
       </div>
       <div className="flex flex-wrap items-center gap-2 text-[12px] tracking-[-0.24px] text-smoke">
         <span>{formatDate(item.created_at)}</span>
-        <span className="inline-flex items-center gap-1.5">
-          artifact quality
-          <Badge variant={verdictVariant(item.verdict)}>{item.verdict}</Badge>
-        </span>
+        <Badge variant="neutral">quality: {item.verdict}</Badge>
       </div>
     </Link>
   );
@@ -193,8 +150,8 @@ function RecentDeliverablesCard() {
     );
   } else if (deliverablesQ.error) {
     body = (
-      <ErrorRetry
-        message="Recent deliverables could not be loaded."
+      <ErrorState
+        message="Recent deliverables could not be loaded. Check that the Agora backend is running, then try again."
         onRetry={() => void deliverablesQ.refetch()}
       />
     );
@@ -216,7 +173,7 @@ function RecentDeliverablesCard() {
 
   return (
     <Card radius={26} className="flex flex-col gap-4">
-      <ColumnLabel>Recent deliverables</ColumnLabel>
+      <Eyebrow>Recent deliverables</Eyebrow>
       {body}
     </Card>
   );
@@ -248,9 +205,9 @@ function LatestValidationCard({ validation }: { validation: Validation }) {
       ? 'Insufficient statistical power: read this as directional only, not as a match.'
       : null);
   return (
-    <Card radius={22}>
+    <Card radius={26}>
       <div className="flex flex-col gap-3">
-        <ColumnLabel>Latest real-data check</ColumnLabel>
+        <Eyebrow>Latest real-data check</Eyebrow>
         <p className="text-[16px] leading-[1.4] tracking-[-0.32px] text-ink-black">
           {validation.question}
         </p>
@@ -270,6 +227,19 @@ function LatestValidationCard({ validation }: { validation: Validation }) {
   );
 }
 
+// Stat capsules that navigate to their pages read as quiet links; Evidence has
+// no surface anywhere (count-only field) and stays plain.
+function StatLink({ to, label, value }: { to: string; label: string; value: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="rounded-[16px] transition-opacity hover:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal-blue"
+    >
+      <StatCapsule label={label} value={value} />
+    </Link>
+  );
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const statusQ = useStatus();
@@ -277,13 +247,15 @@ export default function Dashboard() {
   const validationsQ = useValidations();
   const validations = validationsQ.data;
 
-  const heroTitle = status?.company ?? 'Agora';
+  const company = status?.company ?? null;
   const heroAction = (
     <>
       <PillButton variant="hero" onClick={() => navigate('/run')}>
         Run pipeline
       </PillButton>
-      <HeroGhostPill onClick={() => navigate('/brief')}>View latest brief</HeroGhostPill>
+      <PillButton variant="heroGhost" onClick={() => navigate('/brief')}>
+        View latest brief
+      </PillButton>
     </>
   );
 
@@ -310,8 +282,8 @@ export default function Dashboard() {
     );
   } else if (statusQ.error) {
     content = (
-      <ErrorRetry
-        message="The project status could not be loaded. Check that the Agora backend is running."
+      <ErrorState
+        message="The project status could not be loaded. Check that the Agora backend is running, then try again."
         onRetry={() => void statusQ.refetch()}
       />
     );
@@ -339,15 +311,20 @@ export default function Dashboard() {
         />
         <div className="grid grid-cols-2 gap-8 md:grid-cols-3 lg:grid-cols-5">
           <StatCapsule label="Evidence" value={status?.evidence ?? 0} />
-          <StatCapsule label="Active synthetic personas" value={status?.personas.active ?? 0} />
-          <StatCapsule label="Synthetic studies" value={status?.studies ?? 0} />
-          <StatCapsule label="Synthetic deliverables" value={status?.deliverables ?? 0} />
-          <StatCapsule label="Pulses" value={status?.pulses ?? 0} />
+          <StatLink to="/personas" label="Active personas" value={status?.personas.active ?? 0} />
+          <StatLink to="/studies" label="Studies" value={status?.studies ?? 0} />
+          <StatLink to="/deliverables" label="Deliverables" value={status?.deliverables ?? 0} />
+          <StatLink to="/pulse" label="Pulses" value={status?.pulses ?? 0} />
         </div>
-        {latestValidation ? <LatestValidationCard validation={latestValidation} /> : null}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-6 md:grid-cols-2',
+            latestValidation && 'lg:grid-cols-3',
+          )}
+        >
           <LatestBriefCard />
           <RecentDeliverablesCard />
+          {latestValidation ? <LatestValidationCard validation={latestValidation} /> : null}
         </div>
       </>
     );
@@ -356,8 +333,13 @@ export default function Dashboard() {
   return (
     <PageShell>
       <DuskHero
-        title={heroTitle}
-        subtitle="Synthetic market research studio"
+        eyebrow={company ? 'Project' : undefined}
+        title={company ?? 'Agora'}
+        subtitle={
+          company
+            ? `Synthetic market research for ${company}`
+            : 'Synthetic market research studio'
+        }
         action={heroAction}
       />
       {content}

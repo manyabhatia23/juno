@@ -11,30 +11,33 @@
   --font-display: 'Playfair Display', 'DM Serif Display', Georgia, serif;
   --font-sans: 'Inter', -apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif;
 
-  --text-micro: 10px;      --leading-micro: 1.2;      --tracking-micro: -0.2px;
   --text-caption: 12px;    --leading-caption: 1.2;    --tracking-caption: -0.24px;
   --text-body-sm: 14px;    --leading-body-sm: 1.3;    --tracking-body-sm: -0.28px;
   --text-body: 16px;       --leading-body: 1.35;      --tracking-body: -0.32px;
   --text-heading-sm: 18px; --leading-heading-sm: 1.35;--tracking-heading-sm: -0.36px;
-  --text-heading: 36px;    --leading-heading: 1;
-  --text-display: 48px;    --leading-display: 1;
+  --text-heading: 36px;    --leading-heading: 1;      --tracking-heading: -0.5px;
+  --text-display: 48px;    --leading-display: 1;      --tracking-display: -1px;
 
   --radius-md: 7px;   --radius-2xl: 16px; --radius-2xl-2: 22px;
-  --radius-3xl: 26px; --radius-3xl-2: 30px; --radius-3xl-3: 40px; --radius-full: 50px;
+  --radius-3xl: 26px; --radius-3xl-2: 30px; --radius-full: 50px;
 
   --shadow-glow: rgb(247, 247, 247) 0px 0px 0px 5px;                 /* primary elevation */
   --shadow-hairline: rgb(247, 247, 247) 0px 0px 0px 1px;
   --shadow-button: rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.15) 0px 0px 0px 1px, rgba(0, 0, 0, 0.06) 0px 3px 2px 0px;
 }
 
-/* Dusk gradient (hero only) */
+/*
+ * Dusk gradient (hero only). The final stop is a step darker than the source
+ * peach (#e8a87c) so white ghost pills and subtitle copy stay legible on
+ * projectors at the gradient's bottom edge.
+ */
 .bg-dusk {
-  background: linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e8a87c 100%);
+  background: linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e0996d 100%);
 }
 
 /* Brand mark: gradient circle */
 .bg-dusk-mark {
-  background: linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e8a87c 100%);
+  background: linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e0996d 100%);
 }
 
 /*

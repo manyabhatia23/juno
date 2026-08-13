@@ -7,7 +7,7 @@ brief with fixed section headings that downstream stages parse.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from agora.llm.base import LLM
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
@@ -17,7 +17,12 @@ MAX_BRIEF_EVIDENCE = 12
 _SNIPPET_CHARS = 800
 
 
-def format_evidence_snippets(evidence: Sequence[Evidence], limit: int) -> tuple[str, list[str]]:
+def format_evidence_snippets(
+    evidence: Sequence[Evidence],
+    limit: int,
+    *,
+    suffix: Callable[[Evidence], str] | None = None,
+) -> tuple[str, list[str]]:
     """Render evidence as tagged snippets for a prompt.
 
     Parameters
@@ -26,6 +31,10 @@ def format_evidence_snippets(evidence: Sequence[Evidence], limit: int) -> tuple[
         Evidence items to include, in priority order.
     limit : int
         Maximum number of snippets to include.
+    suffix : callable, optional
+        When given, called per included item and its return value is appended
+        to that item's rendered line. The default (``None``) appends nothing,
+        so the rendered block is byte-identical to the plain snippet form.
 
     Returns
     -------
@@ -42,7 +51,10 @@ def format_evidence_snippets(evidence: Sequence[Evidence], limit: int) -> tuple[
         if len(text) > _SNIPPET_CHARS:
             text = text[:_SNIPPET_CHARS].rstrip() + " ..."
         title = f" {item.title.strip()}:" if item.title else ""
-        lines.append(f"[E:{item.id}]{title} {text}")
+        line = f"[E:{item.id}]{title} {text}"
+        if suffix is not None:
+            line += suffix(item)
+        lines.append(line)
     return "\n\n".join(lines), [item.id for item in included]
 
 

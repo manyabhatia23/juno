@@ -16,7 +16,12 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agora.llm.base import LLM
-from agora.pipeline.readiness import READINESS_CAVEAT, readiness_label, readiness_tier
+from agora.pipeline.readiness import (
+    READINESS_CAVEAT,
+    format_theme_reliability,
+    readiness_label,
+    readiness_tier,
+)
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Persona, Report, Study, Theme, Transcript, new_id, utcnow
 
@@ -776,14 +781,13 @@ def write_report(
         findings.append(header)
         for number in pillar["theme_numbers"]:
             theme = numbered[number]
-            seen = max(0, min(runs, int(round(theme.agreement * runs))))
             tier = readiness_tier(theme.support, theme.agreement, interviewed)
             section = [
                 f"#### {theme.label}",
                 "",
                 (
-                    f"Coder reliability: re-identified in {seen}/{runs} independent coding passes "
-                    f"of the same transcripts (coding stability, not market agreement). "
+                    "Coder reliability: "
+                    f"{format_theme_reliability(theme.agreement, runs=runs)}. "
                     f"Breadth: {theme.support} of {interviewed} synthetic personas. "
                     f"Decision-readiness: {readiness_label(tier)}."
                 ),

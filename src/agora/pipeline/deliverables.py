@@ -30,7 +30,9 @@ from agora import provenance
 from agora.llm.base import LLM
 from agora.pipeline import assumptions
 from agora.pipeline.analysis import code_transcripts, saturation_curve
+from agora.pipeline.brief import format_evidence_snippets
 from agora.pipeline.interview import run_study
+from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import LIMITATIONS_MD, write_report
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.insights import ReportStore, ThemeStore
@@ -172,13 +174,10 @@ def render_themes(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
     persona_names = {persona.id: persona.name for persona in personas}
     blocks: list[str] = []
     for theme in themes:
+        reliability = format_theme_reliability(theme.agreement)
         lines = [
             f"Theme: {theme.label}",
-            (
-                f"Coder reliability: {theme.agreement:.0%} "
-                f"(re-identified in k/N coding passes, not market agreement); "
-                f"Breadth: {theme.support} persona(s)"
-            ),
+            f"{reliability[0].upper()}{reliability[1:]}; Breadth: {theme.support} persona(s)",
         ]
         if theme.description:
             lines.append(f"Description: {theme.description}")
@@ -194,11 +193,12 @@ def render_themes(themes: Sequence[Theme], personas: Sequence[Persona]) -> str:
 
 
 def render_evidence(evidence: Sequence) -> str:
-    """Render evidence as tagged snippets for a prompt.
+    """Render evidence as tagged snippets with a trust-tier suffix per line.
 
-    Mirrors :func:`agora.pipeline.brief.format_evidence_snippets` but returns
-    only the rendered block, not the id list, since this is for deliverables that
-    accept evidence as optional context.
+    Delegates to :func:`agora.pipeline.brief.format_evidence_snippets`, appending
+    a ``| trust: <tier>`` marker to each line via its ``suffix`` hook, and returns
+    only the rendered block (not the id list) since deliverables accept evidence
+    as optional context.
 
     Parameters
     ----------
@@ -210,18 +210,12 @@ def render_evidence(evidence: Sequence) -> str:
     str
         The rendered snippet block, or a placeholder when empty.
     """
-    if not evidence:
-        return "No evidence was supplied."
-    lines: list[str] = []
-    snippet_chars = 800
-    for item in evidence:
-        text = item.text.strip().replace("\n", " ")
-        if len(text) > snippet_chars:
-            text = text[:snippet_chars].rstrip() + " ..."
-        title = f" {item.title.strip()}:" if item.title else ""
-        tier = provenance.evidence_trust(item)
-        lines.append(f"[E:{item.id}]{title} {text} | trust: {tier}")
-    return "\n\n".join(lines)
+    block, _ = format_evidence_snippets(
+        evidence,
+        len(evidence),
+        suffix=lambda item: f" | trust: {provenance.evidence_trust(item)}",
+    )
+    return block
 
 
 _CONSULTING_KINDS = ("exec_memo", "market_sizing", "competitive_landscape")

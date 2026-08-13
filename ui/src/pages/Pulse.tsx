@@ -15,13 +15,17 @@ import {
   Badge,
   Card,
   EmptyState,
+  ErrorState,
+  Eyebrow,
   Markdown,
   PageShell,
+  PageTitle,
   PillButton,
   Skeleton,
   StatCapsule,
 } from '../components/ui';
 import { usePulse, usePulses } from '../lib/queries';
+import { formatDate, formatDay, formatTime } from '../lib/format';
 import { cn } from '../lib/cn';
 
 // Chart palette: the single chromatic accent plus grayscale neutrals only. No
@@ -55,44 +59,6 @@ interface PulseStats {
 
 function readStats(stats: Record<string, unknown> | undefined): PulseStats {
   return (stats ?? {}) as unknown as PulseStats;
-}
-
-function formatDay(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-// Time-of-day for the pulse selector captions. Two pulses of the same query on
-// the same day are told apart by their creation time.
-function formatTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-}
-
-// Editorial error block: a plain-spoken sentence and a ghost retry pill.
-function ErrorBlock({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div className="flex flex-col items-start gap-4 py-8">
-      <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-        {message}
-      </p>
-      <PillButton variant="ghost" onClick={onRetry}>
-        Try again
-      </PillButton>
-    </div>
-  );
 }
 
 function ChartTooltip({ active, payload, label }: TooltipProps<number, string>) {
@@ -130,16 +96,16 @@ function PulseDetail({ id }: { id: string }) {
   if (pulse.isLoading) {
     return (
       <div className="flex flex-col gap-6">
-        <Skeleton className="h-28 w-full" radius={22} />
-        <Skeleton className="h-[220px] w-full" radius={22} />
-        <Skeleton className="h-40 w-full" radius={22} />
+        <Skeleton className="h-28 w-full" radius={26} />
+        <Skeleton className="h-[220px] w-full" radius={26} />
+        <Skeleton className="h-40 w-full" radius={26} />
       </div>
     );
   }
 
   if (pulse.isError || !pulse.data) {
     return (
-      <ErrorBlock
+      <ErrorState
         message="This pulse could not be loaded. The digest may still be generating."
         onRetry={() => void pulse.refetch()}
       />
@@ -150,6 +116,10 @@ function PulseDetail({ id }: { id: string }) {
   const stats = readStats(data.stats);
   const sources = stats.sources ?? {};
   const sourceRows = Object.entries(sources);
+  // Older pulses carry no per-source stats. Rendering the chart and source
+  // table as contradictory empties ("17 relevant mentions" beside "0/0 sources
+  // reachable") reads as broken, so those cards only exist when sources do.
+  const hasSources = sourceRows.length > 0;
   const reachableCount = sourceRows.filter(([, source]) => source.reachable).length;
   const relevant = stats.total_mentions_deduped ?? data.total_relevant;
   const dupes = stats.cross_source_duplicates_removed ?? 0;
@@ -165,56 +135,54 @@ function PulseDetail({ id }: { id: string }) {
         </p>
       </div>
 
-      <Card radius={22}>
-        <div className="grid grid-cols-3 gap-4">
+      <Card radius={26}>
+        <div className={cn('grid gap-4', hasSources ? 'grid-cols-3' : 'grid-cols-2')}>
           <StatCapsule label="relevant mentions" value={relevant.toLocaleString()} />
           <StatCapsule label="dupes removed" value={dupes.toLocaleString()} />
-          <StatCapsule
-            label="sources reachable"
-            value={`${reachableCount}/${sourceRows.length}`}
-          />
+          {hasSources ? (
+            <StatCapsule
+              label="sources reachable"
+              value={`${reachableCount}/${sourceRows.length}`}
+            />
+          ) : null}
         </div>
       </Card>
 
-      <Card radius={22} className="flex flex-col gap-4">
-        <span className="text-[12px] font-medium uppercase tracking-[-0.24px] text-smoke">
-          Mentions over time
-        </span>
-        {chartData.length === 0 ? (
-          <p className="text-[14px] tracking-[-0.28px] text-smoke">
-            No mentions bucketed in this window.
-          </p>
-        ) : (
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={chartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke={ASH} />
-              <XAxis
-                dataKey="label"
-                tick={{ fill: SMOKE, fontSize: 12 }}
-                tickLine={false}
-                axisLine={{ stroke: ASH }}
-              />
-              <YAxis
-                allowDecimals={false}
-                width={32}
-                tick={{ fill: SMOKE, fontSize: 12 }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: ASH }} />
-              <Bar dataKey="count" fill={SIGNAL_BLUE} radius={[6, 6, 0, 0]} maxBarSize={40} />
-            </BarChart>
-          </ResponsiveContainer>
-        )}
-      </Card>
+      {hasSources ? (
+        <Card radius={26} className="flex flex-col gap-4">
+          <Eyebrow>Mentions over time</Eyebrow>
+          {chartData.length === 0 ? (
+            <p className="text-[14px] tracking-[-0.28px] text-smoke">
+              No mentions bucketed in this window.
+            </p>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={chartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke={ASH} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fill: SMOKE, fontSize: 12 }}
+                  tickLine={false}
+                  axisLine={{ stroke: ASH }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  width={32}
+                  tick={{ fill: SMOKE, fontSize: 12 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <Tooltip content={<ChartTooltip />} cursor={{ fill: ASH }} />
+                <Bar dataKey="count" fill={SIGNAL_BLUE} radius={[6, 6, 0, 0]} maxBarSize={40} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </Card>
+      ) : null}
 
-      <Card radius={22} className="flex flex-col gap-4">
-        <span className="text-[12px] font-medium uppercase tracking-[-0.24px] text-smoke">
-          By source
-        </span>
-        {sourceRows.length === 0 ? (
-          <p className="text-[14px] tracking-[-0.28px] text-smoke">No sources recorded.</p>
-        ) : (
+      {hasSources ? (
+        <Card radius={26} className="flex flex-col gap-4">
+          <Eyebrow>By source</Eyebrow>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[14px] text-graphite">
               <thead>
@@ -251,7 +219,11 @@ function PulseDetail({ id }: { id: string }) {
                     </td>
                     <td className="border-b border-ash-mist px-3 py-2 text-center align-top">
                       {source.reachable ? (
-                        <Check size={16} className="inline text-signal-blue" aria-label="reachable" />
+                        <Check
+                          size={16}
+                          className="inline text-signal-blue"
+                          aria-label="reachable"
+                        />
                       ) : (
                         <Minus size={16} className="inline text-smoke" aria-label="unreachable" />
                       )}
@@ -261,16 +233,20 @@ function PulseDetail({ id }: { id: string }) {
               </tbody>
             </table>
           </div>
-        )}
-      </Card>
+        </Card>
+      ) : null}
 
       {data.markdown ? (
         <div className="flex flex-col gap-4">
-          <PillButton variant="ghost" onClick={() => setShowDigest((open) => !open)}>
+          <PillButton
+            variant="ghost"
+            className="self-start"
+            onClick={() => setShowDigest((open) => !open)}
+          >
             {showDigest ? 'Hide digest' : 'Full digest'}
           </PillButton>
           {showDigest ? (
-            <Card radius={22}>
+            <Card radius={26}>
               <Markdown>{data.markdown}</Markdown>
             </Card>
           ) : null}
@@ -298,16 +274,16 @@ export default function Pulse() {
     body = (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,360px)_1fr]">
         <div className="flex flex-col gap-4">
-          <Skeleton className="h-40 w-full" radius={22} />
-          <Skeleton className="h-40 w-full" radius={22} />
+          <Skeleton className="h-40 w-full" radius={26} />
+          <Skeleton className="h-40 w-full" radius={26} />
         </div>
-        <Skeleton className="h-96 w-full" radius={22} />
+        <Skeleton className="h-96 w-full" radius={26} />
       </div>
     );
   } else if (pulses.isError) {
     body = (
-      <ErrorBlock
-        message="Social pulses could not be loaded right now."
+      <ErrorState
+        message="Social pulses could not be loaded. Check that the Agora backend is running, then try again."
         onRetry={() => void pulses.refetch()}
       />
     );
@@ -329,7 +305,7 @@ export default function Pulse() {
               <Card
                 key={pulse.id}
                 interactive
-                radius={22}
+                radius={26}
                 role="button"
                 tabIndex={0}
                 aria-pressed={active}
@@ -349,7 +325,13 @@ export default function Pulse() {
                   <span className="text-[16px] font-semibold leading-tight tracking-[-0.32px] text-ink-black">
                     {pulse.query}
                   </span>
-                  {pulse.directional ? <Badge variant="neutral">directional</Badge> : null}
+                  {pulse.directional ? (
+                    <Badge variant="neutral" className="cursor-help">
+                      <span title="Directional public-mention signal; not a representative sample.">
+                        directional
+                      </span>
+                    </Badge>
+                  ) : null}
                 </div>
                 <span className="text-[12px] tracking-[-0.24px] text-smoke">
                   last {pulse.window_days}d &middot; {formatDate(pulse.created_at)} &middot;{' '}
@@ -367,9 +349,7 @@ export default function Pulse() {
 
   return (
     <PageShell>
-      <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-        Pulse
-      </h1>
+      <PageTitle>Pulse</PageTitle>
       {body}
     </PageShell>
   );

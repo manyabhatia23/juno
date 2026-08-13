@@ -4,24 +4,18 @@ import {
   Badge,
   Card,
   EmptyState,
+  ErrorState,
+  Eyebrow,
   Markdown,
   PageShell,
-  PillButton,
+  PageTitle,
   Skeleton,
+  StatCapsule,
 } from '../components/ui';
 import { ApiError } from '../lib/api';
+import { formatDate } from '../lib/format';
+import { humanizeBriefMode } from '../lib/labels';
 import { useBriefLatest } from '../lib/queries';
-
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      });
-}
 
 // Coerce an unknown meta value to an array length without assuming element shape.
 function metaCount(value: unknown): number {
@@ -30,6 +24,8 @@ function metaCount(value: unknown): number {
 
 // The deep-brief research trail: perspective/conversation counts, the evidence
 // gaps the research could not resolve, and the number of unified sources.
+// Renders nothing when the meta carries no provenance at all: a wall of serif
+// zeros on the evidence page would announce "no evidence".
 function ResearchTrail({ meta }: { meta: Record<string, unknown> }) {
   const perspectives = metaCount(meta.perspectives);
   const conversations = metaCount(meta.conversations);
@@ -38,34 +34,21 @@ function ResearchTrail({ meta }: { meta: Record<string, unknown> }) {
     ? meta.evidence_gaps.filter((gap): gap is string => typeof gap === 'string')
     : [];
 
+  if (perspectives === 0 && conversations === 0 && sources === 0 && gaps.length === 0) {
+    return null;
+  }
+
   return (
     <Card radius={26} className="flex max-w-[720px] flex-col gap-5">
-      <span className="text-[12px] font-medium uppercase tracking-[-0.24px] text-smoke">
-        Research trail
-      </span>
+      <Eyebrow>Research trail</Eyebrow>
       <div className="flex flex-wrap gap-8">
-        <div className="flex flex-col gap-1">
-          <span className="text-[12px] uppercase tracking-[-0.24px] text-smoke">Perspectives</span>
-          <span className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-            {perspectives}
-          </span>
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[12px] uppercase tracking-[-0.24px] text-smoke">Conversations</span>
-          <span className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-            {conversations}
-          </span>
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[12px] uppercase tracking-[-0.24px] text-smoke">Sources</span>
-          <span className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-            {sources}
-          </span>
-        </div>
+        <StatCapsule label="Perspectives" value={perspectives} />
+        <StatCapsule label="Conversations" value={conversations} />
+        <StatCapsule label="Sources" value={sources} />
       </div>
       {gaps.length > 0 ? (
         <div className="flex flex-col gap-2">
-          <span className="text-[12px] uppercase tracking-[-0.24px] text-smoke">Evidence gaps</span>
+          <Eyebrow>Evidence gaps</Eyebrow>
           <div className="flex flex-wrap gap-2">
             {gaps.map((gap) => (
               <Badge key={gap} variant="neutral">
@@ -102,17 +85,10 @@ export default function Brief() {
     );
   } else if (briefQ.error || !briefQ.data) {
     content = (
-      <div className="flex flex-col items-start gap-4">
-        <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-          Something went sideways
-        </h1>
-        <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-graphite">
-          The brief could not be loaded. Check that the Agora backend is running, then try again.
-        </p>
-        <PillButton variant="ghost" onClick={() => void briefQ.refetch()}>
-          Try again
-        </PillButton>
-      </div>
+      <ErrorState
+        message="The brief could not be loaded. Check that the Agora backend is running, then try again."
+        onRetry={() => void briefQ.refetch()}
+      />
     );
   } else {
     const brief = briefQ.data;
@@ -122,10 +98,8 @@ export default function Brief() {
       <>
         <header className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-4">
-            <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-              {brief.company}
-            </h1>
-            {mode ? <Badge variant="neutral">{mode}</Badge> : null}
+            <PageTitle>{brief.company}</PageTitle>
+            {mode ? <Badge variant="neutral">{humanizeBriefMode(mode)}</Badge> : null}
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-[12px] tracking-[-0.24px] text-smoke">
@@ -139,7 +113,7 @@ export default function Brief() {
           </div>
         </header>
         {mode === 'deep' ? <ResearchTrail meta={brief.meta} /> : null}
-        <Markdown>{brief.markdown}</Markdown>
+        <Markdown demoteHeadings>{brief.markdown}</Markdown>
       </>
     );
   }

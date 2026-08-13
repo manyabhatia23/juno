@@ -14,36 +14,20 @@ import pytest
 
 from agora.store.personas import PersonaStore
 from agora.types import Persona
-
-
-def _profile(name: str) -> dict:
-    """Build a minimal persona profile dict.
-
-    Parameters
-    ----------
-    name : str
-        Persona name to embed in the profile.
-
-    Returns
-    -------
-    dict
-        A small profile dict; only its identity as a JSON blob matters
-        for these tests.
-    """
-    return {"name": name, "age": 34, "occupation": "Freelance designer"}
+from conftest import make_profile
 
 
 def test_version_bumps_on_calibration_only_change(conn: sqlite3.Connection) -> None:
     """Changing only calibration bumps the version, unlike the old profile-only check."""
     store = PersonaStore(conn)
-    persona = Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"))
+    persona = Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes"))
     store.save(persona)
     assert store.get("per_1").version == 1
 
     recalibrated = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         calibration={"adherence": 0.9, "consistency": 0.85, "sycophancy_objected": False},
     )
     store.save(recalibrated)
@@ -61,12 +45,14 @@ def test_version_bumps_on_calibration_only_change(conn: sqlite3.Connection) -> N
 def test_version_bumps_on_status_only_change(conn: sqlite3.Connection) -> None:
     """Changing only status (e.g. draft -> active) bumps the version."""
     store = PersonaStore(conn)
-    persona = Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"), status="draft")
+    persona = Persona(
+        id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes"), status="draft"
+    )
     store.save(persona)
     assert store.get("per_1").version == 1
 
     promoted = Persona(
-        id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"), status="active"
+        id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes"), status="active"
     )
     store.save(promoted)
 
@@ -80,7 +66,7 @@ def test_identical_resave_does_not_bump_or_snapshot(conn: sqlite3.Connection) ->
     persona = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         segment_id="seg_1",
         provenance=["brf_1", "seg_1"],
         calibration={"adherence": 0.9},
@@ -94,7 +80,7 @@ def test_identical_resave_does_not_bump_or_snapshot(conn: sqlite3.Connection) ->
     resave = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         segment_id="seg_1",
         provenance=["brf_1", "seg_1"],
         calibration={"adherence": 0.9},
@@ -113,7 +99,7 @@ def test_snapshot_holds_prior_state_and_history_returns_it(conn: sqlite3.Connect
     original = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         segment_id="seg_1",
         provenance=["brf_1"],
         calibration={},
@@ -124,7 +110,7 @@ def test_snapshot_holds_prior_state_and_history_returns_it(conn: sqlite3.Connect
     changed = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         segment_id="seg_1",
         provenance=["brf_1"],
         calibration={},
@@ -140,7 +126,7 @@ def test_snapshot_holds_prior_state_and_history_returns_it(conn: sqlite3.Connect
     assert snapshot["status"] == "draft"
     assert snapshot["name"] == "Dana Reyes"
     assert snapshot["segment_id"] == "seg_1"
-    assert snapshot["profile"] == _profile("Dana Reyes")
+    assert snapshot["profile"] == make_profile("Dana Reyes")
     assert snapshot["provenance"] == ["brf_1"]
     assert "created_at" in entry
 
@@ -153,7 +139,7 @@ def test_two_successive_edits_produce_two_snapshots(conn: sqlite3.Connection) ->
     """
     store = PersonaStore(conn)
     store.save(
-        Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes"), status="draft")
+        Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes"), status="draft")
     )
     promoted = store.get("per_1")
     promoted.status = "active"
@@ -172,7 +158,7 @@ def test_two_successive_edits_produce_two_snapshots(conn: sqlite3.Connection) ->
 def test_stale_version_save_raises_without_force(conn: sqlite3.Connection) -> None:
     """Saving a persona with a version older than the stored one is rejected."""
     store = PersonaStore(conn)
-    store.save(Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes")))
+    store.save(Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes")))
     assert store.get("per_1").version == 1
 
     # A concurrent writer bumps the stored row to version 2.
@@ -185,7 +171,7 @@ def test_stale_version_save_raises_without_force(conn: sqlite3.Connection) -> No
     stale = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         version=1,
         status="rejected",
     )
@@ -200,7 +186,7 @@ def test_stale_version_save_raises_without_force(conn: sqlite3.Connection) -> No
 def test_stale_version_save_with_force_bypasses_and_bumps(conn: sqlite3.Connection) -> None:
     """Passing force=True lets a stale save through and it still bumps normally."""
     store = PersonaStore(conn)
-    store.save(Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes")))
+    store.save(Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes")))
 
     promoted = store.get("per_1")
     promoted.status = "active"
@@ -210,7 +196,7 @@ def test_stale_version_save_with_force_bypasses_and_bumps(conn: sqlite3.Connecti
     stale = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         version=1,
         status="rejected",
     )
@@ -224,14 +210,14 @@ def test_stale_version_save_with_force_bypasses_and_bumps(conn: sqlite3.Connecti
 def test_equal_or_newer_version_save_is_unaffected(conn: sqlite3.Connection) -> None:
     """A save whose version is >= the stored version never hits the stale guard."""
     store = PersonaStore(conn)
-    store.save(Persona(id="per_1", name="Dana Reyes", profile=_profile("Dana Reyes")))
+    store.save(Persona(id="per_1", name="Dana Reyes", profile=make_profile("Dana Reyes")))
     assert store.get("per_1").version == 1
 
     # version explicitly higher than stored: no ValueError, normal bump logic applies.
     ahead = Persona(
         id="per_1",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         version=99,
         status="active",
     )
