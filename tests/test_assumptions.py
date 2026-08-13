@@ -755,3 +755,30 @@ def test_validate_citations_ambiguous_and_exact_rules():
     )
     assert any("(persona: Dana)" in w for w in warnings)
     assert any("[E:ev_typo]" in w for w in warnings)
+
+
+def test_validate_citations_common_prefix_resolves_mid_string_divergence():
+    """A restated label whose tail diverges mid-string resolves on a unique long prefix."""
+    md = 'One (theme: "Verified by who?" -- reflexive skepticism toward the verification claim).'
+    warnings = assumptions.validate_citations(
+        md,
+        evidence_ids=set(),
+        theme_labels={'"Verified by who?" -- reflexive skepticism toward unproven claims'},
+        persona_names=set(),
+    )
+    assert warnings == []
+
+
+def test_validate_citations_common_prefix_ambiguity_stays_unresolved():
+    """Two labels sharing the long prefix keep the cite unresolved: never guessed."""
+    md = 'One (theme: "Verified by who?" -- reflexive doubt).'
+    warnings = assumptions.validate_citations(
+        md,
+        evidence_ids=set(),
+        theme_labels={
+            '"Verified by who?" -- skepticism toward claims',
+            '"Verified by who?" -- distrust of the vendor',
+        },
+        persona_names=set(),
+    )
+    assert any("(theme:" in w for w in warnings)
