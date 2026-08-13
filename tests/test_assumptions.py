@@ -757,28 +757,39 @@ def test_validate_citations_ambiguous_and_exact_rules():
     assert any("[E:ev_typo]" in w for w in warnings)
 
 
-def test_validate_citations_common_prefix_resolves_mid_string_divergence():
-    """A restated label whose tail diverges mid-string resolves on a unique long prefix."""
+def test_validate_citations_dash_variants_resolve():
+    """A label whose em dash is restated as -- resolves; text must otherwise match."""
     md = 'One (theme: "Verified by who?" -- reflexive skepticism toward the verification claim).'
     warnings = assumptions.validate_citations(
         md,
         evidence_ids=set(),
-        theme_labels={'"Verified by who?" -- reflexive skepticism toward unproven claims'},
+        theme_labels={
+            '"Verified by who?" \u2014 reflexive skepticism toward the verification claim'
+        },
         persona_names=set(),
     )
     assert warnings == []
 
 
-def test_validate_citations_common_prefix_ambiguity_stays_unresolved():
-    """Two labels sharing the long prefix keep the cite unresolved: never guessed."""
-    md = 'One (theme: "Verified by who?" -- reflexive doubt).'
+def test_validate_citations_divergent_tail_stays_unresolved():
+    """Shared structural prefixes never resolve: a fabricated sibling label is caught."""
+    md = "One (theme: Customer pain: speed)."
     warnings = assumptions.validate_citations(
         md,
         evidence_ids=set(),
-        theme_labels={
-            '"Verified by who?" -- skepticism toward claims',
-            '"Verified by who?" -- distrust of the vendor',
-        },
+        theme_labels={"Customer pain: cost"},
         persona_names=set(),
     )
-    assert any("(theme:" in w for w in warnings)
+    assert any("(theme: Customer pain: speed)" in w for w in warnings)
+
+
+def test_validate_citations_divergent_surname_stays_unresolved():
+    """A fabricated surname never resolves to the sole valid persona."""
+    md = "One (persona: Christopher Wrong)."
+    warnings = assumptions.validate_citations(
+        md,
+        evidence_ids=set(),
+        theme_labels=set(),
+        persona_names={"Christopher Smith"},
+    )
+    assert any("(persona: Christopher Wrong)" in w for w in warnings)
