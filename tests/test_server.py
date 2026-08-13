@@ -1160,3 +1160,34 @@ def test_prime_loop_survives_exception(tmp_path: Path, monkeypatch: pytest.Monke
     status = server._prime_status([], [])
     assert status["state"] == "failed"
     assert status["error"] == "prime backend exploded"
+
+
+def test_job_subprocess_runs_python_unbuffered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Jobs spawn ``python -u -m agora`` so stage prints stream into the tail live."""
+    captured: dict = {}
+
+    class FakeProcess:
+        stdout = iter(["[1/5] Generating brief ...\n"])
+        returncode = 0
+
+        def wait(self) -> int:
+            return 0
+
+    def fake_popen(command, **kwargs):
+        captured["command"] = command
+        return FakeProcess()
+
+    monkeypatch.setattr(server.subprocess, "Popen", fake_popen)
+    registry = server.JobRegistry()
+    record = registry.create(["run", "--company", "Acme"], tmp_path)
+    for _ in range(200):
+        if registry.get(record["id"])["status"] != "running":
+            break
+        time.sleep(0.01)
+
+    assert captured["command"][1:4] == ["-u", "-m", "agora"]
+    finished = registry.get(record["id"])
+    assert finished["status"] == "completed"
+    assert "[1/5] Generating brief ..." in finished["output_tail"]

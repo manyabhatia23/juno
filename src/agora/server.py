@@ -294,7 +294,9 @@ class JobRegistry:
 
     def _run(self, job_id: str, argv: list[str], project_dir: Path) -> None:
         """Run the subprocess, streaming output into the job's tail buffer."""
-        command = [sys.executable, "-m", "agora", *argv, "-p", str(project_dir)]
+        # -u: unbuffered stdout, so per-stage progress prints reach the tail
+        # buffer live instead of sitting in the child's block buffer until exit.
+        command = [sys.executable, "-u", "-m", "agora", *argv, "-p", str(project_dir)]
         tail: deque[str] = deque(maxlen=MAX_JOB_OUTPUT_LINES)
         try:
             process = subprocess.Popen(
