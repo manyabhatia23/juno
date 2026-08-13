@@ -568,15 +568,20 @@ def parse_citation_tags(text: str) -> list[dict[str, Any]]:
     return tags
 
 
+_MIN_COMMON_PREFIX = 12
+
+
 def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> bool:
     """Return True when a cited name or label resolves to exactly one valid entry.
 
     Resolution is casefolded and accepts, besides an exact match: the cited
     text being a prefix of one valid entry, one valid entry being a prefix of
-    the cited text (a label restated with an explanatory suffix), and, when
-    ``first_token`` is set, the cited text equalling the first whitespace token
-    of one valid entry (a persona cited by first name). Anything matching zero
-    or more than one valid entry stays unresolved: ambiguity is never guessed.
+    the cited text (a label restated with an explanatory suffix), a shared
+    common prefix of at least ``_MIN_COMMON_PREFIX`` characters (a label whose
+    restated tail diverges mid-string), and, when ``first_token`` is set, the
+    cited text equalling the first whitespace token of one valid entry (a
+    persona cited by first name). Anything matching zero or more than one
+    valid entry stays unresolved: ambiguity is never guessed.
 
     Parameters
     ----------
@@ -596,6 +601,14 @@ def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> boo
     def _norm(text: str) -> str:
         return text.casefold().strip().strip("\"'").strip()
 
+    def _common_prefix_len(a: str, b: str) -> int:
+        length = 0
+        for ch_a, ch_b in zip(a, b, strict=False):
+            if ch_a != ch_b:
+                break
+            length += 1
+        return length
+
     needle = _norm(cited)
     if not needle:
         return False
@@ -606,6 +619,7 @@ def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> boo
             needle == hay
             or hay.startswith(needle)
             or needle.startswith(hay)
+            or _common_prefix_len(needle, hay) >= _MIN_COMMON_PREFIX
             or (first_token and hay.split() and needle == hay.split()[0])
         ):
             matches.add(entry)
