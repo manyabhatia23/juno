@@ -178,7 +178,7 @@ def test_alias_maps_to_api_model_id(tmp_path, monkeypatch: pytest.MonkeyPatch) -
     client.complete("p3", role="moderator")  # haiku
 
     models = [call["model"] for call in module._state["calls"]]  # type: ignore[attr-defined]
-    assert models == ["claude-sonnet-4-5", "claude-opus-4-1", "claude-3-5-haiku-latest"]
+    assert models == ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"]
 
 
 def test_api_model_override_from_config(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
