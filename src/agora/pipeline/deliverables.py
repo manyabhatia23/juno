@@ -453,48 +453,49 @@ def generate_deliverable(
     if isinstance(written, dict):
         markdown = str(written.get("markdown", "")).strip()
 
-    # For consulting kinds, append code-rendered structured sections, an
-    # Evidence Map, then lint (retry once on warnings) using shared assembly
-    # so the initial and retry paths produce identical structure.
-    citation_warnings: list[str] = []
+    # Assemble (consulting kinds add structured sections and an Evidence Map),
+    # then lint every kind and retry ONCE on warnings. The retry report names
+    # the exact valid theme labels, persona names, and evidence ids so a
+    # near-miss citation is corrected instead of regenerated blind; the gate
+    # still binds any surviving unresolved citation to a code-owned veto.
     theme_labels = tuple(t.label for t in themes)
     persona_names = tuple(p.name for p in personas)
     evidence_ids = tuple(e.id for e in evidence)
-    if kind not in _CONSULTING_KINDS:
-        # Marketing kinds get the deterministic citation lint (no retry loop);
-        # the gate binds unresolved references to a code-owned veto.
-        citation_warnings = assumptions.lint_artifact(
-            markdown,
-            theme_labels=theme_labels,
-            persona_names=persona_names,
-            evidence_ids=evidence_ids,
-        )
-    if kind in _CONSULTING_KINDS and isinstance(written, dict):
-        trust_map = provenance.trust_by_id(evidence)
-        markdown = _assemble_structured(kind, written, markdown, trust_by_id=trust_map)
-        markdown = _append_evidence_map(markdown, evidence, themes, personas)
+    trust_map = provenance.trust_by_id(evidence)
 
-        lint_warnings = assumptions.lint_artifact(
-            markdown,
+    def _finalize(payload: object, base_markdown: str) -> str:
+        if kind in _CONSULTING_KINDS and isinstance(payload, dict):
+            assembled = _assemble_structured(kind, payload, base_markdown, trust_by_id=trust_map)
+            return _append_evidence_map(assembled, evidence, themes, personas)
+        return base_markdown
+
+    def _lint(text: str) -> list[str]:
+        return assumptions.lint_artifact(
+            text,
             theme_labels=theme_labels,
             persona_names=persona_names,
             evidence_ids=evidence_ids,
         )
-        if lint_warnings:
-            lint_report = "\n".join(f"- {w}" for w in lint_warnings)
-            retry_prompt = f"{prompt}\n\nLINT REPORT (address these issues):\n{lint_report}"
-            written = llm.complete_json(retry_prompt, role="writer", required_keys=required_keys)
-            markdown = ""
-            if isinstance(written, dict):
-                markdown = str(written.get("markdown", "")).strip()
-                markdown = _assemble_structured(kind, written, markdown, trust_by_id=trust_map)
-                markdown = _append_evidence_map(markdown, evidence, themes, personas)
-            citation_warnings = assumptions.lint_artifact(
-                markdown,
-                theme_labels=theme_labels,
-                persona_names=persona_names,
-                evidence_ids=evidence_ids,
-            )
+
+    markdown = _finalize(written, markdown)
+    citation_warnings: list[str] = _lint(markdown)
+    if citation_warnings and isinstance(written, dict):
+        lint_report = "\n".join(f"- {w}" for w in citation_warnings)
+        valid_lists = (
+            f"Valid theme labels: {'; '.join(theme_labels) or '(none)'}\n"
+            f"Valid persona names: {'; '.join(persona_names) or '(none)'}\n"
+            f"Valid evidence ids: {', '.join(evidence_ids) or '(none)'}"
+        )
+        retry_prompt = (
+            f"{prompt}\n\nLINT REPORT (address these issues, citing only the exact "
+            f"labels, names, and ids listed):\n{lint_report}\n\n{valid_lists}"
+        )
+        written = llm.complete_json(retry_prompt, role="writer", required_keys=required_keys)
+        markdown = ""
+        if isinstance(written, dict):
+            markdown = str(written.get("markdown", "")).strip()
+            markdown = _finalize(written, markdown)
+        citation_warnings = _lint(markdown)
 
     # Persist the writer's structured assumptions so the gate can credit prose
     # numbers whose value appears in a ledger row.

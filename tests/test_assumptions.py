@@ -726,3 +726,32 @@ def test_render_sizing_flags_numeric_ratio_label():
     }
     result = assumptions.render_sizing(sizing)
     assert "MODEL REVIEW:" in result
+
+
+def test_validate_citations_unique_near_matches_resolve():
+    """First-name persona cites and suffix-carrying theme labels resolve uniquely."""
+    md = (
+        "Claim one (persona: Dana). "
+        'Claim two (theme: "Verified by who?" - reflexive skepticism toward the claim). '
+        "Claim three [E:ev_1]."
+    )
+    warnings = assumptions.validate_citations(
+        md,
+        evidence_ids={"ev_1"},
+        theme_labels={'"Verified by who?"'},
+        persona_names={"Dana Okafor-Reyes"},
+    )
+    assert warnings == []
+
+
+def test_validate_citations_ambiguous_and_exact_rules():
+    """Ambiguous persona matches stay unresolved; evidence ids stay exact-only."""
+    md = "One (persona: Dana). Two [E:ev_typo]."
+    warnings = assumptions.validate_citations(
+        md,
+        evidence_ids={"ev_1"},
+        theme_labels=set(),
+        persona_names={"Dana Okafor-Reyes", "Dana Whitfield"},
+    )
+    assert any("(persona: Dana)" in w for w in warnings)
+    assert any("[E:ev_typo]" in w for w in warnings)

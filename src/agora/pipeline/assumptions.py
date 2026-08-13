@@ -568,6 +568,50 @@ def parse_citation_tags(text: str) -> list[dict[str, Any]]:
     return tags
 
 
+def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> bool:
+    """Return True when a cited name or label resolves to exactly one valid entry.
+
+    Resolution is casefolded and accepts, besides an exact match: the cited
+    text being a prefix of one valid entry, one valid entry being a prefix of
+    the cited text (a label restated with an explanatory suffix), and, when
+    ``first_token`` is set, the cited text equalling the first whitespace token
+    of one valid entry (a persona cited by first name). Anything matching zero
+    or more than one valid entry stays unresolved: ambiguity is never guessed.
+
+    Parameters
+    ----------
+    cited : str
+        The cited name or label as written in the artifact.
+    valid : set of str
+        The known-good names or labels.
+    first_token : bool
+        Also accept a unique first-token match (personas cited by first name).
+
+    Returns
+    -------
+    bool
+        True when exactly one valid entry matches.
+    """
+
+    def _norm(text: str) -> str:
+        return text.casefold().strip().strip("\"'").strip()
+
+    needle = _norm(cited)
+    if not needle:
+        return False
+    matches = set()
+    for entry in valid:
+        hay = _norm(entry)
+        if (
+            needle == hay
+            or hay.startswith(needle)
+            or needle.startswith(hay)
+            or (first_token and hay.split() and needle == hay.split()[0])
+        ):
+            matches.add(entry)
+    return len(matches) == 1
+
+
 def validate_citations(
     markdown: str,
     evidence_ids: set[str],
@@ -578,7 +622,12 @@ def validate_citations(
 
     Delegates tag parsing to :func:`parse_citation_tags` (bracket and paren forms,
     compound groups) and returns one warning per evidence, theme, or persona tag
-    that does not resolve against the provided sets.
+    that does not resolve. Evidence ids resolve by exact match only. Theme labels
+    and persona names also resolve on a unique casefolded prefix or containment
+    match (and personas on a unique first-name match), so natural restatements
+    like ``(persona: Dana)`` for "Dana Okafor-Reyes" or a theme label carrying an
+    explanatory suffix do not read as fabrications; ambiguous matches stay
+    unresolved.
 
     Parameters
     ----------
@@ -603,9 +652,11 @@ def validate_citations(
         if tag_type == "evidence" and value not in evidence_ids:
             warnings.append(f"[E:{value}] cited but not present in the fenced evidence.")
         elif tag_type == "theme" and value not in theme_labels:
-            warnings.append(f"(theme: {value}) cited but not present in the fenced themes.")
+            if not _resolves_uniquely(value, theme_labels, first_token=False):
+                warnings.append(f"(theme: {value}) cited but not present in the fenced themes.")
         elif tag_type == "persona" and value not in persona_names:
-            warnings.append(f"(persona: {value}) cited but not present in the fenced personas.")
+            if not _resolves_uniquely(value, persona_names, first_token=True):
+                warnings.append(f"(persona: {value}) cited but not present in the fenced personas.")
     return warnings
 
 
