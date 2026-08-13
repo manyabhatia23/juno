@@ -771,24 +771,36 @@ def _cmd_ingest_github(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_brief(args: argparse.Namespace) -> int:
-    """Generate and persist a market brief, then print its id and markdown.
+def _run_brief_stage(args: argparse.Namespace) -> Brief:
+    """Generate, persist, and print a market brief, returning the saved Brief.
 
     With ``--deep`` the brief is upgraded through the STORM-style multi-stage
-    pipeline: a shallow seed brief (the latest one, or a freshly generated one
-    when none exists) is expanded via perspective-guided research conversations
+    pipeline: a shallow seed brief (the latest one when it matches the
+    requested company or no company is given, otherwise a freshly generated
+    one) is expanded via perspective-guided research conversations
     and per-section drafting, and a stage summary is printed. When the
     evidence corpus is too small for deep mode, ``run_deep_brief`` raises
     :class:`~agora.pipeline.deep_brief.InsufficientEvidenceError`; that is
-    caught, a notice is printed, and execution falls through to the shallow
-    path below instead of failing the command.
+    caught, a notice is printed, and the shallow seed brief itself (freshly
+    generated or the reused latest) is saved, printed, and returned instead.
+
+    Returns
+    -------
+    Brief
+        The brief that was saved (deep when deep mode succeeded, else shallow).
     """
     config, conn = _open(args.project)
     evidence_store = EvidenceStore(conn)
     llm = build_llm(config, conn)
 
     if getattr(args, "deep", False):
+        # Reuse the latest brief as the seed only when it is for the requested
+        # company (or no company was given). A different-company latest brief
+        # must not be deepened in its place: that would silently research the
+        # wrong company. Generate a fresh seed for the requested company.
         seed = BriefStore(conn).latest()
+        if seed is not None and args.company and seed.company != args.company:
+            seed = None
         if seed is None:
             if not args.company:
                 raise CliError(
@@ -809,8 +821,13 @@ def _cmd_brief(args: argparse.Namespace) -> int:
         except InsufficientEvidenceError as error:
             print(
                 f"evidence corpus too small for deep mode ({error.count} rows, minimum 5); "
-                "running shallow brief instead"
+                "using the shallow seed brief instead"
             )
+            BriefStore(conn).save(seed)
+            print(f"Brief {seed.id} for {seed.company}")
+            print()
+            print(seed.markdown)
+            return seed
         else:
             BriefStore(conn).save(brief)
             meta = brief.meta or {}
@@ -826,7 +843,7 @@ def _cmd_brief(args: argparse.Namespace) -> int:
             )
             print()
             print(brief.markdown)
-            return 0
+            return brief
 
     if not args.company:
         raise CliError("--company is required (it may be omitted only with --deep)")
@@ -837,18 +854,56 @@ def _cmd_brief(args: argparse.Namespace) -> int:
     print(f"Brief {brief.id} for {brief.company}")
     print()
     print(brief.markdown)
+    return brief
+
+
+def _cmd_brief(args: argparse.Namespace) -> int:
+    """Generate and persist a market brief; see :func:`_run_brief_stage`."""
+    _run_brief_stage(args)
     return 0
 
 
-def _cmd_personas_generate(args: argparse.Namespace) -> int:
-    """Discover segments (if needed), synthesize personas, and optionally calibrate."""
+def _resolve_brief(conn: sqlite3.Connection, brief_id: str | None) -> Brief:
+    """Return the brief with ``brief_id``, or the latest brief when it is None.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open project database connection.
+    brief_id : str or None
+        Explicit brief to load; ``None`` selects the most recent brief.
+
+    Raises
+    ------
+    CliError
+        If the requested brief does not exist, or no brief exists at all.
+    """
+    store = BriefStore(conn)
+    if brief_id:
+        brief = store.get(brief_id)
+        if brief is None:
+            raise CliError(f"brief not found: {brief_id}")
+        return brief
+    brief = store.latest()
+    if brief is None:
+        raise CliError("no brief found (run 'agora brief' first)")
+    return brief
+
+
+def _run_personas_stage(args: argparse.Namespace) -> list[Persona]:
+    """Discover segments, synthesize and optionally calibrate personas.
+
+    Returns
+    -------
+    list of Persona
+        The personas saved by this call, in synthesis order, with their
+        post-calibration statuses (``active``/``rejected``, or ``draft`` when
+        ``--skip-calibration`` is set).
+    """
     if args.n <= 0:
         raise CliError("-n must be a positive integer")
     config, conn = _open(args.project)
-    brief_store = BriefStore(conn)
-    brief = brief_store.latest()
-    if brief is None:
-        raise CliError("no brief found (run 'agora brief' first)")
+    brief = _resolve_brief(conn, getattr(args, "brief_id", None))
 
     llm = build_llm(config, conn)
     segment_store = SegmentStore(conn)
@@ -870,6 +925,12 @@ def _cmd_personas_generate(args: argparse.Namespace) -> int:
     for persona in personas:
         persona_store.save(persona)
         print(_persona_line(persona, segment_names))
+    return personas
+
+
+def _cmd_personas_generate(args: argparse.Namespace) -> int:
+    """Generate and persist personas; see :func:`_run_personas_stage`."""
+    _run_personas_stage(args)
     return 0
 
 
@@ -931,8 +992,14 @@ def _cmd_chat(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_study_run(args: argparse.Namespace) -> int:
-    """Create a study, interview the enrolled personas, and print turn counts."""
+def _run_study_stage(args: argparse.Namespace) -> Study:
+    """Create a study, interview the enrolled personas, and print turn counts.
+
+    Returns
+    -------
+    Study
+        The study that was created and run.
+    """
     config, conn = _open(args.project)
     questions = _read_questions(args.questions)
     if not questions:
@@ -966,6 +1033,12 @@ def _cmd_study_run(args: argparse.Namespace) -> int:
     for transcript in transcripts:
         name = names.get(transcript.persona_id, transcript.persona_id)
         print(f"  {transcript.id}  {name}  {len(transcript.turns)} turn(s)")
+    return study
+
+
+def _cmd_study_run(args: argparse.Namespace) -> int:
+    """Create and run a study; see :func:`_run_study_stage`."""
+    _run_study_stage(args)
     return 0
 
 
@@ -1140,7 +1213,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_deliverable_generate(args: argparse.Namespace) -> int:
+def _run_deliverable_stage(args: argparse.Namespace) -> tuple[Deliverable, Path]:
     """Generate a deliverable, optionally gate it, and persist it to disk.
 
     Personas, themes, and evidence are resolved only when the deliverable kind
@@ -1148,12 +1221,15 @@ def _cmd_deliverable_generate(args: argparse.Namespace) -> int:
     recommendations are fed forward. The gate verdict is rendered into a header
     at the top of the exported markdown; a BLOCK verdict exports under a
     ``.BLOCKED.md`` name unless ``--force`` is passed.
+
+    Returns
+    -------
+    tuple of (Deliverable, Path)
+        The saved deliverable and the path it was exported to.
     """
     kind = args.kind.replace("-", "_")
     config, conn = _open(args.project)
-    brief = BriefStore(conn).latest()
-    if brief is None:
-        raise CliError("no brief found (run 'agora brief' first)")
+    brief = _resolve_brief(conn, getattr(args, "brief_id", None))
 
     themes: list[Theme] = []
     if "themes" in _REQUIRED_CONTEXT.get(kind, ()):
@@ -1191,6 +1267,12 @@ def _cmd_deliverable_generate(args: argparse.Namespace) -> int:
     print(f"Deliverable {deliverable.id} ({kind}) written to {out_path}")
     if verdict is not None:
         _print_gate_summary(verdict)
+    return deliverable, out_path
+
+
+def _cmd_deliverable_generate(args: argparse.Namespace) -> int:
+    """Generate and persist a deliverable; see :func:`_run_deliverable_stage`."""
+    _run_deliverable_stage(args)
     return 0
 
 
@@ -1324,14 +1406,17 @@ def _cmd_test_copy(args: argparse.Namespace) -> int:
 def _cmd_run(args: argparse.Namespace) -> int:
     """Run the full pipeline end to end: brief, personas, study, report, memo.
 
-    Reuses the individual command handlers so behavior stays identical to
-    running each step by hand. Prints a numbered progress line per stage and
-    finishes with the report and deliverable file paths.
+    Reuses the stage helpers behind the individual commands so behavior stays
+    identical to running each step by hand, and threads each stage's return
+    value (the brief, the synthesized personas, the study, the memo) into the
+    next stage. Nothing is re-read via ``latest()``, so concurrent runs or
+    pre-existing rows in the project can never leak into this run's panel,
+    grounding, or output paths.
     """
     project = args.project
 
     print("[1/5] Generating brief ...")
-    rc = _cmd_brief(
+    brief = _run_brief_stage(
         argparse.Namespace(
             project=project,
             company=args.company,
@@ -1344,35 +1429,33 @@ def _cmd_run(args: argparse.Namespace) -> int:
             dedupe=False,
         )
     )
-    if rc:
-        return rc
 
     print("[2/5] Synthesizing personas ...")
-    rc = _cmd_personas_generate(
+    synthesized = _run_personas_stage(
         argparse.Namespace(
             project=project,
             n=args.n,
             segments=4,
             skip_calibration=args.skip_calibration,
+            brief_id=brief.id,
         )
     )
-    if rc:
-        return rc
-
-    _, conn = _open(project)
-    try:
-        persona_store = PersonaStore(conn)
-        panel = persona_store.list(status="active")
-        if not panel:
-            panel = [persona for persona in persona_store.list() if persona.status != "rejected"]
-    finally:
-        conn.close()
+    # Enroll only the personas this run synthesized. Pre-existing personas
+    # belong to earlier briefs; interviewing them would contaminate the study
+    # panel (and silently ignore -n). Calibration promotes draft ->
+    # active/rejected; with --skip-calibration personas stay draft, so drafts
+    # are enrollable only on that path. Rejected personas never enroll.
+    allowed = {"active", "draft"} if args.skip_calibration else {"active"}
+    panel = [persona for persona in synthesized if persona.status in allowed]
     if not panel:
-        raise CliError("no personas available to run the study")
+        raise CliError(
+            "all synthesized personas were rejected during calibration; "
+            "nothing to enroll (try a richer company description or a larger -n)"
+        )
     persona_spec = ",".join(persona.id for persona in panel)
 
     print("[3/5] Running study ...")
-    rc = _cmd_study_run(
+    study = _run_study_stage(
         argparse.Namespace(
             project=project,
             goal=f"{args.company} market research",
@@ -1383,23 +1466,16 @@ def _cmd_run(args: argparse.Namespace) -> int:
             research_questions=getattr(args, "research_questions", None),
         )
     )
-    if rc:
-        return rc
-
-    config, conn = _open(project)
-    try:
-        study = StudyStore(conn).list()[-1]
-    finally:
-        conn.close()
 
     print("[4/5] Writing report ...")
     rc = _cmd_study_report(argparse.Namespace(project=project, study_id=study.id, runs=args.runs))
     if rc:
         return rc
+    config = Config.load(project)
     report_path = Path(config.project_dir) / "reports" / f"{study.id}.md"
 
     print("[5/5] Generating executive memo ...")
-    rc = _cmd_deliverable_generate(
+    _, deliverable_path = _run_deliverable_stage(
         argparse.Namespace(
             project=project,
             kind="exec_memo",
@@ -1410,22 +1486,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             evidence_query=None,
             evidence_limit=DEFAULT_DELIVERABLE_EVIDENCE,
             force=False,
+            brief_id=brief.id,
         )
-    )
-    if rc:
-        return rc
-
-    conn = connect(config.db_path)
-    try:
-        deliverable = DeliverableStore(conn).latest("exec_memo")
-    finally:
-        conn.close()
-    if deliverable is None:  # pragma: no cover - generate just saved one
-        raise CliError("executive memo was not saved")
-    deliverable_path = (
-        Path(config.project_dir)
-        / "deliverables"
-        / _deliverable_filename("exec_memo", deliverable, force=False)
     )
 
     print(f"Report:      {report_path}")
