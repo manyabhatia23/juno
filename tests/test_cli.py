@@ -1118,10 +1118,14 @@ def test_brief_deep_calls_run_deep_brief_with_seed(
     assert seed_row.markdown == "# Seed brief\n\nShallow text."
 
 
-def test_brief_deep_insufficient_evidence_falls_back_to_shallow(
+def test_brief_deep_insufficient_evidence_reuses_matching_seed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``brief --deep`` on a too-small corpus prints a notice and runs shallow instead."""
+    """``brief --deep`` on a too-small corpus falls back to the matching seed brief.
+
+    No second shallow generation happens: the existing same-company seed is
+    printed and remains the only brief.
+    """
     project = tmp_path / "proj"
     _init(project)
     config = Config.load(project)
@@ -1137,7 +1141,7 @@ def test_brief_deep_insufficient_evidence_falls_back_to_shallow(
         raise cli.InsufficientEvidenceError(count=2)
 
     monkeypatch.setattr(cli, "run_deep_brief", fake_deep)
-    _set_llm(monkeypatch, ["# Shallow brief\n\nFallback text."])
+    llm = _set_shared_llm(monkeypatch, ["# Shallow brief\n\nFallback text."])
 
     exit_code = cli.main(["brief", "--company", "Acme", "--deep", "-p", str(project)])
 
@@ -1145,16 +1149,48 @@ def test_brief_deep_insufficient_evidence_falls_back_to_shallow(
     out = capsys.readouterr().out
     assert (
         "evidence corpus too small for deep mode (2 rows, minimum 5); "
-        "running shallow brief instead" in out
+        "using the shallow seed brief instead" in out
     )
-    assert "Fallback text." in out
+    assert "Shallow text." in out
 
     conn = connect(config.db_path)
     try:
         briefs = BriefStore(conn).list()
     finally:
         conn.close()
-    assert any(brief.markdown == "# Shallow brief\n\nFallback text." for brief in briefs)
+    assert [brief.id for brief in briefs] == ["brf_seed"]
+    assert llm.calls == []
+
+
+def test_brief_deep_insufficient_evidence_fresh_seed_saved_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fresh seed generated for deep mode is saved and returned, not regenerated."""
+    project = tmp_path / "proj"
+    _init(project)
+
+    def fake_deep(llm, evidence_store, seed_brief, **kwargs) -> Brief:
+        raise cli.InsufficientEvidenceError(count=0)
+
+    monkeypatch.setattr(cli, "run_deep_brief", fake_deep)
+    llm = _set_shared_llm(monkeypatch, ["# Fresh seed\n\nSeed body."])
+
+    exit_code = cli.main(["brief", "--company", "Downy", "--deep", "-p", str(project)])
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "using the shallow seed brief instead" in out
+    assert "Seed body." in out
+
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        briefs = BriefStore(conn).list()
+    finally:
+        conn.close()
+    assert len(briefs) == 1
+    assert briefs[0].company == "Downy"
+    assert len(llm.calls) == 1
 
 
 def test_ingest_reddit_wires_connector(
@@ -1347,6 +1383,165 @@ def test_run_executes_all_stages(
     assert deliverable_path.exists()
     assert str(report_path) in out
     assert str(deliverable_path) in out
+
+
+def test_run_panel_excludes_preexisting_personas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``run`` enrolls only the personas it synthesized, never earlier ones.
+
+    A pre-existing active persona from an earlier brief must not be
+    interviewed by a new full run (that would contaminate the panel and
+    silently ignore ``-n``).
+    """
+    project = tmp_path / "proj"
+    _init(project)
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    PersonaStore(conn).save(
+        Persona(
+            id="per_old",
+            name="Old Panelist",
+            profile=make_profile("Old Panelist"),
+            status="active",
+        )
+    )
+    conn.close()
+
+    monkeypatch.setattr("agora.pipeline.interview.new_id", lambda prefix: f"{prefix}_run1")
+    questions = tmp_path / "guide.txt"
+    questions.write_text("What about pricing?\n", encoding="utf-8")
+
+    quote = {"transcript_id": "tra_run1", "turn_idx": 1, "text": "price is too high"}
+    responses = [
+        "# Market Brief\n\nAcme sells widgets.",
+        json.dumps([{"name": "SMBs", "description": "small businesses", "jtbd": "grow fast"}]),
+        json.dumps([make_profile("Panelist")]),
+        json.dumps(["Are buyers sensitive to price?"]),
+        "The price is too high for me.",
+        json.dumps([{"label": "Price", "description": "cost concern", "quotes": [quote]}]),
+        json.dumps(
+            [
+                {
+                    "label": "Price",
+                    "description": "Buyers balk at price.",
+                    "source": [{"run": 0}],
+                    "quotes": [quote],
+                }
+            ]
+        ),
+        json.dumps([{"theme_index": 0, "question_ids": [0]}]),
+        json.dumps(
+            {
+                "title": "Price dominates",
+                "governing_thought": "Price gates adoption.",
+                "executive_summary": "Buyers balk at price.",
+                "pillars": [
+                    {
+                        "label": "Pricing",
+                        "governing_line": "Price gates adoption.",
+                        "theme_numbers": [1],
+                    }
+                ],
+                "theme_narratives": {"1": "They balk at the price."},
+                "recommendations": ["Validate the price point."],
+            }
+        ),
+        json.dumps(
+            {
+                "markdown": (
+                    "# Governing Thought\n\nAct on pricing now.\n\n"
+                    "## Recommendation and Next Steps\n\nPublish a clear pricing page."
+                ),
+                "assumptions": [],
+            }
+        ),
+        json.dumps(
+            {
+                "dimensions": {
+                    name: {"score": 82, "note": "", "veto": False, "veto_reason": ""}
+                    for name in (
+                        "answer_first",
+                        "mece_structure",
+                        "quantification_coverage",
+                        "so_what_discipline",
+                        "assumption_transparency",
+                        "grounding",
+                        "internal_consistency",
+                    )
+                }
+            }
+        ),
+    ]
+    _set_shared_llm(monkeypatch, responses)
+
+    exit_code = cli.main(
+        [
+            "run",
+            "--company",
+            "Acme",
+            "--questions",
+            str(questions),
+            "-n",
+            "1",
+            "--skip-calibration",
+            "--runs",
+            "1",
+            "--max-probes",
+            "0",
+            "-p",
+            str(project),
+        ]
+    )
+
+    assert exit_code == 0
+    conn = connect(config.db_path)
+    try:
+        study = StudyStore(conn).list()[-1]
+        transcripts = TranscriptStore(conn).list_by_study(study.id)
+    finally:
+        conn.close()
+    assert len(study.persona_ids) == 1
+    assert "per_old" not in study.persona_ids
+    assert len(transcripts) == 1
+    assert transcripts[0].persona_id != "per_old"
+
+
+def test_brief_deep_mismatched_seed_generates_fresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``brief --deep --company X`` never deepens another company's latest brief."""
+    project = tmp_path / "proj"
+    _init(project)
+    config = Config.load(project)
+    conn = connect(config.db_path)
+    try:
+        BriefStore(conn).save(
+            Brief(id="brf_qh", company="QuickHearth", markdown="# QuickHearth brief")
+        )
+    finally:
+        conn.close()
+
+    captured: dict = {}
+
+    def fake_deep(llm, evidence_store, seed_brief, **kwargs) -> Brief:
+        captured["seed"] = seed_brief
+        return Brief(
+            id="brf_deep",
+            company=seed_brief.company,
+            markdown="# Deep brief",
+            meta={"seed_id": seed_brief.id},
+        )
+
+    monkeypatch.setattr(cli, "run_deep_brief", fake_deep)
+    llm = _set_shared_llm(monkeypatch, ["# Downy seed brief"])
+
+    exit_code = cli.main(["brief", "--company", "Downy", "--deep", "-p", str(project)])
+
+    assert exit_code == 0
+    assert captured["seed"].company == "Downy"
+    assert captured["seed"].id != "brf_qh"
+    assert len(llm.calls) == 1
 
 
 def _fake_social_pulse(
