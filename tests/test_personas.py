@@ -31,7 +31,7 @@ def test_generate_brief_headings_and_evidence_tag(fake_llm: FakeLLM) -> None:
     markdown = (
         "# Market Brief\n"
         "## Company\nAcme\n"
-        "## Market and Competitors\nBig [E:ev_x]\n"
+        "## Market and Competitors\nBig [E:ev_abc123]\n"
         "## Customer Segments (hypotheses)\n- Solo devs\n"
         "## Jobs To Be Done\n- Ship faster\n"
         "## Open Questions\n- Willingness to pay?\n"
@@ -55,6 +55,7 @@ def test_generate_brief_headings_and_evidence_tag(fake_llm: FakeLLM) -> None:
     assert brief.company == "Acme"
     assert brief.id.startswith("brf_")
     assert brief.meta["evidence_ids"] == ["ev_abc123"]
+    assert "[E:ev_abc123]" in brief.markdown
 
     call = fake_llm.calls[0]
     assert call["role"] == "writer"
@@ -62,6 +63,54 @@ def test_generate_brief_headings_and_evidence_tag(fake_llm: FakeLLM) -> None:
     assert "Understand churn" in call["prompt"]
     assert "<<<EVIDENCE>>>" in call["prompt"]
     assert UNTRUSTED_RULES in call["prompt"]
+
+
+def test_generate_brief_records_only_cited_evidence(fake_llm: FakeLLM) -> None:
+    """A brief that disclaims fed evidence (cites nothing) carries no evidence_ids.
+
+    This is the construction that keeps a cross-company or hypothesis-only brief
+    from leaking irrelevant rows into downstream persona and deliverable
+    grounding: evidence_ids means "what the brief stands on", not "what was fed".
+    """
+    markdown = (
+        "# Market Brief\n"
+        "## Company\nDowny\n"
+        "## Market and Competitors\n"
+        "No supplied evidence pertains to fabric softeners; claims are hypotheses.\n"
+        "## Customer Segments (hypotheses)\n- Busy parents\n"
+        "## Jobs To Be Done\n- Soften laundry\n"
+        "## Open Questions\n- Real softener market data?\n"
+    )
+    fake_llm.push(markdown)
+    evidence = [
+        Evidence(id="ev_mealkit1", source_type="review", text="HelloFresh box.", title="G2"),
+        Evidence(id="ev_mealkit2", source_type="review", text="Meal kit prep.", title="G2"),
+    ]
+
+    brief = generate_brief(fake_llm, "Downy", evidence)
+
+    assert brief.meta["evidence_ids"] == []
+
+
+def test_generate_brief_splits_multi_id_citation(fake_llm: FakeLLM) -> None:
+    """A single bracket citing several fed ids records each one, not one bogus join."""
+    markdown = (
+        "# Market Brief\n"
+        "## Company\nAcme\n"
+        "## Market and Competitors\nBoth sources agree [E:ev_a, E:ev_b].\n"
+        "## Customer Segments (hypotheses)\n- Solo devs\n"
+        "## Jobs To Be Done\n- Ship faster\n"
+        "## Open Questions\n- Willingness to pay?\n"
+    )
+    fake_llm.push(markdown)
+    evidence = [
+        Evidence(id="ev_a", source_type="review", text="One.", title="G2"),
+        Evidence(id="ev_b", source_type="review", text="Two.", title="G2"),
+    ]
+
+    brief = generate_brief(fake_llm, "Acme", evidence)
+
+    assert brief.meta["evidence_ids"] == ["ev_a", "ev_b"]
 
 
 def test_generate_brief_retries_once_on_conversational_reply(fake_llm: FakeLLM) -> None:

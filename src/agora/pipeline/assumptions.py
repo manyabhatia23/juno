@@ -534,10 +534,12 @@ def parse_citation_tags(text: str) -> list[dict[str, Any]]:
     """Parse every citation tag form the consulting prompts teach.
 
     Recognizes bracket forms ``[E:<id>]`` and ``[assumption: <text>]`` and paren
-    forms ``(E:<id>)``, ``(theme: LABEL)``, and ``(persona: NAME)``. Compound paren
-    groups separated by ``;`` are split into one tag each, so
-    ``(theme: A; theme: B; persona: C)`` yields three tags that share the group's
-    character span.
+    forms ``(E:<id>)``, ``(theme: LABEL)``, and ``(persona: NAME)``. Compound
+    groups are split into one tag each: paren groups on ``;`` and evidence
+    brackets on ``,`` or ``;`` (with any embedded ``E:`` prefix stripped), so
+    ``(theme: A; theme: B)`` yields two tags and ``[E:ev_a, E:ev_b]`` yields two
+    evidence tags that share the enclosing span. Assumption brackets are never
+    split, since their free text may contain commas.
 
     Parameters
     ----------
@@ -554,8 +556,14 @@ def parse_citation_tags(text: str) -> list[dict[str, Any]]:
     """
     tags: list[dict[str, Any]] = []
     for match in re.finditer(r"\[(E|assumption)\s*:\s*([^\]]+)\]", text, re.IGNORECASE):
-        tag_type = "evidence" if match.group(1).lower() == "e" else "assumption"
-        tags.append({"type": tag_type, "value": match.group(2).strip(), "span": match.span()})
+        span = match.span()
+        if match.group(1).lower() == "e":
+            for part in re.split(r"[;,]", match.group(2)):
+                value = re.sub(r"^\s*E\s*:\s*", "", part, flags=re.IGNORECASE).strip()
+                if value:
+                    tags.append({"type": "evidence", "value": value, "span": span})
+        else:
+            tags.append({"type": "assumption", "value": match.group(2).strip(), "span": span})
     for match in re.finditer(r"\(([^)]+)\)", text):
         span = match.span()
         for part in match.group(1).split(";"):

@@ -274,6 +274,25 @@ def test_parse_citation_tags_compound_and_paren_forms():
     assert ("assumption", "x") in kinds
 
 
+def test_parse_citation_tags_splits_multi_id_evidence_bracket():
+    """A single bracket citing several ids yields one evidence tag per id.
+
+    Embedded ``E:`` prefixes on the trailing ids are stripped, and both commas
+    and semicolons separate ids, so an honest ``[E:a, E:b; c]`` citation
+    resolves against the fenced evidence instead of failing as one bogus id.
+    """
+    tags = assumptions.parse_citation_tags("Both agree [E:ev_a, E:ev_b; ev_c].")
+    values = [t["value"] for t in tags if t["type"] == "evidence"]
+    assert values == ["ev_a", "ev_b", "ev_c"]
+
+
+def test_parse_citation_tags_assumption_bracket_not_split_on_commas():
+    """Assumption free text keeps its commas: it is never split like evidence ids."""
+    tags = assumptions.parse_citation_tags("[assumption: median, per industry data]")
+    assumptions_tags = [t["value"] for t in tags if t["type"] == "assumption"]
+    assert assumptions_tags == ["median, per industry data"]
+
+
 def test_parse_citation_tags_ignores_plain_parentheticals():
     """A parenthetical without theme/persona/E prefix yields no tags."""
     assert assumptions.parse_citation_tags("An aside (see note) here.") == []

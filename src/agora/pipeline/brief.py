@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from agora.llm.base import LLM
+from agora.pipeline.assumptions import parse_citation_tags
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Brief, Evidence, new_id
 
@@ -96,7 +97,9 @@ def generate_brief(
     -------
     Brief
         The generated brief. ``markdown`` uses the fixed section headings and
-        ``meta["evidence_ids"]`` records which snippets were included.
+        ``meta["evidence_ids"]`` records the fed rows the brief actually cites
+        inline (fed ids intersected with ``[E:<id>]`` tags in the markdown), so
+        a brief that disclaims irrelevant evidence carries no evidence_ids.
 
     Raises
     ------
@@ -105,7 +108,7 @@ def generate_brief(
         a row (checked structurally: the output must start with the
         "# Market Brief" heading).
     """
-    snippets, evidence_ids = format_evidence_snippets(evidence, MAX_BRIEF_EVIDENCE)
+    snippets, fed_ids = format_evidence_snippets(evidence, MAX_BRIEF_EVIDENCE)
     prompt = render_prompt(
         "brief",
         company=company,
@@ -129,9 +132,20 @@ def generate_brief(
             "brief generation returned conversational text instead of a brief "
             '(expected markdown starting with "# Market Brief")'
         )
+    # Record only the fed rows the brief actually cites inline, so a brief that
+    # disclaims irrelevant evidence (citing nothing) carries no evidence_ids and
+    # downstream stages ground on nothing rather than on rows the brief ignored.
+    fed = set(fed_ids)
+    cited_ids = list(
+        dict.fromkeys(
+            tag["value"]
+            for tag in parse_citation_tags(markdown)
+            if tag["type"] == "evidence" and tag["value"] in fed
+        )
+    )
     return Brief(
         id=new_id("brf"),
         company=company,
         markdown=markdown,
-        meta={"evidence_ids": evidence_ids},
+        meta={"evidence_ids": cited_ids},
     )
