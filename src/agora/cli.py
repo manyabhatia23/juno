@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 from collections import Counter
@@ -64,7 +65,7 @@ from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Deliverable, Persona, Study, Theme, new_id
+from agora.types import Brief, Deliverable, Persona, Study, Theme, new_id
 
 DEFAULT_PROJECT = "./agora_project"
 MAX_PERSONA_RECENT_EVIDENCE = 12
@@ -483,14 +484,24 @@ def _collect_themes(conn: sqlite3.Connection, study_ids: Sequence[str] | None) -
     return theme_store.list_all()
 
 
+_EVIDENCE_TAG_RE = re.compile(r"\[E:([A-Za-z0-9_]+)\]")
+
+
 def _collect_evidence(
-    conn: sqlite3.Connection, kind: str, evidence_query: str | None, evidence_limit: int
+    conn: sqlite3.Connection,
+    kind: str,
+    evidence_query: str | None,
+    evidence_limit: int,
+    brief: Brief | None = None,
 ) -> list:
     """Resolve grounding evidence for a deliverable kind.
 
-    An explicit ``evidence_query`` searches the evidence store; otherwise, when
-    the kind requires evidence, the most recent items are returned. Kinds that
-    neither require evidence nor carry a query get no evidence.
+    An explicit ``evidence_query`` searches the evidence store; kinds that
+    require evidence get the most recent items. Every other kind gets the
+    evidence rows its brief actually cites (``[E:<id>]`` tags resolved against
+    the store), so a writer that restates brief-carried citations always has
+    the underlying rows in scope and the lint and gate can resolve, trust-tag,
+    and score those citations instead of silently passing them.
 
     Parameters
     ----------
@@ -502,6 +513,9 @@ def _collect_evidence(
         Optional evidence search query.
     evidence_limit : int
         Maximum evidence items to include.
+    brief : Brief or None, optional
+        The brief grounding the deliverable; its cited evidence ids are
+        resolved for kinds that do not otherwise require evidence.
 
     Returns
     -------
@@ -513,6 +527,10 @@ def _collect_evidence(
         return store.search(evidence_query, limit=evidence_limit)
     if "evidence" in _REQUIRED_CONTEXT.get(kind, ()):
         return store.recent(limit=evidence_limit)
+    if brief is not None:
+        cited_ids = dict.fromkeys(_EVIDENCE_TAG_RE.findall(brief.markdown))
+        resolved = [row for ev_id in cited_ids if (row := store.get(ev_id)) is not None]
+        return resolved[:evidence_limit]
     return []
 
 
@@ -1102,7 +1120,7 @@ def _cmd_deliverable_generate(args: argparse.Namespace) -> int:
     if "themes" in _REQUIRED_CONTEXT.get(kind, ()):
         themes = _collect_themes(conn, args.study_ids)
     personas = _resolve_deliverable_personas(conn, kind, args.personas)
-    evidence = _collect_evidence(conn, kind, args.evidence_query, args.evidence_limit)
+    evidence = _collect_evidence(conn, kind, args.evidence_query, args.evidence_limit, brief=brief)
 
     recommendations_feed = _recommendations_feed(conn, themes)
     panel_stats = _panel_stats(personas)
@@ -1157,7 +1175,7 @@ def _cmd_deliverable_revise(args: argparse.Namespace) -> int:
     kind = prior.kind
     themes = ThemeStore(conn).list_by_study(args.study)
     personas = _resolve_deliverable_personas(conn, kind, "active")
-    evidence = _collect_evidence(conn, kind, None, DEFAULT_DELIVERABLE_EVIDENCE)
+    evidence = _collect_evidence(conn, kind, None, DEFAULT_DELIVERABLE_EVIDENCE, brief=brief)
 
     prior_vetoes = (prior.gate or {}).get("vetoes", [])
     revision = {
