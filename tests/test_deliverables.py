@@ -614,3 +614,38 @@ def test_competitive_landscape_prompt_tags_evidence_trust() -> None:
         product_name="Acme",
     )
     assert "| trust: unverified" in llm.calls[0]["prompt"]
+
+
+def test_marketing_kind_retries_once_with_valid_lists() -> None:
+    """A marketing kind with an unresolved cite retries once, guided by valid lists."""
+    bad = json.dumps({"markdown": "# Positioning\n\nBig claim (persona: Ghost Person)."})
+    good = json.dumps({"markdown": "# Positioning\n\nBig claim (persona: Dana)."})
+    llm = FakeLLM([bad, good])
+    deliverable = generate_deliverable(
+        llm,
+        "positioning",
+        _brief(),
+        [make_persona(name="Dana Okafor-Reyes")],
+        [make_theme()],
+        product_name="Acme",
+    )
+    assert len(llm.calls) == 2
+    retry_prompt = llm.calls[1]["prompt"]
+    assert "Valid persona names: Dana Okafor-Reyes" in retry_prompt
+    assert "LINT REPORT" in retry_prompt
+    assert deliverable.meta["citation_warnings"] == []
+
+
+def test_marketing_kind_clean_output_single_call() -> None:
+    """A clean marketing artifact stays a single writer call (no retry)."""
+    clean = json.dumps({"markdown": "# Positioning\n\nGrounded claim (persona: Dana)."})
+    llm = FakeLLM([clean])
+    generate_deliverable(
+        llm,
+        "positioning",
+        _brief(),
+        [make_persona(name="Dana Okafor-Reyes")],
+        [make_theme()],
+        product_name="Acme",
+    )
+    assert len(llm.calls) == 1
