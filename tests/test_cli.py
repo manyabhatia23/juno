@@ -1723,3 +1723,23 @@ def test_collect_evidence_resolves_brief_citations(conn) -> None:
     assert cli._collect_evidence(conn, "gtm", None, 12, brief=unknown_only) == []
 
     assert cli._collect_evidence(conn, "gtm", None, 12) == []
+
+    # Deep-brief shape: no inline tags, provenance in meta['evidence_ids'].
+    deep = Brief(
+        id="brf_3",
+        company="Acme",
+        markdown="Narrative without inline tags.",
+        meta={"evidence_ids": ["ev_b", "ev_a", "ev_missing"]},
+    )
+    deep_rows = cli._collect_evidence(conn, "gtm", None, 12, brief=deep)
+    assert [row.id for row in deep_rows] == ["ev_b", "ev_a"]
+
+    # Defensive citations shape, deduped against inline tags in stable order.
+    mixed = Brief(
+        id="brf_4",
+        company="Acme",
+        markdown="Inline [E:ev_a].",
+        meta={"citations": [{"evidence_id": "ev_a"}, {"evidence_id": "ev_b"}]},
+    )
+    mixed_rows = cli._collect_evidence(conn, "gtm", None, 12, brief=mixed)
+    assert [row.id for row in mixed_rows] == ["ev_a", "ev_b"]
