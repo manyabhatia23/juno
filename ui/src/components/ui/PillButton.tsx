@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
-export type PillVariant = 'primary' | 'hero' | 'ghost';
+export type PillVariant = 'primary' | 'hero' | 'heroGhost' | 'ghost';
 
 interface PillButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: PillVariant;
@@ -18,6 +18,10 @@ const VARIANTS: Record<PillVariant, string> = {
   // Ghost: transparent, 1.5px black border, black Inter 500 text.
   ghost:
     'bg-transparent text-ink-black font-medium border-[1.5px] border-ink-black hover:opacity-60',
+  // Hero ghost: white border/text on the dusk gradient (canon forbids black
+  // text on the gradient, so the hero secondary never uses the black ghost).
+  heroGhost:
+    'bg-transparent text-paper-white font-medium border-[1.5px] border-paper-white hover:opacity-60',
 };
 
 export function PillButton({

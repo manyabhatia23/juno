@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
+import { Eyebrow } from './Eyebrow';
 
 interface StatCapsuleProps {
   label: string;
@@ -11,10 +12,8 @@ interface StatCapsuleProps {
 export function StatCapsule({ label, value, className }: StatCapsuleProps) {
   return (
     <div className={cn('flex flex-col gap-1', className)}>
-      <span className="text-[12px] font-medium uppercase tracking-[-0.24px] text-smoke">
-        {label}
-      </span>
-      <span className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
+      <Eyebrow>{label}</Eyebrow>
+      <span className="font-display text-heading leading-heading tracking-heading text-ink-black">
         {value}
       </span>
     </div>

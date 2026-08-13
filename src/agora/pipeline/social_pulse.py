@@ -1340,6 +1340,7 @@ def run_social_pulse(
     bluesky_handle: str | None = None,
     bluesky_app_password: str | None = None,
     skip_digest: bool = False,
+    now: datetime | None = None,
 ) -> SocialPulse:
     """Fetch, persist, aggregate, and render a social pulse for ``query``.
 
@@ -1384,6 +1385,9 @@ def run_social_pulse(
         Bluesky fallback credentials.
     skip_digest : bool, optional
         When ``True``, skip the LLM digest entirely, by default ``False``.
+    now : datetime or None, optional
+        Window end for statistics and digest sampling; defaults to the current
+        UTC time. Tests pin this to keep window fixtures deterministic.
 
     Returns
     -------
@@ -1473,11 +1477,12 @@ def run_social_pulse(
         compare_query=compare,
         compare_posts_by_source=compare_posts_by_source,
         per_source_limit=per_source_limit,
+        now=now,
     )
 
     digest: dict[str, Any] | None = None
     if llm is not None and not skip_digest:
-        sample = select_digest_sample(posts_by_source, query, window_days=days)
+        sample = select_digest_sample(posts_by_source, query, window_days=days, now=now)
         if sample:
             digest = label_pulse_digest(llm, query, sample)
 

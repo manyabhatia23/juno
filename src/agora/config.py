@@ -21,8 +21,10 @@ DEFAULT_MODELS: dict[str, str] = {
     "writer": "sonnet",
 }
 
+# Pinned model ids for reproducibility: aliases resolve to a fixed model
+# generation, not a floating "-latest" tag. Bump these deliberately.
 DEFAULT_API_MODEL_IDS: dict[str, str] = {
-    "haiku": "claude-3-5-haiku-latest",
+    "haiku": "claude-haiku-4-5",
     "sonnet": "claude-sonnet-4-5",
     "opus": "claude-opus-4-1",
 }

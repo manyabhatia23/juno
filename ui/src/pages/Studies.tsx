@@ -1,28 +1,32 @@
 import { Link } from 'react-router-dom';
 import { useStudies } from '../lib/queries';
 import type { StudySummary } from '../lib/api';
-import { Badge, Card, EmptyState, PageShell, PillButton, Skeleton, StatusBadge } from '../components/ui';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  ErrorState,
+  PageShell,
+  PageTitle,
+  Skeleton,
+  StatusBadge,
+} from '../components/ui';
+import { formatDate } from '../lib/format';
 import { humanizeKind } from '../lib/labels';
 
-function formatDate(iso: string): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
+// List card: kind chip plus a status chip only while something is in flight or
+// broken (running/failed). Completed is the steady state and needs no chip; the
+// report lives in the detail view, so no "Reported" chip either. Keeps mature
+// cards from stacking two blue chips ahead of their own title.
 function StudyCard({ study }: { study: StudySummary }) {
+  const showStatus = study.status === 'running' || study.status === 'failed';
   return (
     <Link to={`/studies/${study.id}`} className="block">
-      <Card radius={26} className="transition-shadow hover:shadow-hairline">
+      <Card radius={26} interactive>
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="neutral">{humanizeKind(study.kind)}</Badge>
-            <StatusBadge status={study.status} />
-            {study.has_report ? <Badge variant="blue-tint">Reported</Badge> : null}
+            {showStatus ? <StatusBadge status={study.status} /> : null}
           </div>
           <p className="text-[16px] font-semibold leading-[1.35] tracking-[-0.32px] text-ink-black">
             {study.goal}
@@ -48,9 +52,7 @@ export default function Studies() {
 
   return (
     <PageShell>
-      <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-        Studies
-      </h1>
+      <PageTitle>Studies</PageTitle>
 
       {isLoading ? (
         <div className="flex flex-col gap-4">
@@ -59,17 +61,10 @@ export default function Studies() {
           <Skeleton className="h-40 w-full" radius={26} />
         </div>
       ) : isError ? (
-        <div className="flex flex-col items-start gap-4 py-8">
-          <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-            We could not load the studies
-          </h2>
-          <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-            The panel is quiet for a moment. Try the request again.
-          </p>
-          <PillButton variant="ghost" onClick={() => void refetch()}>
-            Retry
-          </PillButton>
-        </div>
+        <ErrorState
+          message="Studies could not be loaded. Check that the Agora backend is running, then try again."
+          onRetry={() => void refetch()}
+        />
       ) : !data || data.length === 0 ? (
         <EmptyState
           title="No studies yet"

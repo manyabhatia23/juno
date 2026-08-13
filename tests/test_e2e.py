@@ -25,27 +25,7 @@ from agora.store.evidence import EvidenceStore
 from agora.store.insights import ThemeStore
 from agora.store.studies import StudyStore
 from agora.types import Study, new_id
-
-
-def _profile(name: str) -> dict:
-    """Build a complete persona profile with every required synthesis key."""
-    return {
-        "name": name,
-        "age": "34",
-        "gender": "Female",
-        "nationality": "Canadian",
-        "residence": "Toronto, Canada",
-        "occupation": {"title": "Freelance designer", "description": "Runs a solo studio."},
-        "personality": {"traits": ["pragmatic", "skeptical"]},
-        "preferences": {"likes": ["clear pricing"], "dislikes": ["lock-in"]},
-        "beliefs": ["privacy matters"],
-        "behaviors": ["compares prices carefully"],
-        "goals": ["grow the studio"],
-        "pains": ["cash flow swings"],
-        "media_diet": ["design newsletters"],
-        "buying_behavior": "Researches thoroughly and hates subscriptions.",
-        "quote": "I will not pay for something I cannot control.",
-    }
+from conftest import make_profile
 
 
 def _push_calibration(llm: FakeLLM, *, objected: bool) -> None:
@@ -91,7 +71,7 @@ def test_full_pipeline_end_to_end(conn, tmp_path: Path) -> None:
     )
     segments = discover_segments(llm, brief, n=2)
 
-    llm.push(json.dumps([_profile("Dana Reyes"), _profile("Omar Haddad")]))
+    llm.push(json.dumps([make_profile("Dana Reyes"), make_profile("Omar Haddad")]))
     personas = synthesize_personas(llm, brief, segments, n=2, evidence=recent)
 
     _push_calibration(llm, objected=True)  # Dana passes the gate.

@@ -6,6 +6,12 @@ import { cn } from '../../lib/cn';
 
 interface MarkdownProps {
   children: string;
+  /**
+   * Render markdown h1/h2 at the 18px semibold style (and h3 at 16px) instead
+   * of the 36px serif display. Use under a page-owned display heading so the
+   * document title never stacks two identical serif headings.
+   */
+  demoteHeadings?: boolean;
   className?: string;
 }
 
@@ -128,10 +134,34 @@ const COMPONENTS: Components = {
   hr: () => <hr className="my-8 border-0 border-t border-ash-mist" />,
 };
 
-export function Markdown({ children, className }: MarkdownProps) {
+// Demoted headings: the page already owns the 36px serif display heading, so
+// markdown h1/h2 step down to the 18px semibold rank and h3 to 16px.
+const DEMOTED_COMPONENTS: Components = {
+  ...COMPONENTS,
+  h1: ({ children }) => (
+    <h1 className="mt-8 mb-3 text-[18px] font-semibold tracking-[-0.36px] text-ink-black first:mt-0">
+      {children}
+    </h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="mt-8 mb-3 text-[18px] font-semibold tracking-[-0.36px] text-ink-black">
+      {children}
+    </h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="mt-6 mb-2 text-[16px] font-semibold tracking-[-0.32px] text-ink-black">
+      {children}
+    </h3>
+  ),
+};
+
+export function Markdown({ children, demoteHeadings = false, className }: MarkdownProps) {
   return (
     <div className={cn('max-w-[720px]', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkSanitizeStale]} components={COMPONENTS}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkSanitizeStale]}
+        components={demoteHeadings ? DEMOTED_COMPONENTS : COMPONENTS}
+      >
         {children}
       </ReactMarkdown>
     </div>

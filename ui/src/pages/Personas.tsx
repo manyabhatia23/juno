@@ -1,19 +1,22 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Badge,
   CalibrationBadges,
   Card,
   EmptyState,
+  ErrorState,
+  FilterPill,
   PageShell,
-  PillButton,
+  PageTitle,
+  PrimingPill,
   Skeleton,
+  StatusBadge,
+  ValidityFrame,
 } from '../components/ui';
-import type { BadgeVariant } from '../components/ui';
-import { usePersonas, usePrimeStatus } from '../lib/queries';
+import { usePersonas, usePrimeStatus, useStatus } from '../lib/queries';
 import type { PersonaStatus, PersonaSummary } from '../lib/api';
 
-// Filter row: "All" plus the three persona lifecycle states. The active filter
-// renders as the single primary pill; the rest are ghost pills.
+// Filter row: "All" plus the three persona lifecycle states, rendered as quiet
+// selected-state chips (never the primary CTA pill).
 type Filter = 'all' | PersonaStatus;
 
 const FILTERS: ReadonlyArray<{ key: Filter; label: string }> = [
@@ -23,14 +26,6 @@ const FILTERS: ReadonlyArray<{ key: Filter; label: string }> = [
   { key: 'rejected', label: 'Rejected' },
 ];
 
-// Canon status mapping: active reads as the chromatic accent (blue tint), draft
-// stays neutral, rejected is an outlined ghost pill. No red/green semantics.
-const STATUS_VARIANT: Record<PersonaStatus, BadgeVariant> = {
-  active: 'blue-tint',
-  draft: 'neutral',
-  rejected: 'outline',
-};
-
 function metaLine(persona: PersonaSummary): string | null {
   const parts: string[] = [];
   if (persona.occupation) parts.push(persona.occupation);
@@ -38,14 +33,17 @@ function metaLine(persona: PersonaSummary): string | null {
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
+// Active and draft cards are the click target themselves, carrying a quiet
+// signal-blue "Interview" link. Rejected personas failed calibration: they get
+// no interview affordance at all (badge plus reduced opacity says enough), so
+// the gate story is never contradicted by a live CTA.
 function PersonaCard({ persona }: { persona: PersonaSummary }) {
   const navigate = useNavigate();
   const meta = metaLine(persona);
-  return (
-    <Card
-      radius={22}
-      className={persona.status === 'rejected' ? 'flex flex-col gap-4 opacity-60' : 'flex flex-col gap-4'}
-    >
+  const rejected = persona.status === 'rejected';
+
+  const body = (
+    <>
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">
@@ -60,16 +58,40 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
             </span>
           ) : null}
         </div>
-        <Badge variant={STATUS_VARIANT[persona.status]}>{persona.status}</Badge>
+        <StatusBadge status={persona.status} />
       </div>
 
       <CalibrationBadges calibration={persona.calibration} />
+    </>
+  );
 
-      <div className="mt-auto pt-2">
-        <PillButton variant="primary" onClick={() => navigate(`/personas/${persona.id}`)}>
-          Interview
-        </PillButton>
-      </div>
+  if (rejected) {
+    return (
+      <Card radius={22} className="flex flex-col gap-4 opacity-60">
+        {body}
+      </Card>
+    );
+  }
+
+  return (
+    <Card
+      radius={22}
+      interactive
+      role="button"
+      tabIndex={0}
+      onClick={() => navigate(`/personas/${persona.id}`)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          navigate(`/personas/${persona.id}`);
+        }
+      }}
+      className="flex flex-col gap-4"
+    >
+      {body}
+      <span className="mt-auto pt-2 text-[14px] font-medium tracking-[-0.28px] text-signal-blue">
+        Interview {'\u2192'}
+      </span>
     </Card>
   );
 }
@@ -97,9 +119,21 @@ export default function Personas() {
       : 'all';
   const status = filter === 'all' ? undefined : filter;
   const { data, isLoading, isError, refetch } = usePersonas(status);
+  const statusQ = useStatus();
+  const counts = statusQ.data?.personas;
   const { data: prime } = usePrimeStatus();
   const priming =
     prime?.state === 'priming' || (prime?.state === 'needed' && Boolean(prime.auto_prime));
+
+  // Honesty chip: the calibration gate proves itself by what it rejected. With
+  // no rejections yet, an active pool reads as "passed".
+  const calibrationStatus = counts
+    ? counts.rejected > 0
+      ? `${counts.rejected} rejected`
+      : counts.active > 0
+        ? 'passed'
+        : undefined
+    : undefined;
 
   function setFilter(next: Filter) {
     const params = new URLSearchParams(searchParams);
@@ -110,49 +144,41 @@ export default function Personas() {
 
   return (
     <PageShell>
-      <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-        Personas
-      </h1>
+      <PageTitle>Personas</PageTitle>
+
+      <ValidityFrame
+        variant="banner"
+        headline="Synthetic panelists simulated from the brief"
+        body="Profiles, backstories, and interview answers are LLM simulations. No real people are represented."
+        personaCount={counts?.active}
+        calibrationStatus={calibrationStatus}
+      />
 
       <div className="flex flex-wrap gap-3">
         {FILTERS.map((f) => (
-          <PillButton
-            key={f.key}
-            variant={filter === f.key ? 'primary' : 'ghost'}
-            onClick={() => setFilter(f.key)}
-          >
+          <FilterPill key={f.key} selected={filter === f.key} onClick={() => setFilter(f.key)}>
             {f.label}
-          </PillButton>
+          </FilterPill>
         ))}
       </div>
 
       {priming ? (
-        <Card radius={22} className="flex items-center gap-3">
-          <span className="relative flex h-2.5 w-2.5" aria-hidden>
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-signal-blue opacity-60" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-signal-blue" />
-          </span>
-          <span className="text-[14px] leading-[1.3] tracking-[-0.28px] text-graphite">
-            Priming a calibrated persona pool in the background. {prime?.active} of {prime?.target}{' '}
-            ready. New personas appear here automatically.
-          </span>
+        <Card radius={22}>
+          <PrimingPill
+            active={prime?.active ?? 0}
+            target={prime?.target ?? 0}
+            note="New personas appear here automatically."
+          />
         </Card>
       ) : null}
 
       {isLoading ? (
         <CardGridSkeleton />
       ) : isError ? (
-        <Card radius={26} className="flex flex-col items-start gap-4">
-          <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-            We could not load the personas
-          </h2>
-          <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-            The persona service did not respond. Check that the backend is running and try again.
-          </p>
-          <PillButton variant="ghost" onClick={() => refetch()}>
-            Retry
-          </PillButton>
-        </Card>
+        <ErrorState
+          message="Personas could not be loaded. Check that the Agora backend is running, then try again."
+          onRetry={() => void refetch()}
+        />
       ) : !data || data.length === 0 ? (
         <EmptyState
           title={priming ? 'Priming personas' : 'No personas yet'}

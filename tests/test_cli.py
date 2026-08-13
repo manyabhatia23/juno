@@ -26,27 +26,7 @@ from agora.store.research import BriefStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.types import Brief, Deliverable, Evidence, Persona, SocialPulse, Study, Theme
-
-
-def _profile(name: str) -> dict:
-    """Build a complete persona profile with every required synthesis key."""
-    return {
-        "name": name,
-        "age": 34,
-        "gender": "Female",
-        "nationality": "Canadian",
-        "residence": "Toronto, Canada",
-        "occupation": {"title": "Freelance designer", "description": "Runs a solo studio."},
-        "personality": {"traits": ["pragmatic", "skeptical"]},
-        "preferences": {"likes": ["clear pricing"], "dislikes": ["lock-in"]},
-        "beliefs": ["privacy matters"],
-        "behaviors": ["compares prices"],
-        "goals": ["grow the studio"],
-        "pains": ["cash flow swings"],
-        "media_diet": ["design newsletters"],
-        "buying_behavior": "Researches thoroughly.",
-        "quote": "I will not pay for something I cannot control.",
-    }
+from conftest import make_profile
 
 
 def _set_llm(monkeypatch: pytest.MonkeyPatch, responses: Sequence[str]) -> None:
@@ -145,7 +125,7 @@ def test_personas_generate_skip_calibration_persists_drafts(
     ]
     _set_llm(
         monkeypatch,
-        [json.dumps(segments), json.dumps([_profile("Dana Reyes"), _profile("Omar")])],
+        [json.dumps(segments), json.dumps([make_profile("Dana Reyes"), make_profile("Omar")])],
     )
 
     exit_code = cli.main(
@@ -194,7 +174,7 @@ def test_personas_generate_calibrates_concurrently(
     )
     responses = [
         json.dumps(segments),
-        json.dumps([_profile("Dana Reyes"), _profile("Omar")]),
+        json.dumps([make_profile("Dana Reyes"), make_profile("Omar")]),
         *([calibration_response] * 16),
     ]
     _set_llm(monkeypatch, responses)
@@ -238,7 +218,7 @@ def test_study_run_and_report_end_to_end(tmp_path: Path, monkeypatch: pytest.Mon
     persona = Persona(
         id="per_cli",
         name="Dana Reyes",
-        profile=_profile("Dana Reyes"),
+        profile=make_profile("Dana Reyes"),
         status="active",
     )
     PersonaStore(conn).save(persona)
@@ -335,7 +315,9 @@ def test_study_report_rerun_replaces_themes_and_report(
     config = Config.load(project)
     conn = connect(config.db_path)
     PersonaStore(conn).save(
-        Persona(id="per_cli", name="Dana Reyes", profile=_profile("Dana Reyes"), status="active")
+        Persona(
+            id="per_cli", name="Dana Reyes", profile=make_profile("Dana Reyes"), status="active"
+        )
     )
     conn.close()
 
@@ -457,7 +439,7 @@ def _seed_deliverable_context(project: Path, *, with_theme: bool = True) -> Conf
             Brief(id="brf_test", company="Acme", markdown="# Market Brief\n\nPricing pressure.")
         )
         persona = Persona(
-            id="per_del", name="Dana Reyes", profile=_profile("Dana Reyes"), status="active"
+            id="per_del", name="Dana Reyes", profile=make_profile("Dana Reyes"), status="active"
         )
         PersonaStore(conn).save(persona)
         if with_theme:
@@ -680,7 +662,7 @@ def test_test_copy_happy_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     conn = connect(config.db_path)
     try:
         persona = Persona(
-            id="per_panel", name="Riley Chen", profile=_profile("Riley Chen"), status="active"
+            id="per_panel", name="Riley Chen", profile=make_profile("Riley Chen"), status="active"
         )
         PersonaStore(conn).save(persona)
     finally:
@@ -749,7 +731,7 @@ def test_test_copy_missing_file_exits_one(
     conn = connect(config.db_path)
     try:
         persona = Persona(
-            id="per_panel", name="Riley Chen", profile=_profile("Riley Chen"), status="active"
+            id="per_panel", name="Riley Chen", profile=make_profile("Riley Chen"), status="active"
         )
         PersonaStore(conn).save(persona)
     finally:
@@ -1269,7 +1251,7 @@ def test_run_executes_all_stages(
     responses = [
         "# Market Brief\n\nAcme sells widgets.",
         json.dumps([{"name": "SMBs", "description": "small businesses", "jtbd": "grow fast"}]),
-        json.dumps([_profile("Panelist")]),
+        json.dumps([make_profile("Panelist")]),
         json.dumps(["Are buyers sensitive to price?"]),
         "The price is too high for me.",
         json.dumps([{"label": "Price", "description": "cost concern", "quotes": [quote]}]),
@@ -1534,7 +1516,7 @@ def _seed_prior_study(
             Persona(
                 id="per_cli",
                 name="Dana Reyes",
-                profile=_profile("Dana Reyes"),
+                profile=make_profile("Dana Reyes"),
                 status="active",
             )
         )
@@ -1686,7 +1668,9 @@ def test_study_followup_fails_closed_when_guide_not_derived(
 )
 def test_panel_stats_support_ceiling(count: int, expected: str) -> None:
     """The panel-stats ceiling maps panel size to readiness support tiers, not confidence."""
-    personas = [Persona(id=f"p{i}", name=f"P{i}", profile=_profile(f"P{i}")) for i in range(count)]
+    personas = [
+        Persona(id=f"p{i}", name=f"P{i}", profile=make_profile(f"P{i}")) for i in range(count)
+    ]
     stats = cli._panel_stats(personas)
     assert stats["max_support_label"] == expected
     assert "max_confidence_label" not in stats

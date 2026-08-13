@@ -1,18 +1,41 @@
 import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { CalibrationBadges, Card, PageShell, PillButton, Skeleton } from '../components/ui';
+import {
+  CalibrationBadges,
+  Card,
+  ErrorState,
+  Eyebrow,
+  PageShell,
+  PageTitle,
+  PillButton,
+  Skeleton,
+  TextInput,
+} from '../components/ui';
 import { usePersona, useChat } from '../lib/queries';
 import type { ChatTurn, Persona } from '../lib/api';
-
-// Dusk gradient (hero-only accent) reused for the persona avatar disc.
-const DUSK =
-  'linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e8a87c 100%)';
 
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return '?';
   const letters = words.slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '');
   return letters.join('') || '?';
+}
+
+// Persona avatar disc on the dusk gradient (the hero-only accent, reused at
+// mark scale via the shared class). Sized for the header or beside bubbles.
+function AvatarDisc({ name, size }: { name: string; size: 'sm' | 'lg' }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={
+        size === 'lg'
+          ? 'bg-dusk-mark flex h-14 w-14 flex-none items-center justify-center rounded-full text-[16px] font-semibold text-paper-white'
+          : 'bg-dusk-mark flex h-6 w-6 flex-none items-center justify-center rounded-full text-[10px] font-semibold text-paper-white'
+      }
+    >
+      {initials(name)}
+    </span>
+  );
 }
 
 function HeaderCard({ persona }: { persona: Persona }) {
@@ -22,13 +45,7 @@ function HeaderCard({ persona }: { persona: Persona }) {
   if (persona.segment_name) meta.push(persona.segment_name);
   return (
     <Card radius={26} className="flex items-start gap-4">
-      <span
-        aria-hidden="true"
-        className="flex h-14 w-14 flex-none items-center justify-center rounded-full text-[16px] font-semibold text-paper-white"
-        style={{ backgroundImage: DUSK }}
-      >
-        {initials(persona.name)}
-      </span>
+      <AvatarDisc name={persona.name} size="lg" />
       <div className="flex flex-col gap-2">
         <span className="text-[18px] font-semibold leading-[1.2] tracking-[-0.36px] text-ink-black">
           {persona.name}
@@ -56,17 +73,13 @@ const SUGGESTED_QUESTIONS = [
 function IntroCard({ name, onPick }: { name: string; onPick: (question: string) => void }) {
   return (
     <Card radius={26} className="flex flex-col gap-4">
-      <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-        Interview {name}
-      </h2>
+      <PageTitle as="h2">Interview {name}</PageTitle>
       <p className="text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
         Ask a question to begin. This persona answers in character, drawing on its synthesized
         profile, beliefs, and backstory.
       </p>
       <div className="flex flex-col gap-2">
-        <span className="text-[12px] font-medium uppercase tracking-[-0.24px] text-smoke">
-          Try asking
-        </span>
+        <Eyebrow>Try asking</Eyebrow>
         <div className="flex flex-wrap gap-2">
           {SUGGESTED_QUESTIONS.map((question) => (
             <PillButton key={question} variant="ghost" onClick={() => onPick(question)}>
@@ -79,22 +92,50 @@ function IntroCard({ name, onPick }: { name: string; onPick: (question: string) 
   );
 }
 
-function MessageBubble({ turn }: { turn: ChatTurn }) {
-  // Persona replies sit left as white glow-ring cards; the interviewer's own
-  // turns sit right with a signal-blue tint and ink text.
+// Persona replies sit left as white glow-ring cards with a small speaker disc
+// so transcripts stay legible in screenshots; the interviewer's own turns sit
+// right with a signal-blue tint and ink text.
+function MessageBubble({ turn, personaName }: { turn: ChatTurn; personaName: string }) {
   const isPersona = turn.role === 'persona';
+  if (!isPersona) {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[85%] rounded-[22px] bg-[rgba(0,122,255,0.08)] p-4">
+          <p className="whitespace-pre-wrap text-[16px] leading-[1.35] tracking-[-0.32px] text-ink-black">
+            {turn.text}
+          </p>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className={isPersona ? 'flex justify-start' : 'flex justify-end'}>
-      <div
-        className={
-          isPersona
-            ? 'max-w-[85%] rounded-[22px] bg-paper-white p-4 shadow-glow'
-            : 'max-w-[85%] rounded-[22px] bg-[rgba(0,122,255,0.08)] p-4'
-        }
-      >
+    <div className="flex items-end justify-start gap-2">
+      <AvatarDisc name={personaName} size="sm" />
+      <div className="max-w-[85%] rounded-[22px] bg-paper-white p-4 shadow-glow">
         <p className="whitespace-pre-wrap text-[16px] leading-[1.35] tracking-[-0.32px] text-ink-black">
           {turn.text}
         </p>
+      </div>
+    </div>
+  );
+}
+
+// While the persona reply is in flight: a left-aligned typing bubble, which
+// reads far better on stage than a pulsing button label.
+function TypingBubble({ personaName }: { personaName: string }) {
+  return (
+    <div className="flex items-end justify-start gap-2">
+      <AvatarDisc name={personaName} size="sm" />
+      <div
+        className="rounded-[22px] bg-paper-white px-4 py-3 shadow-glow"
+        role="status"
+        aria-label={`${personaName} is thinking`}
+      >
+        <span className="flex items-center gap-1">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-smoke" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-smoke [animation-delay:150ms]" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-smoke [animation-delay:300ms]" />
+        </span>
       </div>
     </div>
   );
@@ -138,8 +179,8 @@ export default function PersonaChat() {
   if (personaQuery.isLoading) {
     return (
       <PageShell>
-        <Skeleton className="h-28 w-full" radius={26} />
-        <Skeleton className="h-64 w-full max-w-[720px]" radius={22} />
+        <Skeleton className="mx-auto h-28 w-full max-w-[720px]" radius={26} />
+        <Skeleton className="mx-auto h-64 w-full max-w-[720px]" radius={22} />
       </PageShell>
     );
   }
@@ -147,17 +188,10 @@ export default function PersonaChat() {
   if (personaQuery.isError || !personaQuery.data) {
     return (
       <PageShell>
-        <Card radius={26} className="flex flex-col items-start gap-4">
-          <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-            We could not load this persona
-          </h2>
-          <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-            The persona service did not respond. Check that the backend is running and try again.
-          </p>
-          <PillButton variant="ghost" onClick={() => personaQuery.refetch()}>
-            Retry
-          </PillButton>
-        </Card>
+        <ErrorState
+          message="This persona could not be loaded. Check that the Agora backend is running, then try again."
+          onRetry={() => void personaQuery.refetch()}
+        />
       </PageShell>
     );
   }
@@ -166,35 +200,37 @@ export default function PersonaChat() {
 
   return (
     <PageShell>
-      <div className="flex w-full max-w-[720px] flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
         <HeaderCard persona={persona} />
         {visible.length === 0 ? (
           <IntroCard name={persona.name} onPick={setDraft} />
         ) : (
-          visible.map((turn, i) => <MessageBubble key={i} turn={turn} />)
+          visible.map((turn, i) => (
+            <MessageBubble key={i} turn={turn} personaName={persona.name} />
+          ))
         )}
+        {chat.isPending ? <TypingBubble personaName={persona.name} /> : null}
 
         {chat.isError ? (
-          <Card radius={22} className="flex flex-col items-start gap-3 shadow-hairline">
-            <p className="text-[16px] leading-[1.4] tracking-[-0.32px] text-ink-black">
-              That message did not go through. The persona service may be busy.
-            </p>
-            <PillButton variant="ghost" onClick={retry}>
-              Retry
-            </PillButton>
+          <Card radius={22} className="shadow-hairline">
+            <ErrorState
+              className="py-0"
+              message="That message did not go through. The persona service may be busy."
+              onRetry={retry}
+            />
           </Card>
         ) : null}
 
         <form onSubmit={submit} className="flex items-center gap-3">
-          <input
+          <TextInput
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder={`Ask ${persona.name} a question`}
             disabled={chat.isPending}
-            className="min-w-0 flex-1 rounded-[50px] bg-paper-white px-5 py-3 text-[14px] leading-none tracking-[-0.28px] text-ink-black shadow-button outline-none placeholder:text-smoke focus:shadow-glow disabled:opacity-60"
+            className="min-w-0 flex-1"
           />
           <PillButton type="submit" variant="primary" disabled={chat.isPending || !draft.trim()}>
-            {chat.isPending ? <span className="animate-pulse">Thinking</span> : 'Send'}
+            Send
           </PillButton>
         </form>
       </div>

@@ -6,7 +6,22 @@ import json
 
 from agora.llm.base import FakeLLM
 from agora.pipeline.gates import DIMENSIONS_BY_PROFILE, GATE_PROFILE_BY_KIND, run_gate
-from agora.types import Brief, Deliverable, Evidence, Persona, Theme
+from agora.types import Brief, Deliverable, Evidence
+from conftest import make_persona, make_theme
+
+_THEME_OVERRIDES: dict[str, object] = {
+    "theme_id": "the_1",
+    "description": "Respondents question the value at the stated price.",
+    "quotes": [
+        {
+            "persona_id": "per_1",
+            "transcript_id": "tra_1",
+            "turn_idx": 3,
+            "text": "That price is steep for what it does.",
+        }
+    ],
+    "support": 1,
+}
 
 
 def _marketing_dims(**overrides: dict[str, object]) -> str:
@@ -43,40 +58,6 @@ def _consulting_dims(**overrides: dict[str, object]) -> str:
 def _brief() -> Brief:
     """Build a minimal cited brief."""
     return Brief(id="bri_1", company="Acme", markdown="Acme has optimized checkout [E:e1].")
-
-
-def _persona(persona_id: str = "per_1", name: str = "Dana") -> Persona:
-    """Build a minimal persona with a TinyTroupe-shaped profile."""
-    return Persona(
-        id=persona_id,
-        name=name,
-        profile={
-            "age": 30,
-            "occupation": "engineer",
-            "role": "IC",
-            "current_tools": ["Excel"],
-        },
-    )
-
-
-def _theme() -> Theme:
-    """Build a theme grounded in one verbatim persona quote."""
-    return Theme(
-        id="the_1",
-        study_id="stu_1",
-        label="Price sensitivity",
-        description="Respondents question the value at the stated price.",
-        quotes=[
-            {
-                "persona_id": "per_1",
-                "transcript_id": "tra_1",
-                "turn_idx": 3,
-                "text": "That price is steep for what it does.",
-            }
-        ],
-        support=1,
-        agreement=1.0,
-    )
 
 
 def _evidence() -> Evidence:
@@ -128,7 +109,9 @@ def test_gate_fences_brief_when_provided() -> None:
     llm.push(_marketing_dims())
     deliverable = _deliverable()
     brief = _brief()
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()], brief=brief)
+    verdict = run_gate(
+        llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()], brief=brief
+    )
     assert "<<<BRIEF>>>" in llm.calls[0]["prompt"]
     assert "Acme has optimized checkout" in llm.calls[0]["prompt"]
     assert verdict["composite"] == 81
@@ -140,7 +123,9 @@ def test_gate_fences_evidence_when_provided() -> None:
     llm.push(_marketing_dims())
     deliverable = _deliverable()
     evidence = [_evidence()]
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()], evidence=evidence)
+    verdict = run_gate(
+        llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()], evidence=evidence
+    )
     assert "<<<EVIDENCE>>>" in llm.calls[0]["prompt"]
     assert "Checkout optimized for mobile" in llm.calls[0]["prompt"]
     assert verdict["composite"] == 81
@@ -151,7 +136,7 @@ def test_gate_consulting_uses_consulting_template() -> None:
     llm = FakeLLM()
     llm.push(_consulting_dims())
     deliverable = _deliverable(kind="exec_memo", markdown="## Governing Thought\nGrow now.")
-    run_gate(llm, deliverable, [_theme()], [_persona()])
+    run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     prompt = llm.calls[0]["prompt"]
     assert "Consulting deliverable quality gate" in prompt
 
@@ -170,7 +155,7 @@ def test_gate_consulting_quantification_override_uses_computed_score() -> None:
     llm = FakeLLM()
     llm.push(_consulting_dims())
     deliverable = _deliverable(kind="exec_memo", markdown=markdown)
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["dimensions"]["quantification_coverage"]["score"] == 50
 
 
@@ -183,7 +168,7 @@ def test_gate_consulting_quantification_override_averaged_into_composite() -> No
     llm = FakeLLM()
     llm.push(_consulting_dims())
     deliverable = _deliverable(kind="exec_memo", markdown=markdown)
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     # Seven model dims at 80 plus the overridden 50 -> (80*7 + 50) / 8 = 76.25 -> 76.
     assert verdict["composite"] == 76
 
@@ -194,7 +179,7 @@ def test_gate_consulting_quantification_unknown_when_no_numbers() -> None:
     llm = FakeLLM()
     llm.push(_consulting_dims())
     deliverable = _deliverable(kind="market_sizing", markdown=markdown)
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["dimensions"]["quantification_coverage"]["score"] == 99
 
 
@@ -216,7 +201,7 @@ def test_gate_float_scores_averaged_then_rounded_once() -> None:
         )
     )
     deliverable = _deliverable()
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["composite"] == 80
     assert verdict["dimensions"]["grounding"]["score"] == 79.5
 
@@ -239,7 +224,7 @@ def test_gate_float_scores_not_truncated_before_averaging() -> None:
         )
     )
     deliverable = _deliverable()
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["composite"] == 80
     assert verdict["verdict"] == "PASS"
 
@@ -253,7 +238,7 @@ def test_gate_empty_veto_reason_replaced() -> None:
         )
     )
     deliverable = _deliverable()
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["dimensions"]["grounding"]["veto_reason"] == "no reason given"
     assert verdict["composite"] == 59
 
@@ -276,7 +261,7 @@ def test_gate_veto_cap_unchanged() -> None:
         )
     )
     deliverable = _deliverable()
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["composite"] == 59
     assert verdict["verdict"] == "BLOCK"
 
@@ -294,7 +279,7 @@ def test_gate_two_vetoes_block_unchanged() -> None:
         )
     )
     deliverable = _deliverable()
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert len(verdict["vetoes"]) == 2
     assert verdict["verdict"] == "BLOCK"
 
@@ -309,7 +294,7 @@ def test_gate_consulting_dimensions_for_exec_memo() -> None:
         )
     )
     deliverable = _deliverable(kind="exec_memo", markdown=markdown)
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     for name in (
         "answer_first",
         "mece_structure",
@@ -330,7 +315,7 @@ def test_gate_marketing_dimensions_for_positioning() -> None:
     llm = FakeLLM()
     llm.push(_marketing_dims())
     deliverable = _deliverable()
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     for name in (
         "grounding",
         "specificity",
@@ -359,7 +344,7 @@ def test_gate_override_clears_model_quant_veto_at_full_coverage() -> None:
         )
     )
     deliverable = _deliverable(kind="exec_memo", markdown=markdown)
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["dimensions"]["quantification_coverage"]["score"] == 100
     assert verdict["dimensions"]["quantification_coverage"]["veto"] is False
     assert verdict["vetoes"] == []
@@ -371,7 +356,7 @@ def test_gate_override_sets_code_veto_at_zero_coverage() -> None:
     llm = FakeLLM()
     llm.push(_consulting_dims())
     deliverable = _deliverable(kind="exec_memo", markdown=markdown)
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["dimensions"]["quantification_coverage"]["score"] == 0
     assert verdict["dimensions"]["quantification_coverage"]["veto"] is True
     assert any(v["dimension"] == "quantification_coverage" for v in verdict["vetoes"])
@@ -385,7 +370,7 @@ def test_gate_ledger_values_from_meta_credit_prose_numbers() -> None:
     llm = FakeLLM()
     llm.push(_consulting_dims())
     deliverable = Deliverable(id="del_1", kind="exec_memo", markdown=markdown, meta=meta)
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     # 250 credited via ledger, 40 uncredited -> 1/2 -> 50.
     assert verdict["dimensions"]["quantification_coverage"]["score"] == 50
 
@@ -395,7 +380,7 @@ def test_gate_all_dimensions_unknown_blocks_with_note() -> None:
     llm = FakeLLM()
     llm.push(json.dumps({"dimensions": {}}))
     deliverable = _deliverable(kind="positioning", markdown="## Positioning\nWe are fast.")
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["verdict"] == "BLOCK"
     assert verdict["composite"] == 0
     assert verdict["note"] == "gate response unusable"
@@ -429,7 +414,7 @@ def test_gate_ethics_veto_caps_composite_at_59() -> None:
         )
     )
     deliverable = _deliverable(kind="exec_memo", markdown="## Governing Thought\nGrow now.")
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["composite"] == 59
     assert verdict["verdict"] == "BLOCK"
     assert any(v["dimension"] == "ethics_compliance" for v in verdict["vetoes"])
@@ -455,7 +440,7 @@ def test_gate_two_vetoes_across_dimensions_block() -> None:
         )
     )
     deliverable = _deliverable(kind="exec_memo", markdown="## Governing Thought\nGrow now.")
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert len(verdict["vetoes"]) == 2
     assert verdict["verdict"] == "BLOCK"
 
@@ -474,7 +459,7 @@ def test_gate_unknown_ethics_excluded_from_mean() -> None:
     llm = FakeLLM()
     llm.push(json.dumps({"dimensions": dims}))
     deliverable = _deliverable(kind="exec_memo", markdown="## Governing Thought\nGrow now.")
-    verdict = run_gate(llm, deliverable, [_theme()], [_persona()])
+    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
     assert verdict["dimensions"]["ethics_compliance"]["score"] == "unknown"
     assert verdict["dimensions"]["ethics_compliance"]["veto"] is False
     # The seven known dims average to 80; the unknown eighth is excluded, not zeroed.

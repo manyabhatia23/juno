@@ -1,6 +1,17 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
-import { Card, PageShell, PillButton, Skeleton, StatusBadge } from '../components/ui';
+import {
+  Card,
+  ErrorState,
+  FilterPill,
+  PageShell,
+  PageTitle,
+  PillButton,
+  SelectInput,
+  Skeleton,
+  StatusBadge,
+  TextArea,
+  TextInput,
+} from '../components/ui';
 import { useCreateJob, useJobs } from '../lib/queries';
 import { humanizeKind } from '../lib/labels';
 import { cn } from '../lib/cn';
@@ -34,11 +45,6 @@ const STUDY_KINDS = [
   { value: 'focus_group', label: 'Focus group' },
   { value: 'survey', label: 'Survey' },
 ];
-
-const INPUT =
-  'w-full rounded-[50px] border border-ash-mist bg-paper-white px-5 py-3 text-[14px] tracking-[-0.28px] text-graphite placeholder:text-smoke focus:border-signal-blue';
-const TEXTAREA =
-  'w-full resize-none rounded-[22px] border border-ash-mist bg-paper-white px-5 py-3 text-[14px] leading-[1.5] tracking-[-0.28px] text-graphite placeholder:text-smoke focus:border-signal-blue';
 
 function Field({
   label,
@@ -80,7 +86,9 @@ function Toggle({
       <span
         className={cn(
           'relative inline-flex h-6 w-11 flex-none items-center rounded-full transition-colors',
-          checked ? 'bg-signal-blue' : 'bg-ash-mist',
+          // Off-state track must stay visible on a white card; ash-mist there
+          // is imperceptible.
+          checked ? 'bg-signal-blue' : 'bg-[rgba(0,0,0,0.12)]',
         )}
       >
         <span
@@ -92,36 +100,6 @@ function Toggle({
       </span>
       {label}
     </button>
-  );
-}
-
-function PillSelect({
-  value,
-  onChange,
-  options,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  options: { value: string; label: string }[];
-}) {
-  return (
-    <div className="relative">
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className={cn(INPUT, 'appearance-none pr-10 capitalize')}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown
-        size={16}
-        className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-smoke"
-      />
-    </div>
   );
 }
 
@@ -228,9 +206,7 @@ export default function Run() {
 
   return (
     <PageShell>
-      <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-        Run
-      </h1>
+      <PageTitle>Run</PageTitle>
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Launch */}
@@ -241,13 +217,13 @@ export default function Run() {
 
           <div className="flex flex-wrap gap-2">
             {ACTIONS.map((option) => (
-              <PillButton
+              <FilterPill
                 key={option.value}
-                variant={action === option.value ? 'primary' : 'ghost'}
+                selected={action === option.value}
                 onClick={() => setAction(option.value)}
               >
                 {option.label}
-              </PillButton>
+              </FilterPill>
             ))}
           </div>
 
@@ -255,8 +231,7 @@ export default function Run() {
             {action === 'run' ? (
               <>
                 <Field label="Company">
-                  <textarea
-                    className={TEXTAREA}
+                  <TextArea
                     rows={3}
                     value={company}
                     onChange={(event) => setCompany(event.target.value)}
@@ -264,18 +239,16 @@ export default function Run() {
                   />
                 </Field>
                 <Field label="Questions file path on server" helper={questionsHelper}>
-                  <input
-                    className={INPUT}
+                  <TextInput
                     value={questionsPath}
                     onChange={(event) => setQuestionsPath(event.target.value)}
                     placeholder="/path/to/questions.txt"
                   />
                 </Field>
                 <Field label="Personas">
-                  <input
+                  <TextInput
                     type="number"
                     min={1}
-                    className={INPUT}
                     value={nCount}
                     onChange={(event) => setNCount(Number(event.target.value) || 0)}
                   />
@@ -294,8 +267,7 @@ export default function Run() {
             {action === 'brief' ? (
               <>
                 <Field label="Company">
-                  <textarea
-                    className={TEXTAREA}
+                  <TextArea
                     rows={3}
                     value={company}
                     onChange={(event) => setCompany(event.target.value)}
@@ -303,8 +275,7 @@ export default function Run() {
                   />
                 </Field>
                 <Field label="Goal (optional)">
-                  <input
-                    className={INPUT}
+                  <TextInput
                     value={goal}
                     onChange={(event) => setGoal(event.target.value)}
                     placeholder="Research goal"
@@ -317,19 +288,17 @@ export default function Run() {
             {action === 'personas' ? (
               <>
                 <Field label="Personas">
-                  <input
+                  <TextInput
                     type="number"
                     min={1}
-                    className={INPUT}
                     value={nCount}
                     onChange={(event) => setNCount(Number(event.target.value) || 0)}
                   />
                 </Field>
                 <Field label="Segments">
-                  <input
+                  <TextInput
                     type="number"
                     min={1}
-                    className={INPUT}
                     value={segments}
                     onChange={(event) => setSegments(Number(event.target.value) || 0)}
                   />
@@ -345,35 +314,33 @@ export default function Run() {
             {action === 'study' ? (
               <>
                 <Field label="Goal">
-                  <input
-                    className={INPUT}
+                  <TextInput
                     value={goal}
                     onChange={(event) => setGoal(event.target.value)}
                     placeholder="Research goal"
                   />
                 </Field>
                 <Field label="Questions file path on server" helper={questionsHelper}>
-                  <input
-                    className={INPUT}
+                  <TextInput
                     value={questionsPath}
                     onChange={(event) => setQuestionsPath(event.target.value)}
                     placeholder="/path/to/questions.txt"
                   />
                 </Field>
                 <Field label="Personas">
-                  <PillSelect
+                  <SelectInput
                     value={personasSpec === 'active' ? 'active' : 'ids'}
-                    onChange={(value) => setPersonasSpec(value === 'active' ? 'active' : '')}
-                    options={[
-                      { value: 'active', label: 'Active personas' },
-                      { value: 'ids', label: 'Specific ids' },
-                    ]}
-                  />
+                    onChange={(event) =>
+                      setPersonasSpec(event.target.value === 'active' ? 'active' : '')
+                    }
+                  >
+                    <option value="active">Active personas</option>
+                    <option value="ids">Specific ids</option>
+                  </SelectInput>
                 </Field>
                 {personasSpec !== 'active' ? (
                   <Field label="Persona ids" helper="Comma-separated persona ids.">
-                    <input
-                      className={INPUT}
+                    <TextInput
                       value={personasSpec}
                       onChange={(event) => setPersonasSpec(event.target.value)}
                       placeholder="per_ab12, per_cd34"
@@ -381,7 +348,16 @@ export default function Run() {
                   </Field>
                 ) : null}
                 <Field label="Kind">
-                  <PillSelect value={studyKind} onChange={setStudyKind} options={STUDY_KINDS} />
+                  <SelectInput
+                    value={studyKind}
+                    onChange={(event) => setStudyKind(event.target.value)}
+                  >
+                    {STUDY_KINDS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </SelectInput>
                 </Field>
               </>
             ) : null}
@@ -389,11 +365,16 @@ export default function Run() {
             {action === 'deliverable' ? (
               <>
                 <Field label="Kind">
-                  <PillSelect value={kind} onChange={setKind} options={KIND_OPTIONS} />
+                  <SelectInput value={kind} onChange={(event) => setKind(event.target.value)}>
+                    {KIND_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </SelectInput>
                 </Field>
                 <Field label="Product (optional)">
-                  <input
-                    className={INPUT}
+                  <TextInput
                     value={product}
                     onChange={(event) => setProduct(event.target.value)}
                     placeholder="Product name"
@@ -405,25 +386,22 @@ export default function Run() {
             {action === 'social' ? (
               <>
                 <Field label="Query">
-                  <input
-                    className={INPUT}
+                  <TextInput
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Company, product, or topic"
                   />
                 </Field>
                 <Field label="Window (days)">
-                  <input
+                  <TextInput
                     type="number"
                     min={1}
-                    className={INPUT}
                     value={days}
                     onChange={(event) => setDays(Number(event.target.value) || 0)}
                   />
                 </Field>
                 <Field label="Mastodon hashtag (optional)">
-                  <input
-                    className={INPUT}
+                  <TextInput
                     value={hashtag}
                     onChange={(event) => setHashtag(event.target.value)}
                     placeholder="hashtag without the #"
@@ -434,7 +412,11 @@ export default function Run() {
           </div>
 
           <div className="flex flex-col gap-3">
-            <PillButton variant="primary" onClick={onSubmit} disabled={!valid || createJob.isPending}>
+            <PillButton
+              variant="primary"
+              onClick={onSubmit}
+              disabled={!valid || createJob.isPending}
+            >
               {createJob.isPending ? 'Launching...' : 'Launch job'}
             </PillButton>
             {!valid && missing ? (
@@ -463,14 +445,10 @@ export default function Run() {
               <Skeleton className="h-28 w-full" radius={22} />
             </div>
           ) : jobs.isError ? (
-            <div className="flex flex-col items-start gap-4 py-4">
-              <p className="text-[14px] leading-[1.5] tracking-[-0.28px] text-smoke">
-                Jobs could not be loaded right now.
-              </p>
-              <PillButton variant="ghost" onClick={() => void jobs.refetch()}>
-                Try again
-              </PillButton>
-            </div>
+            <ErrorState
+              message="Jobs could not be loaded. Check that the Agora backend is running, then try again."
+              onRetry={() => void jobs.refetch()}
+            />
           ) : sortedJobs.length === 0 ? (
             <p className="py-4 text-[14px] leading-[1.5] tracking-[-0.28px] text-smoke">
               No jobs yet. Launch one from the panel on the left.

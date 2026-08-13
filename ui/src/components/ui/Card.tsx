@@ -17,10 +17,12 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
 }
 
+// Radius rule: 22 = compact/grid cards and banners, 26 = list rows and section
+// cards, 30 = page-level panels. Values map to the @theme radius tokens.
 const RADIUS_CLASS: Record<CardRadius, string> = {
-  22: 'rounded-[22px]',
-  26: 'rounded-[26px]',
-  30: 'rounded-[30px]',
+  22: 'rounded-2xl-2',
+  26: 'rounded-3xl',
+  30: 'rounded-3xl-2',
 };
 
 export function Card({

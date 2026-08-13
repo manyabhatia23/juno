@@ -96,3 +96,53 @@ def readiness_tier(support: int, agreement: float, n_personas: int) -> str:
 def readiness_label(tier: str) -> str:
     """Return the display label for a tier key, or the key itself when unknown."""
     return READINESS_LABELS.get(tier, tier)
+
+
+def format_theme_reliability(agreement: float, runs: int | None = None) -> str:
+    """Render one theme's coder-reliability clause in the shared panel vocabulary.
+
+    This is the single agreed phrasing for coder reliability, reused by the
+    study report, the marketing deliverables, and the CLI theme summary so the
+    caveat that this measures coding stability and not market agreement is never
+    dropped or silently reworded. When the coding-pass count is known the
+    phrasing reports the raw ``seen/runs`` count (the report never shows a
+    consensus percentage); otherwise it falls back to a bare percentage. Breadth
+    stays with the caller, since each surface reports it differently (the study
+    report carries the interviewed denominator, the others do not), so callers
+    keep only their own breadth wording and surface chrome (bullets, parentheses,
+    capitalization).
+
+    Parameters
+    ----------
+    agreement : float
+        Coder reliability in ``[0, 1]``: the fraction of independent coding
+        passes that re-identified the theme. Clamped to ``[0, 1]``.
+    runs : int or None, optional
+        Total independent coding passes. When given and positive, the phrasing
+        reports ``seen/runs`` raw passes instead of a percentage.
+
+    Returns
+    -------
+    str
+        A lowercase-initial clause carrying coder reliability and the coding
+        stability caveat, suitable for inlining behind a bullet, a label, or
+        parentheses.
+
+    Example
+    -------
+    >>> format_theme_reliability(0.5, runs=2)
+    're-identified in 1/2 independent coding passes of the same transcripts \
+(coding stability, not market agreement)'
+    >>> format_theme_reliability(0.8)
+    'coder reliability 80% (coding stability, not market agreement)'
+    """
+    reliability = max(0.0, min(1.0, float(agreement)))
+    caveat = "coding stability, not market agreement"
+    if runs is not None and int(runs) > 0:
+        runs = int(runs)
+        seen = max(0, min(runs, int(round(reliability * runs))))
+        return (
+            f"re-identified in {seen}/{runs} independent coding passes "
+            f"of the same transcripts ({caveat})"
+        )
+    return f"coder reliability {reliability:.0%} ({caveat})"

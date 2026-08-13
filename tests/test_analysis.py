@@ -15,21 +15,8 @@ from agora.pipeline.analysis import (
 )
 from agora.pipeline.report import LIMITATIONS_MD, write_report
 from agora.store.insights import ReportStore, ThemeStore
-from agora.types import Persona, Report, Study, Theme, Transcript
-
-
-def _persona(persona_id: str, name: str, segment_id: str | None = None) -> Persona:
-    """Build a minimal persona with a TinyTroupe-shaped profile."""
-    return Persona(
-        id=persona_id,
-        name=name,
-        profile={
-            "name": name,
-            "age": 34,
-            "occupation": {"title": "Designer", "description": "Designs things."},
-        },
-        segment_id=segment_id,
-    )
+from agora.types import Report, Study, Theme, Transcript
+from conftest import make_persona
 
 
 def _study() -> Study:
@@ -153,7 +140,7 @@ def test_verbatim_guard_drops_fabricated_quotes_and_themes(monkeypatch) -> None:
     monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
     llm = _coding_llm()
     themes = code_transcripts(
-        llm, _study(), _transcripts(), [_persona("p1", "Alice"), _persona("p2", "Bob")]
+        llm, _study(), _transcripts(), [make_persona("p1", "Alice"), make_persona("p2", "Bob")]
     )
 
     # Post-merge guard: only the grounded theme survives.
@@ -182,7 +169,7 @@ def test_agreement_and_support_math(monkeypatch) -> None:
         llm,
         _study(),
         _transcripts(),
-        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        [make_persona("p1", "Alice"), make_persona("p2", "Bob")],
         runs=3,
     )
     theme = themes[0]
@@ -201,7 +188,7 @@ def test_coding_runs_execute_concurrently_by_default() -> None:
     result: exactly one grounded theme with agreement 2/3.
     """
     llm = _coding_llm()
-    personas = [_persona("p1", "Alice"), _persona("p2", "Bob")]
+    personas = [make_persona("p1", "Alice"), make_persona("p2", "Bob")]
     themes = code_transcripts(llm, _study(), _transcripts(), personas, runs=3)
     assert len(themes) == 1
     assert themes[0].agreement == pytest.approx(2 / 3)
@@ -247,7 +234,7 @@ def test_agreement_derived_from_quote_anchors_not_reported_source(monkeypatch) -
         llm,
         _study(),
         _transcripts(),
-        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        [make_persona("p1", "Alice"), make_persona("p2", "Bob")],
         runs=2,
     )
 
@@ -299,7 +286,7 @@ def test_agreement_distinguishes_quotes_from_the_same_turn(monkeypatch) -> None:
     ]
     llm = FakeLLM([json.dumps(run0), json.dumps(run1), json.dumps(merge)])
 
-    themes = code_transcripts(llm, _study(), [transcript], [_persona("p1", "Alice")], runs=2)
+    themes = code_transcripts(llm, _study(), [transcript], [make_persona("p1", "Alice")], runs=2)
 
     assert len(themes) == 2
     by_label = {theme.label: theme for theme in themes}
@@ -344,7 +331,7 @@ def test_agreement_fallback_filters_out_of_range_runs(monkeypatch) -> None:
         llm,
         _study(),
         _transcripts(),
-        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        [make_persona("p1", "Alice"), make_persona("p2", "Bob")],
         runs=2,
     )
 
@@ -368,7 +355,7 @@ def test_micro_fragment_quote_is_dropped(monkeypatch) -> None:
         llm,
         _study(),
         _transcripts(),
-        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        [make_persona("p1", "Alice"), make_persona("p2", "Bob")],
         runs=1,
     )
     assert themes == []
@@ -410,7 +397,7 @@ def test_verbatim_guard_persists_verified_normalized_quote(monkeypatch) -> None:
         llm,
         _study(),
         _transcripts(),
-        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        [make_persona("p1", "Alice"), make_persona("p2", "Bob")],
         runs=1,
     )
 
@@ -426,7 +413,7 @@ def test_coding_prompt_fences_transcript_content(monkeypatch) -> None:
         llm,
         _study(),
         _transcripts(),
-        [_persona("p1", "Alice"), _persona("p2", "Bob")],
+        [make_persona("p1", "Alice"), make_persona("p2", "Bob")],
         runs=1,
     )
 
@@ -505,7 +492,7 @@ def _report_theme(
 def test_write_report_injects_quotes_from_code() -> None:
     """The report shows verbatim quotes and pyramid structure; LLM called once."""
     study = _study()
-    personas = [_persona("p1", "Alice", segment_id="seg_1")]
+    personas = [make_persona("p1", "Alice", segment_id="seg_1")]
     theme = _report_theme(text="the price is too high")
     writer_response = _writer_json(
         title="Price is the blocker",
@@ -558,7 +545,7 @@ def test_write_report_requires_new_writer_keys() -> None:
     from agora.llm.base import LLMError
 
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme()
     legacy = json.dumps({"executive_summary": "x", "theme_narratives": {}, "recommendations": []})
     llm = FakeLLM([legacy])
@@ -569,7 +556,7 @@ def test_write_report_requires_new_writer_keys() -> None:
 def test_write_report_prefixes_every_multiline_quote_line() -> None:
     """Multi-line quotes keep every text line inside the blockquote."""
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme(
         label="Detailed concern",
         description="The concern has two parts.",
@@ -586,7 +573,7 @@ def test_write_report_prefixes_every_multiline_quote_line() -> None:
 def test_write_report_missing_narrative_keeps_section() -> None:
     """A theme with no LLM narrative still renders, showing its description."""
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme(label="Onboarding friction", description="Setup is hard.", agreement=0.5)
     llm = FakeLLM([_writer_json()])
 
@@ -599,7 +586,7 @@ def test_write_report_missing_narrative_keeps_section() -> None:
 def test_write_report_renders_raw_run_counts_not_percentages() -> None:
     """Coder reliability is shown as raw k/N run counts, never a percentage."""
     study = _study()
-    personas = [_persona("p1", "Alice"), _persona("p2", "Bob")]
+    personas = [make_persona("p1", "Alice"), make_persona("p2", "Bob")]
     theme = _report_theme(support=1, agreement=0.5, text="too high")
     llm = FakeLLM([_writer_json()])
 
@@ -613,7 +600,7 @@ def test_write_report_renders_raw_run_counts_not_percentages() -> None:
 
 def test_write_report_uses_interviewed_panel_not_enrolled() -> None:
     """A partial study reports the interviewed panel consistently; enrolled stated apart."""
-    personas = [_persona(f"p{i}", f"Name{i}") for i in range(8)]
+    personas = [make_persona(f"p{i}", f"Name{i}") for i in range(8)]
     study = Study(
         id="stu_partial",
         kind="interview",
@@ -669,7 +656,7 @@ def test_write_report_uses_interviewed_panel_not_enrolled() -> None:
 
 def test_write_report_empty_transcripts_do_not_fabricate_panel() -> None:
     """Zero interviews report n=0, never a silent fallback to the enrolled roster."""
-    personas = [_persona(f"p{i}", f"Name{i}") for i in range(4)]
+    personas = [make_persona(f"p{i}", f"Name{i}") for i in range(4)]
     study = Study(
         id="stu_empty",
         kind="interview",
@@ -689,7 +676,7 @@ def test_write_report_empty_transcripts_do_not_fabricate_panel() -> None:
 
 def test_write_report_missing_persona_profile_still_counts() -> None:
     """A transcript persona missing from the roster still counts toward interviewed n."""
-    personas = [_persona("p0", "Name0")]
+    personas = [make_persona("p0", "Name0")]
     study = Study(
         id="stu_missing",
         kind="interview",
@@ -736,7 +723,7 @@ def test_write_report_missing_persona_profile_still_counts() -> None:
 def test_write_report_groups_themes_into_pillars() -> None:
     """Duplicate pillar claims resolve to one owner; leftovers are collected."""
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
 
     def _theme(number: int, label: str) -> Theme:
         return Theme(
@@ -776,7 +763,7 @@ def test_write_report_groups_themes_into_pillars() -> None:
 def test_write_report_reconciles_collective_language_on_single_support() -> None:
     """A 'both' description contradicting support 1 is reconciled away."""
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme(
         label="Timeline doubt",
         description="Both personas doubt the timeline. Pricing remains unclear.",
@@ -793,7 +780,7 @@ def test_write_report_reconciles_collective_language_on_single_support() -> None
 def test_write_report_normalizes_em_dashes() -> None:
     """Em dashes in writer prose are normalized to commas before rendering."""
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme()
     llm = FakeLLM(
         [_writer_json(theme_narratives={"1": "So what: pricing blocks trial\u2014publish costs."})]
@@ -808,7 +795,7 @@ def test_write_report_normalizes_em_dashes() -> None:
 def test_write_report_limitations_are_dynamic() -> None:
     """Limitations name the real persona count and coding runs, not boilerplate."""
     study = _study()
-    personas = [_persona("p1", "Alice"), _persona("p2", "Bob"), _persona("p3", "Cara")]
+    personas = [make_persona("p1", "Alice"), make_persona("p2", "Bob"), make_persona("p3", "Cara")]
     theme = _report_theme()
     llm = FakeLLM([_writer_json()])
 
@@ -823,7 +810,7 @@ def test_write_report_limitations_are_dynamic() -> None:
 def test_write_report_saturation_caveat_when_fewer_than_three() -> None:
     """With fewer than three interviews, saturation is declared unassessable."""
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme()
     llm = FakeLLM([_writer_json()])
 
@@ -835,7 +822,7 @@ def test_write_report_saturation_caveat_when_fewer_than_three() -> None:
 def test_write_report_recommendations_table_sorts_and_wraps_legacy() -> None:
     """Recommendation objects render as a rank-sorted table; strings still work."""
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme()
     writer = _writer_json(
         recommendations=[
@@ -876,7 +863,7 @@ def test_write_report_recommendations_table_sorts_and_wraps_legacy() -> None:
 def test_write_report_renders_support_matrix() -> None:
     """A theme-by-persona support matrix is generated from quote persona ids."""
     study = _study()
-    personas = [_persona("p1", "Alice"), _persona("p2", "Bob")]
+    personas = [make_persona("p1", "Alice"), make_persona("p2", "Bob")]
     theme = _report_theme(support=1, agreement=1.0)
     llm = FakeLLM([_writer_json()])
 
@@ -892,7 +879,7 @@ def test_write_report_renders_support_matrix() -> None:
 def test_write_report_injects_synthetic_caveat_under_key_line() -> None:
     """Key Line section starts with a co-located synthetic caveat."""
     study = _study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme(support=1, agreement=1.0, text="too high")
     llm = FakeLLM([_writer_json()])
 
@@ -1126,7 +1113,7 @@ def _rq_study() -> Study:
 def test_write_report_findings_by_question_tiers_answers_and_gaps() -> None:
     """A completed mapping renders tiers, per-question answers, and evidence gaps."""
     study = _rq_study()
-    personas = [_persona("p1", "Alice"), _persona("p2", "Bob"), _persona("p3", "Cara")]
+    personas = [make_persona("p1", "Alice"), make_persona("p2", "Bob"), make_persona("p3", "Cara")]
     theme = _report_theme(support=3, agreement=1.0)
     theme.research_question_ids = [0]
     llm = FakeLLM(
@@ -1160,7 +1147,7 @@ def test_write_report_findings_by_question_tiers_answers_and_gaps() -> None:
 def test_write_report_mapping_unavailable_is_not_an_evidence_gap() -> None:
     """When mapping did not complete, coverage is unavailable, never a full gap sweep."""
     study = _rq_study()
-    personas = [_persona("p1", "Alice")]
+    personas = [make_persona("p1", "Alice")]
     theme = _report_theme()
     theme.research_question_ids = []
     llm = FakeLLM([_writer_json()])
@@ -1185,7 +1172,7 @@ def test_write_report_mapping_unavailable_is_not_an_evidence_gap() -> None:
 def test_write_report_readiness_uses_interviewed_denominator() -> None:
     """Breadth uses the interviewed count, not the enrolled roster size."""
     study = _rq_study()
-    personas = [_persona(f"p{i}", f"Name{i}") for i in range(6)]
+    personas = [make_persona(f"p{i}", f"Name{i}") for i in range(6)]
     theme = _report_theme(support=2, agreement=1.0)
     theme.research_question_ids = [0]
     llm = FakeLLM(

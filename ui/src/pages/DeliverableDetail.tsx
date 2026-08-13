@@ -1,14 +1,17 @@
 import { useParams } from 'react-router-dom';
 import { useDeliverable, useValidations } from '../lib/queries';
 import { ApiError, type Deliverable } from '../lib/api';
+import { formatDate } from '../lib/format';
 import { humanizeCriterion, humanizeKind } from '../lib/labels';
 import {
   Badge,
   Card,
   EmptyState,
+  ErrorState,
+  Eyebrow,
   Markdown,
   PageShell,
-  PillButton,
+  PageTitle,
   Skeleton,
   ValidityFrame,
   readinessVariant,
@@ -23,16 +26,6 @@ interface DimensionRow {
 interface VetoRow {
   dimension: string;
   reason: string;
-}
-
-function formatDate(iso: string): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
 }
 
 // The gate is stored as a free-form record. A dimension entry is either a
@@ -133,14 +126,10 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-        {title}
-      </h1>
+      <PageTitle>{title}</PageTitle>
       {deliverable.decision_readiness ? (
         <div className="flex items-center gap-3">
-          <span className="text-[12px] font-medium uppercase tracking-[0.4px] text-smoke">
-            Decision readiness
-          </span>
+          <Eyebrow>Decision readiness</Eyebrow>
           <Badge
             variant={readinessVariant(deliverable.decision_readiness)}
             className="text-[14px] font-semibold px-3.5 py-1.5"
@@ -155,7 +144,10 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
             artifact quality
           </span>
           <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
-          <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
+          <span
+            className="cursor-help text-[12px] font-medium tracking-[-0.24px] text-smoke"
+            title="Composite of internal gate dimensions, 0-100. Process quality, not market truth."
+          >
             process score {deliverable.composite}
           </span>
         </div>
@@ -167,10 +159,10 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
   );
 }
 
-// Decision readiness is the headline gate: this panel names why the artifact
-// landed at NOT USABLE or HYPOTHESIS ONLY so the reader never treats an
-// artifact-quality PASS as permission to act. Hidden only for legacy gates that
-// predate the readiness signal (no tier and no reasons).
+// Names why the artifact landed at NOT USABLE or HYPOTHESIS ONLY so the reader
+// never treats an artifact-quality PASS as permission to act. The tier badge
+// itself lives in the header (one owner per page); this card carries only the
+// reasons. Hidden for legacy gates that predate the readiness signal.
 function ReadinessReasons({ deliverable }: { deliverable: Deliverable }) {
   const readiness = deliverable.decision_readiness;
   const reasons = deliverable.decision_readiness_reasons ?? [];
@@ -179,19 +171,9 @@ function ReadinessReasons({ deliverable }: { deliverable: Deliverable }) {
   return (
     <Card radius={26}>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">
-            Decision readiness
-          </h2>
-          {readiness ? (
-            <Badge
-              variant={readinessVariant(readiness)}
-              className="text-[13px] font-semibold px-3 py-1.5"
-            >
-              {readiness}
-            </Badge>
-          ) : null}
-        </div>
+        <h2 className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">
+          Why this readiness tier
+        </h2>
         {reasons.length > 0 ? (
           <ul className="flex flex-col gap-2">
             {reasons.map((reason, index) => (
@@ -244,17 +226,10 @@ export default function DeliverableDetail() {
     }
     return (
       <PageShell>
-        <div className="flex flex-col items-start gap-4 py-8">
-          <h2 className="font-display text-[36px] leading-none tracking-[-0.5px] text-ink-black">
-            Something went sideways
-          </h2>
-          <p className="max-w-[520px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-            We could not load this deliverable just now. Try again in a moment.
-          </p>
-          <PillButton variant="ghost" onClick={() => void refetch()}>
-            Retry
-          </PillButton>
-        </div>
+        <ErrorState
+          message="This deliverable could not be loaded. Check that the Agora backend is running, then try again."
+          onRetry={() => void refetch()}
+        />
       </PageShell>
     );
   }
@@ -268,7 +243,7 @@ export default function DeliverableDetail() {
       />
       <ReadinessReasons deliverable={data} />
       <Scorecard gate={data.gate} />
-      <Markdown>{data.markdown}</Markdown>
+      <Markdown demoteHeadings>{data.markdown}</Markdown>
     </PageShell>
   );
 }
