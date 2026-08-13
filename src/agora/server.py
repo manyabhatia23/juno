@@ -14,6 +14,8 @@ fallback so client-side routes resolve to ``index.html``.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import logging
 import os
 import sqlite3
@@ -50,135 +52,81 @@ from agora.types import Persona, new_id, utcnow
 logger = logging.getLogger(__name__)
 
 
-# Schema defining allowed argv patterns for job subcommands.
-# Each entry maps a subcommand to a validator function that returns True if valid.
-# This prevents path traversal and argument abuse while allowing legitimate CLI patterns.
+# Job argv validation: policy allowlist + dry-parse against the real CLI parser.
+# Parity with the argparse tree is by construction (the same build_parser the
+# console script uses), so the Run form can never drift out of sync with the
+# validator again. Policy rules on top: only job-safe command shapes, no
+# -p/--project injection (the server owns the project), and no parent-directory
+# traversal in path-valued flags.
+_ALLOWED_JOB_PREFIXES: tuple[tuple[str, ...], ...] = (
+    ("run",),
+    ("brief",),
+    ("personas", "generate"),
+    ("personas", "list"),
+    ("study", "run"),
+    ("study", "report"),
+    ("study", "followup"),
+    ("deliverable", "generate"),
+    ("deliverable", "revise"),
+    ("deliverable", "list"),
+    ("social", "pulse"),
+    ("social", "list"),
+    ("ingest", "hn"),
+    ("ingest", "reddit"),
+    ("ingest", "github"),
+    ("test", "copy"),
+)
+
+_PATH_VALUED_FLAGS = {"--questions", "--research-questions", "--file"}
+
+
 def _validate_argv_schema(argv: list[str]) -> tuple[bool, str]:
-    """Validate argv against allowed patterns.
+    """Validate a job argv with server policy plus a dry-parse of the real CLI.
+
+    Policy first: the command shape must be an allowed background-job prefix,
+    the project flag must not be injected (the server appends it), and any
+    path-valued flag must not traverse parent directories. Then the argv is
+    dry-parsed with :func:`agora.cli.build_parser`, so anything the console
+    script would reject is rejected here with no drift between the two.
 
     Parameters
     ----------
     argv : list of str
-        The argument vector to validate.
+        The argument vector to validate, without the project flag.
 
     Returns
     -------
     tuple of (bool, str)
-        (is_valid, error_message). error_message is empty if valid.
+        ``(is_valid, error_message)``; the message is empty when valid.
     """
     if not argv:
         return False, "argv must not be empty"
 
-    subcommand = argv[0]
+    if not any(tuple(argv[: len(prefix)]) == prefix for prefix in _ALLOWED_JOB_PREFIXES):
+        allowed = ", ".join(" ".join(prefix) for prefix in _ALLOWED_JOB_PREFIXES)
+        return False, f"command not allowed as a background job; allowed: {allowed}"
 
-    # Define allowed patterns per subcommand
-    # Format: subcommand -> (allowed_patterns, description)
-    allowed_patterns: dict[str, tuple[set[tuple[str, ...]], str]] = {
-        # brief: only "init" or "update" subcommands
-        "brief": (
-            {("init",), ("update",)},
-            "brief only accepts 'init' or 'update' subcommands",
-        ),
-        # personas: "list", "show", or "generate" with optional -n flag
-        "personas": (
-            {
-                ("list",),
-                ("show",),
-                ("generate",),
-                ("generate", "-n"),
-            },
-            "personas only accepts 'list', 'show', or 'generate' (optionally with -n <int>)",
-        ),
-        # study: "run" or "report" with optional flags
-        "study": (
-            {("run",), ("report",)},
-            "study only accepts 'run' or 'report' subcommands",
-        ),
-        # deliverable: "generate", "list", "show", or "revise"
-        "deliverable": (
-            {
-                ("generate",),
-                ("list",),
-                ("show",),
-                ("revise",),
-            },
-            "deliverable only accepts 'generate', 'list', 'show', or 'revise' subcommands",
-        ),
-        # social: only "pulse" with optional --compare flag
-        "social": (
-            {("pulse",), ("pulse", "--compare")},
-            "social only accepts 'pulse' (optionally with --compare <query>)",
-        ),
-        # test: only "copy"
-        "test": (
-            {("copy",)},
-            "test only accepts 'copy' subcommand",
-        ),
-        # ingest: NO FILE PATHS ALLOWED (prevent path traversal)
-        # Only allow connector-based ingestion: hn, reddit, github
-        "ingest": (
-            {("hn",), ("reddit",), ("github",)},
-            "ingest only accepts 'hn', 'reddit', or 'github' subcommands "
-            "(file ingestion disabled via API)",
-        ),
-        # run: standalone command, no subcommands
-        "run": (
-            {()},
-            "run accepts no additional arguments",
-        ),
-    }
-
-    if subcommand not in allowed_patterns:
-        return False, f"subcommand not allowed: {subcommand}"
-
-    patterns, error_msg = allowed_patterns[subcommand]
-
-    # Check for --project flag injection
-    for token in argv:
-        if token == "--project" or token.startswith("--project=") or token.startswith("-p"):
+    for index, token in enumerate(argv):
+        if token == "-p" or token == "--project" or token.startswith("--project="):
             return False, "the -p/--project flag is injected by the server"
+        if "\x00" in token or "\n" in token:
+            return False, "argv tokens must not contain control characters"
+        if index > 0 and argv[index - 1] in _PATH_VALUED_FLAGS:
+            parts = token.replace("\\", "/").split("/")
+            if ".." in parts:
+                return False, "path values must not traverse parent directories"
 
-    # Extract the non-flag arguments after the subcommand
-    args_after_subcommand = argv[1:]
+    from agora.cli import build_parser
 
-    # For empty patterns, ensure no additional args
-    if () in patterns and not args_after_subcommand:
-        return True, ""
-
-    # Match against allowed patterns
-    for pattern in patterns:
-        if len(pattern) == 0:
-            continue
-
-        # Check if args match the pattern
-        if len(args_after_subcommand) >= len(pattern):
-            # Check if the pattern prefix matches
-            pattern_matches = all(
-                args_after_subcommand[i] == pattern[i] for i in range(len(pattern))
-            )
-
-            if pattern_matches:
-                # For patterns with flags that take values (like -n, --compare)
-                # allow exactly one more argument
-                if pattern and pattern[-1] in {"-n", "--compare"}:
-                    if len(args_after_subcommand) == len(pattern) + 1:
-                        # Validate the value if needed
-                        value = args_after_subcommand[len(pattern)]
-                        if pattern[-1] == "-n":
-                            # Must be a positive integer
-                            try:
-                                if int(value) > 0:
-                                    return True, ""
-                            except ValueError:
-                                continue
-                        else:
-                            # --compare value can be any non-empty string
-                            if value:
-                                return True, ""
-                elif len(args_after_subcommand) == len(pattern):
-                    return True, ""
-
-    return False, error_msg
+    parser = build_parser()
+    sink = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(sink):
+            parser.parse_args(argv)
+    except SystemExit:
+        detail = sink.getvalue().strip().splitlines()
+        return False, detail[-1] if detail else "argv rejected by the CLI parser"
+    return True, ""
 
 
 CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
