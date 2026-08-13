@@ -487,21 +487,74 @@ def _collect_themes(conn: sqlite3.Connection, study_ids: Sequence[str] | None) -
 _EVIDENCE_TAG_RE = re.compile(r"\[E:([A-Za-z0-9_]+)\]")
 
 
+def _scoped_evidence(
+    store: EvidenceStore,
+    brief: Brief | None,
+    limit: int,
+    *,
+    allow_recent_fill: bool,
+) -> list:
+    """Resolve brief-cited evidence, optionally topped up with recent rows.
+
+    Brief-cited rows lead (highest-relevance grounding, in stable document
+    order). When ``allow_recent_fill`` is set, the most recent store rows fill
+    the remaining budget; when it is not, only brief-cited rows are returned.
+    Disabling the fill scopes grounding strictly to the brief, so a run can
+    never pull evidence belonging to a different brief or company that happens
+    to share the project database.
+
+    Parameters
+    ----------
+    store : EvidenceStore
+        Evidence store to resolve against.
+    brief : Brief or None
+        The brief whose cited rows lead; ``None`` contributes no cited rows.
+    limit : int
+        Maximum evidence items to return.
+    allow_recent_fill : bool
+        When True, top up with recent rows; when False, return cited only.
+
+    Returns
+    -------
+    list of Evidence
+        The resolved evidence, possibly empty.
+    """
+    rows = list(_brief_cited_evidence(store, brief)[:limit])
+    if not allow_recent_fill:
+        return rows
+    seen = {row.id for row in rows}
+    for row in store.recent(limit=limit):
+        if len(rows) >= limit:
+            break
+        if row.id not in seen:
+            rows.append(row)
+            seen.add(row.id)
+    return rows
+
+
 def _collect_evidence(
     conn: sqlite3.Connection,
     kind: str,
     evidence_query: str | None,
     evidence_limit: int,
     brief: Brief | None = None,
+    *,
+    allow_recent_fill: bool = True,
 ) -> list:
     """Resolve grounding evidence for a deliverable kind.
 
-    An explicit ``evidence_query`` searches the evidence store; kinds that
-    require evidence get the most recent items. Every other kind gets the
-    evidence rows its brief actually cites (``[E:<id>]`` tags resolved against
-    the store), so a writer that restates brief-carried citations always has
-    the underlying rows in scope and the lint and gate can resolve, trust-tag,
-    and score those citations instead of silently passing them.
+    An explicit ``evidence_query`` searches the evidence store. Kinds that
+    require evidence get their brief-cited rows first, then (when
+    ``allow_recent_fill`` is set) the most recent store rows fill the
+    remaining budget. Every other kind gets exactly the evidence rows its
+    brief cites (``[E:<id>]`` tags resolved against the store), so a writer
+    that restates brief-carried citations always has the underlying rows in
+    scope and the lint and gate can resolve, trust-tag, and score those
+    citations instead of silently passing them.
+
+    ``allow_recent_fill`` is disabled by the full-run pipeline so a run grounds
+    strictly on its own brief, never on another company's rows that share the
+    project database; standalone ``deliverable generate`` leaves it enabled.
 
     Parameters
     ----------
@@ -515,7 +568,10 @@ def _collect_evidence(
         Maximum evidence items to include.
     brief : Brief or None, optional
         The brief grounding the deliverable; its cited evidence ids are
-        resolved for kinds that do not otherwise require evidence.
+        resolved for every kind.
+    allow_recent_fill : bool, optional
+        When True (default), evidence-required kinds top up with recent rows;
+        when False, they are scoped strictly to brief-cited rows.
 
     Returns
     -------
@@ -525,20 +581,9 @@ def _collect_evidence(
     store = EvidenceStore(conn)
     if evidence_query:
         return store.search(evidence_query, limit=evidence_limit)
-    cited = _brief_cited_evidence(store, brief)
     if "evidence" in _REQUIRED_CONTEXT.get(kind, ()):
-        # Brief-cited rows lead (highest-relevance grounding), then the most
-        # recent store rows fill the remaining budget.
-        rows = list(cited[:evidence_limit])
-        seen = {row.id for row in rows}
-        for row in store.recent(limit=evidence_limit):
-            if len(rows) >= evidence_limit:
-                break
-            if row.id not in seen:
-                rows.append(row)
-                seen.add(row.id)
-        return rows
-    return cited[:evidence_limit]
+        return _scoped_evidence(store, brief, evidence_limit, allow_recent_fill=allow_recent_fill)
+    return _brief_cited_evidence(store, brief)[:evidence_limit]
 
 
 def _brief_cited_evidence(store: EvidenceStore, brief: Brief | None) -> list:
@@ -920,7 +965,12 @@ def _run_personas_stage(args: argparse.Namespace) -> list[Persona]:
         segments = discover_segments(llm, brief, n=args.segments)
         segment_store.save_many(segments)
 
-    evidence = EvidenceStore(conn).recent(limit=MAX_PERSONA_RECENT_EVIDENCE)
+    evidence = _scoped_evidence(
+        EvidenceStore(conn),
+        brief,
+        MAX_PERSONA_RECENT_EVIDENCE,
+        allow_recent_fill=getattr(args, "allow_recent_fill", True),
+    )
     personas = synthesize_personas(llm, brief, segments, n=args.n, evidence=evidence)
 
     persona_store = PersonaStore(conn)
@@ -1243,7 +1293,14 @@ def _run_deliverable_stage(args: argparse.Namespace) -> tuple[Deliverable, Path]
     if "themes" in _REQUIRED_CONTEXT.get(kind, ()):
         themes = _collect_themes(conn, args.study_ids)
     personas = _resolve_deliverable_personas(conn, kind, args.personas)
-    evidence = _collect_evidence(conn, kind, args.evidence_query, args.evidence_limit, brief=brief)
+    evidence = _collect_evidence(
+        conn,
+        kind,
+        args.evidence_query,
+        args.evidence_limit,
+        brief=brief,
+        allow_recent_fill=getattr(args, "allow_recent_fill", True),
+    )
 
     recommendations_feed = _recommendations_feed(conn, themes)
     panel_stats = _panel_stats(personas)
@@ -1446,6 +1503,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             segments=4,
             skip_calibration=args.skip_calibration,
             brief_id=brief.id,
+            allow_recent_fill=False,
         )
     )
     # Enroll only the personas this run synthesized. Pre-existing personas
@@ -1495,6 +1553,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             evidence_limit=DEFAULT_DELIVERABLE_EVIDENCE,
             force=False,
             brief_id=brief.id,
+            allow_recent_fill=False,
         )
     )
 

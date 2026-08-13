@@ -1938,3 +1938,41 @@ def test_collect_evidence_resolves_brief_citations(conn) -> None:
     )
     mixed_rows = cli._collect_evidence(conn, "gtm", None, 12, brief=mixed)
     assert [row.id for row in mixed_rows] == ["ev_a", "ev_b"]
+
+
+def test_collect_evidence_recent_fill_scoped_by_flag(conn) -> None:
+    """``allow_recent_fill=False`` scopes evidence-required kinds to brief-cited rows.
+
+    This is the run-pipeline guard against cross-brief bleed: a brief that cites
+    nothing must not pull unrelated project-wide rows into an evidence-required
+    deliverable (``market_sizing``). Standalone generation (fill on) still tops
+    up with recent rows. A non-evidence kind (``exec_memo``) is unaffected by
+    the flag: it is scoped to brief-cited rows either way, so a hypothesis-only
+    brief already yields nothing.
+    """
+    store = EvidenceStore(conn)
+    store.add(
+        [
+            Evidence(id="ev_other1", source_type="upload", text="unrelated one"),
+            Evidence(id="ev_other2", source_type="upload", text="unrelated two"),
+        ]
+    )
+    # A hypothesis-only brief for a different company: cites nothing.
+    brief = Brief(id="brf_hyp", company="Downy", markdown="# Market Brief\nAll hypotheses.")
+
+    # market_sizing requires evidence. With fill off, the brief cites nothing,
+    # so no unrelated rows are pulled.
+    scoped = cli._collect_evidence(
+        conn, "market_sizing", None, 12, brief=brief, allow_recent_fill=False
+    )
+    assert scoped == []
+
+    # With fill on (standalone default), recent rows top up the empty citation set.
+    filled = cli._collect_evidence(
+        conn, "market_sizing", None, 12, brief=brief, allow_recent_fill=True
+    )
+    assert {row.id for row in filled} == {"ev_other1", "ev_other2"}
+
+    # exec_memo does not require evidence: it is brief-cited only regardless of
+    # the flag, so a hypothesis-only brief yields nothing even with fill on.
+    assert cli._collect_evidence(conn, "exec_memo", None, 12, brief=brief) == []
