@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from agora.llm.base import LLM
-from agora.pipeline.assumptions import quantification_coverage
+from agora.pipeline.assumptions import quantification_coverage, validate_citations
 from agora.pipeline.brief import format_evidence_snippets
 from agora.pipeline.deliverables import render_personas, render_themes
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
@@ -248,6 +248,26 @@ def run_gate(
                     dimensions["grounding"]["veto_reason"] = reason
             if not any(v.get("dimension") == "grounding" for v in vetoes):
                 vetoes.append({"dimension": "grounding", "reason": reason})
+
+    # Code-owned grounding veto for unresolved citations, both profiles: a
+    # cited [E:<id>], (theme: LABEL), or (persona: NAME) that resolves to no
+    # supplied research object is a provable grounding defect the model must
+    # not be able to overlook.
+    unresolved = validate_citations(
+        deliverable.markdown,
+        evidence_ids={e.id for e in evidence},
+        theme_labels={t.label for t in themes},
+        persona_names={p.name for p in personas},
+    )
+    if unresolved:
+        reason = f"unresolved citation reference: {unresolved[0]}"
+        if "grounding" in dimensions:
+            dimensions["grounding"]["veto"] = True
+            existing = str(dimensions["grounding"].get("veto_reason", "")).strip()
+            if not existing or existing == "no reason given":
+                dimensions["grounding"]["veto_reason"] = reason
+        if not any(v.get("dimension") == "grounding" for v in vetoes):
+            vetoes.append({"dimension": "grounding", "reason": reason})
 
     scores = [
         value

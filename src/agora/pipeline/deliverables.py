@@ -457,14 +457,23 @@ def generate_deliverable(
     # Evidence Map, then lint (retry once on warnings) using shared assembly
     # so the initial and retry paths produce identical structure.
     citation_warnings: list[str] = []
+    theme_labels = tuple(t.label for t in themes)
+    persona_names = tuple(p.name for p in personas)
+    evidence_ids = tuple(e.id for e in evidence)
+    if kind not in _CONSULTING_KINDS:
+        # Marketing kinds get the deterministic citation lint (no retry loop);
+        # the gate binds unresolved references to a code-owned veto.
+        citation_warnings = assumptions.lint_artifact(
+            markdown,
+            theme_labels=theme_labels,
+            persona_names=persona_names,
+            evidence_ids=evidence_ids,
+        )
     if kind in _CONSULTING_KINDS and isinstance(written, dict):
         trust_map = provenance.trust_by_id(evidence)
         markdown = _assemble_structured(kind, written, markdown, trust_by_id=trust_map)
         markdown = _append_evidence_map(markdown, evidence, themes, personas)
 
-        theme_labels = tuple(t.label for t in themes)
-        persona_names = tuple(p.name for p in personas)
-        evidence_ids = tuple(e.id for e in evidence)
         lint_warnings = assumptions.lint_artifact(
             markdown,
             theme_labels=theme_labels,

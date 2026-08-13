@@ -525,24 +525,52 @@ def _collect_evidence(
     store = EvidenceStore(conn)
     if evidence_query:
         return store.search(evidence_query, limit=evidence_limit)
+    cited = _brief_cited_evidence(store, brief)
     if "evidence" in _REQUIRED_CONTEXT.get(kind, ()):
-        return store.recent(limit=evidence_limit)
-    if brief is not None:
-        # Stable-order union of every provenance shape a brief can carry:
-        # inline [E:<id>] markdown tags (document order), the deep-brief
-        # meta['evidence_ids'] list, and defensively any
-        # meta['citations'][*]['evidence_id'] entries.
-        cited_ids = dict.fromkeys(_EVIDENCE_TAG_RE.findall(brief.markdown))
-        meta = brief.meta or {}
-        for ev_id in meta.get("evidence_ids") or []:
-            if isinstance(ev_id, str):
-                cited_ids.setdefault(ev_id)
-        for citation in meta.get("citations") or []:
-            if isinstance(citation, dict) and isinstance(citation.get("evidence_id"), str):
-                cited_ids.setdefault(citation["evidence_id"])
-        resolved = [row for ev_id in cited_ids if (row := store.get(ev_id)) is not None]
-        return resolved[:evidence_limit]
-    return []
+        # Brief-cited rows lead (highest-relevance grounding), then the most
+        # recent store rows fill the remaining budget.
+        rows = list(cited[:evidence_limit])
+        seen = {row.id for row in rows}
+        for row in store.recent(limit=evidence_limit):
+            if len(rows) >= evidence_limit:
+                break
+            if row.id not in seen:
+                rows.append(row)
+                seen.add(row.id)
+        return rows
+    return cited[:evidence_limit]
+
+
+def _brief_cited_evidence(store: EvidenceStore, brief: Brief | None) -> list:
+    """Resolve every evidence row a brief cites, in stable document order.
+
+    Unions every provenance shape a brief can carry: inline ``[E:<id>]``
+    markdown tags (document order), the deep-brief ``meta['evidence_ids']``
+    list, and defensively any ``meta['citations'][*]['evidence_id']`` entries.
+
+    Parameters
+    ----------
+    store : EvidenceStore
+        Evidence store to resolve ids against.
+    brief : Brief or None
+        The brief whose citations are resolved; ``None`` yields an empty list.
+
+    Returns
+    -------
+    list of Evidence
+        Resolved rows, deduplicated, unknown ids skipped.
+    """
+    if brief is None:
+        return []
+    cited_ids = dict.fromkeys(_EVIDENCE_TAG_RE.findall(brief.markdown))
+    meta = brief.meta or {}
+    for ev_id in meta.get("evidence_ids") or []:
+        if isinstance(ev_id, str):
+            cited_ids.setdefault(ev_id)
+    for citation in meta.get("citations") or []:
+        if isinstance(citation, dict) and isinstance(citation.get("evidence_id"), str):
+            cited_ids.setdefault(citation["evidence_id"])
+    return [row for ev_id in cited_ids if (row := store.get(ev_id)) is not None]
 
 
 def _extract_recommendations(markdown: str) -> str:

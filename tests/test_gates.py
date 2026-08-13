@@ -168,7 +168,13 @@ def test_gate_consulting_quantification_override_averaged_into_composite() -> No
     llm = FakeLLM()
     llm.push(_consulting_dims())
     deliverable = _deliverable(kind="exec_memo", markdown=markdown)
-    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
+    verdict = run_gate(
+        llm,
+        deliverable,
+        [make_theme(**_THEME_OVERRIDES)],
+        [make_persona()],
+        evidence=[Evidence(id="ev_1", source_type="upload", text="n")],
+    )
     # Seven model dims at 80 plus the overridden 50 -> (80*7 + 50) / 8 = 76.25 -> 76.
     assert verdict["composite"] == 76
 
@@ -344,7 +350,13 @@ def test_gate_override_clears_model_quant_veto_at_full_coverage() -> None:
         )
     )
     deliverable = _deliverable(kind="exec_memo", markdown=markdown)
-    verdict = run_gate(llm, deliverable, [make_theme(**_THEME_OVERRIDES)], [make_persona()])
+    verdict = run_gate(
+        llm,
+        deliverable,
+        [make_theme(**_THEME_OVERRIDES)],
+        [make_persona()],
+        evidence=[Evidence(id="ev_1", source_type="upload", text="n")],
+    )
     assert verdict["dimensions"]["quantification_coverage"]["score"] == 100
     assert verdict["dimensions"]["quantification_coverage"]["veto"] is False
     assert verdict["vetoes"] == []
@@ -602,3 +614,34 @@ def test_readiness_hypothesis_only_on_clean_pass() -> None:
     assert result["verdict"] == "PASS"
     assert result["decision_readiness"] == "HYPOTHESIS ONLY"
     assert any("synthetic personas" in r for r in result["decision_readiness_reasons"])
+
+
+def test_run_gate_vetoes_unresolved_citation() -> None:
+    """A cited evidence id that resolves to nothing supplied is a code-owned veto."""
+    deliverable = Deliverable(
+        id="del_uc",
+        kind="positioning",
+        markdown="# Positioning\n\nThe market is huge [E:ev_ghost].\n",
+        meta={},
+    )
+    llm = FakeLLM([_marketing_dims()])
+    result = run_gate(llm, deliverable, themes=[], personas=[], brief=_brief(), evidence=[])
+    assert any(
+        v["dimension"] == "grounding" and "unresolved citation" in v["reason"]
+        for v in result["vetoes"]
+    )
+    assert result["composite"] <= 59
+
+
+def test_run_gate_resolved_citation_no_deterministic_veto() -> None:
+    """The same citation with its evidence row supplied carries no code-owned veto."""
+    deliverable = Deliverable(
+        id="del_rc",
+        kind="positioning",
+        markdown="# Positioning\n\nThe market is huge [E:ev_real].\n",
+        meta={},
+    )
+    ev = Evidence(id="ev_real", source_type="upload", text="note", url=None)
+    llm = FakeLLM([_marketing_dims()])
+    result = run_gate(llm, deliverable, themes=[], personas=[], brief=_brief(), evidence=[ev])
+    assert not any("unresolved citation" in v["reason"] for v in result["vetoes"])
