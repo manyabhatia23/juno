@@ -1190,3 +1190,19 @@ def test_write_report_readiness_uses_interviewed_denominator() -> None:
     )
 
     assert "Breadth: 2 of 2 synthetic personas." in report.markdown
+
+
+def test_coding_passes_use_distinct_salted_prompts() -> None:
+    """Every coding pass renders a distinct prompt so a warm response cache
+    (keyed on the exact prompt) can never return one pass's output for another
+    and silently collapse agreement to 100%.
+    """
+    llm = FakeLLM(["[]", "[]", "[]"])
+    code_transcripts(llm, _study(), _transcripts(), [make_persona("p1", "Alice")], runs=3)
+
+    prompts = [call["prompt"] for call in llm.calls]
+    assert len(prompts) == 3
+    assert len(set(prompts)) == 3
+    markers = {f"coding pass {n} of 3" for n in (1, 2, 3)}
+    for marker in markers:
+        assert any(marker in prompt for prompt in prompts), marker

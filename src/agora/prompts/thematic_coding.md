@@ -22,6 +22,12 @@ You must:
 
 {{untrusted_rules}}
 
+## Coding pass
+
+This is independent coding pass {{coding_pass}}. Passes are compared afterward
+to measure coding stability, so work from the transcripts alone, as a fresh
+read, without trying to be consistent with any other pass.
+
 ## Extraction objective
 
 Identify the themes that matter for the following research goal:
