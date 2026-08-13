@@ -1173,7 +1173,7 @@ def test_brief_deep_insufficient_evidence_fresh_seed_saved_once(
         raise cli.InsufficientEvidenceError(count=0)
 
     monkeypatch.setattr(cli, "run_deep_brief", fake_deep)
-    llm = _set_shared_llm(monkeypatch, ["# Fresh seed\n\nSeed body."])
+    llm = _set_shared_llm(monkeypatch, ["# Market Brief\n\nSeed body."])
 
     exit_code = cli.main(["brief", "--company", "Downy", "--deep", "-p", str(project)])
 
@@ -1534,7 +1534,7 @@ def test_brief_deep_mismatched_seed_generates_fresh(
         )
 
     monkeypatch.setattr(cli, "run_deep_brief", fake_deep)
-    llm = _set_shared_llm(monkeypatch, ["# Downy seed brief"])
+    llm = _set_shared_llm(monkeypatch, ["# Market Brief\n\nDowny seed."])
 
     exit_code = cli.main(["brief", "--company", "Downy", "--deep", "-p", str(project)])
 

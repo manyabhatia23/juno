@@ -40,7 +40,7 @@ from agora.pipeline.analysis import (
     map_themes_to_questions,
     saturation_curve,
 )
-from agora.pipeline.brief import MAX_BRIEF_EVIDENCE, generate_brief
+from agora.pipeline.brief import MAX_BRIEF_EVIDENCE, BriefFormatError, generate_brief
 from agora.pipeline.calibration import calibrate
 from agora.pipeline.deep_brief import InsufficientEvidenceError, run_deep_brief
 from agora.pipeline.deliverables import (
@@ -771,6 +771,14 @@ def _cmd_ingest_github(args: argparse.Namespace) -> int:
     return 0
 
 
+def _generate_brief_or_cli_error(llm, company: str, evidence, *, goal: str | None) -> Brief:
+    """Call :func:`generate_brief`, converting a format failure to a CliError."""
+    try:
+        return generate_brief(llm, company, evidence, goal=goal)
+    except BriefFormatError as error:
+        raise CliError(str(error)) from error
+
+
 def _run_brief_stage(args: argparse.Namespace) -> Brief:
     """Generate, persist, and print a market brief, returning the saved Brief.
 
@@ -808,7 +816,7 @@ def _run_brief_stage(args: argparse.Namespace) -> Brief:
                 )
             query = args.evidence_query or args.company
             evidence = evidence_store.search(query, limit=args.evidence_limit)
-            seed = generate_brief(llm, args.company, evidence, goal=args.goal)
+            seed = _generate_brief_or_cli_error(llm, args.company, evidence, goal=args.goal)
         try:
             brief = run_deep_brief(
                 llm,
@@ -849,7 +857,7 @@ def _run_brief_stage(args: argparse.Namespace) -> Brief:
         raise CliError("--company is required (it may be omitted only with --deep)")
     query = args.evidence_query or args.company
     evidence = evidence_store.search(query, limit=args.evidence_limit)
-    brief = generate_brief(llm, args.company, evidence, goal=args.goal)
+    brief = _generate_brief_or_cli_error(llm, args.company, evidence, goal=args.goal)
     BriefStore(conn).save(brief)
     print(f"Brief {brief.id} for {brief.company}")
     print()

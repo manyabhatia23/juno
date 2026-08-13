@@ -35,10 +35,18 @@ Rules:
     numbers, named competitors, and named customer types over platitudes.
   - Cite the [E:<id>] tag inline for any claim drawn from the evidence. Claims not
     backed by evidence must be phrased as hypotheses, not facts.
+  - The evidence block may be empty, or may not pertain to this company at all
+    (it can carry rows about unrelated products). Cite only evidence that is
+    actually about this company or its market. If none of it applies, cite
+    nothing: write the brief from the company description alone with every
+    market claim phrased as a hypothesis. Never refuse, never ask questions,
+    never discuss the evidence mismatch anywhere except as an entry under
+    "Open Questions".
   - Under "Customer Segments (hypotheses)", list 3 to 6 candidate segments as a
     bulleted list, each a distinct kind of buyer or user.
   - Under "Jobs To Be Done", frame each entry as a job the customer is trying to
     get done (a goal plus a circumstance), not a feature.
   - Under "Open Questions", list the concrete unknowns that field interviews with
     real customers would need to resolve.
-  - Output only the Markdown brief. No preamble, no closing commentary.
+  - Output only the Markdown brief, starting with the literal line "# Market
+    Brief". No preamble, no closing commentary, no conversational text.

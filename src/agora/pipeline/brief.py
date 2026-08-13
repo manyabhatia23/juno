@@ -17,6 +17,19 @@ MAX_BRIEF_EVIDENCE = 12
 _SNIPPET_CHARS = 800
 
 
+class BriefFormatError(RuntimeError):
+    """The model returned conversational text instead of a structured brief."""
+
+
+def _is_brief_shaped(markdown: str) -> bool:
+    """Return True when the output is structurally a brief, not a chat reply.
+
+    The prompt requires the literal first line "# Market Brief"; anything else
+    (refusals, clarifying questions, preambles) fails this check.
+    """
+    return markdown.startswith("# Market Brief")
+
+
 def format_evidence_snippets(
     evidence: Sequence[Evidence],
     limit: int,
@@ -84,6 +97,13 @@ def generate_brief(
     Brief
         The generated brief. ``markdown`` uses the fixed section headings and
         ``meta["evidence_ids"]`` records which snippets were included.
+
+    Raises
+    ------
+    BriefFormatError
+        If the model returns conversational text instead of a brief twice in
+        a row (checked structurally: the output must start with the
+        "# Market Brief" heading).
     """
     snippets, evidence_ids = format_evidence_snippets(evidence, MAX_BRIEF_EVIDENCE)
     prompt = render_prompt(
@@ -93,10 +113,25 @@ def generate_brief(
         evidence=fence_data(snippets, "EVIDENCE"),
         untrusted_rules=UNTRUSTED_RULES,
     )
-    markdown = llm.complete(prompt, role="writer")
+    markdown = llm.complete(prompt, role="writer").strip()
+    if not _is_brief_shaped(markdown):
+        # One corrective retry: a refusal or chatty reply is a hard structural
+        # defect the model can fix when told exactly what was wrong.
+        retry_prompt = (
+            f"{prompt}\n\nFORMAT ERROR: your previous reply was conversational text, "
+            "not a brief. Reply with ONLY the Markdown brief, starting with the "
+            'line "# Market Brief". If the evidence does not pertain to this '
+            "company, ignore it and write every market claim as a hypothesis."
+        )
+        markdown = llm.complete(retry_prompt, role="writer").strip()
+    if not _is_brief_shaped(markdown):
+        raise BriefFormatError(
+            "brief generation returned conversational text instead of a brief "
+            '(expected markdown starting with "# Market Brief")'
+        )
     return Brief(
         id=new_id("brf"),
         company=company,
-        markdown=markdown.strip(),
+        markdown=markdown,
         meta={"evidence_ids": evidence_ids},
     )

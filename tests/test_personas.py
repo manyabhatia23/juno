@@ -64,6 +64,29 @@ def test_generate_brief_headings_and_evidence_tag(fake_llm: FakeLLM) -> None:
     assert UNTRUSTED_RULES in call["prompt"]
 
 
+def test_generate_brief_retries_once_on_conversational_reply(fake_llm: FakeLLM) -> None:
+    """A refusal or chatty reply triggers one corrective retry that can succeed."""
+    fake_llm.push("I notice the evidence is about meal kits, not Downy. Would you like me to wait?")
+    fake_llm.push("# Market Brief\n## Company\nDowny.\n")
+
+    brief = generate_brief(fake_llm, "Downy", [])
+
+    assert brief.markdown.startswith("# Market Brief")
+    assert len(fake_llm.calls) == 2
+    assert "FORMAT ERROR" in fake_llm.calls[1]["prompt"]
+
+
+def test_generate_brief_raises_after_two_conversational_replies(fake_llm: FakeLLM) -> None:
+    """Two non-brief replies in a row raise instead of persisting chat text."""
+    from agora.pipeline.brief import BriefFormatError
+
+    fake_llm.push("Still confused, happy to help though!")
+    fake_llm.push("I can't write this brief; the evidence looks unrelated.")
+
+    with pytest.raises(BriefFormatError):
+        generate_brief(fake_llm, "Downy", [])
+
+
 # --------------------------------------------------------------------------- #
 # Segments
 # --------------------------------------------------------------------------- #
