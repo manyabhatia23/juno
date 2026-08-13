@@ -356,6 +356,7 @@ def code_transcripts(
             goal=study.goal,
             transcripts=rendered,
             untrusted_rules=UNTRUSTED_RULES,
+            coding_pass=f"{run_index + 1} of {runs}",
         )
         raw = llm.complete_json(coding_prompt, role="analyst")
         if not isinstance(raw, list):
