@@ -570,6 +570,19 @@ def parse_citation_tags(text: str) -> list[dict[str, Any]]:
 
 _DASH_VARIANTS_RE = re.compile(r"\s*(?:--+|\u2014|\u2013)\s*")
 _WHITESPACE_RE = re.compile(r"\s+")
+_TOKEN_BOUNDARY = " -:,;.?!)\"'"
+
+
+def _boundary_prefix(shorter: str, longer: str) -> bool:
+    """Return True when ``shorter`` is ``longer`` cut at a token boundary.
+
+    A mid-word prefix (``price`` against ``priceless``) never matches: the
+    character in ``longer`` right after the shared prefix must be a token
+    boundary (whitespace or separator punctuation).
+    """
+    if not longer.startswith(shorter):
+        return False
+    return len(longer) == len(shorter) or longer[len(shorter)] in _TOKEN_BOUNDARY
 
 
 def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> bool:
@@ -578,12 +591,14 @@ def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> boo
     Resolution is casefolded and punctuation-normalized (dash variants such as
     ``--``, an en dash, or an em dash all read as ``-``; whitespace runs
     collapse) and accepts, besides an exact match: the cited text being a
-    prefix of one valid entry, one valid entry being a prefix of the cited
-    text (a label restated with an explanatory suffix), and, when
-    ``first_token`` is set, the cited text equalling the first whitespace
-    token of one valid entry (a persona cited by first name). Anything
-    matching zero or more than one valid entry stays unresolved: ambiguity
-    is never guessed, and divergent text past a shared prefix never resolves.
+    token-boundary prefix of one valid entry (a shorthand cite), one valid
+    entry being a token-boundary prefix of the cited text (a label restated
+    with an explanatory suffix), and, when ``first_token`` is set, the cited
+    text equalling the first whitespace token of one valid entry (a persona
+    cited by first name). Mid-word prefixes never match (``Priceless`` cannot
+    resolve to ``Price``), anything matching zero or more than one valid
+    entry stays unresolved, and divergent text past a shared prefix never
+    resolves: ambiguity is never guessed.
 
     Parameters
     ----------
@@ -613,8 +628,8 @@ def _resolves_uniquely(cited: str, valid: set[str], *, first_token: bool) -> boo
         hay = _norm(entry)
         if (
             needle == hay
-            or hay.startswith(needle)
-            or needle.startswith(hay)
+            or _boundary_prefix(needle, hay)
+            or _boundary_prefix(hay, needle)
             or (first_token and hay.split() and needle == hay.split()[0])
         ):
             matches.add(entry)

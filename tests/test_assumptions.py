@@ -793,3 +793,28 @@ def test_validate_citations_divergent_surname_stays_unresolved():
         persona_names={"Christopher Smith"},
     )
     assert any("(persona: Christopher Wrong)" in w for w in warnings)
+
+
+def test_validate_citations_mid_word_prefix_stays_unresolved():
+    """A fabricated extension of a valid label never resolves mid-word, either way."""
+    md = "One (theme: Priceless). Two (persona: Chris)."
+    warnings = assumptions.validate_citations(
+        md,
+        evidence_ids=set(),
+        theme_labels={"Price"},
+        persona_names={"Christopher Smith"},
+    )
+    assert any("(theme: Priceless)" in w for w in warnings)
+    assert any("(persona: Chris)" in w for w in warnings)
+
+
+def test_validate_citations_boundary_prefix_resolves():
+    """Shorthand cut at a token boundary still resolves uniquely."""
+    md = "One (theme: Price). Two (persona: Dana)."
+    warnings = assumptions.validate_citations(
+        md,
+        evidence_ids=set(),
+        theme_labels={"Price: judged against a personal baseline"},
+        persona_names={"Dana Okafor-Reyes"},
+    )
+    assert warnings == []
