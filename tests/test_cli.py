@@ -1695,3 +1695,31 @@ def test_icp_prompt_uses_support_tiers_not_confidence() -> None:
     assert "- High:" not in text
     assert "- Medium:" not in text
     assert "- Low:" not in text
+
+
+def test_collect_evidence_resolves_brief_citations(conn) -> None:
+    """Kinds that do not require evidence still receive the rows their brief cites.
+
+    This keeps writer, lint, and gate able to resolve and trust-tag brief-carried
+    [E:] citations instead of running with an empty evidence block.
+    """
+    store = EvidenceStore(conn)
+    store.add(
+        [
+            Evidence(id="ev_a", source_type="upload", text="alpha note"),
+            Evidence(id="ev_b", source_type="upload", text="beta note"),
+        ]
+    )
+    brief = Brief(
+        id="brf_1",
+        company="Acme",
+        markdown="Market grows [E:ev_a], churn is high [E:ev_b], again [E:ev_a].",
+    )
+
+    rows = cli._collect_evidence(conn, "gtm", None, 12, brief=brief)
+    assert [row.id for row in rows] == ["ev_a", "ev_b"]
+
+    unknown_only = Brief(id="brf_2", company="Acme", markdown="Claim [E:ev_missing].")
+    assert cli._collect_evidence(conn, "gtm", None, 12, brief=unknown_only) == []
+
+    assert cli._collect_evidence(conn, "gtm", None, 12) == []
