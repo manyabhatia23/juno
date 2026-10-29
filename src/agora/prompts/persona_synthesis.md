@@ -88,8 +88,18 @@ object in the array MUST contain these keys:
   "pains": ["at least 3 concrete frustrations or unmet needs in this market"],
   "media_diet": ["at least 4 specific sources this person reads, watches, or follows"],
   "buying_behavior": "2 to 4 sentences on how this person researches, evaluates, and decides on purchases, including price sensitivity and who else is involved",
-  "quote": "one first-person sentence, in this person's voice, capturing their attitude toward this market"
+  "quote": "one first-person sentence, in this person's voice, capturing their attitude toward this market",
+  "context": "2 to 3 sentences on the life situation in which this person meets this category: when, where, with whom, and what else is going on",
+  "motivation": "2 to 3 sentences on the underlying need or desire that drives them toward the category (functional, emotional, and social)",
+  "behavior": "2 to 3 sentences on what they actually do today in this category: channels, frequency, spend, and brands used",
+  "barrier": "2 to 3 sentences on the main thing that stops them from buying more, switching, or trying something new",
+  "decision_style": "1 to 2 sentences on how they decide: impulsive or deliberate, who or what they trust, and the deciding factor",
+  "opportunity": "1 to 2 sentences on the specific opening a brand could use to win this person, grounded in the barrier and motivation above"
 }
+
+The six consumer-insight fields (context, motivation, behavior, barrier,
+decision_style, opportunity) must be grounded in the evidence above wherever it
+speaks to them, and specific to this person rather than to the segment as a whole.
 
 Return exactly {{n}} objects in the array. The "age" field of every object MUST
 be an integer number of years.

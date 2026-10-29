@@ -54,6 +54,7 @@ from agora.pipeline.deliverables import (
 from agora.pipeline.factory import discover_segments, synthesize_personas
 from agora.pipeline.gates import run_gate
 from agora.pipeline.interview import chat_turn, run_study
+from agora.pipeline.persona_render import render_consumer_sections
 from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
@@ -1052,7 +1053,11 @@ def _cmd_personas_show(args: argparse.Namespace) -> int:
     print(f"{persona.id}  {persona.name}  (status: {persona.status}, v{persona.version})")
     if persona.segment_id:
         print(f"Segment: {segment_names.get(persona.segment_id, persona.segment_id)}")
-    print("\nProfile:")
+    consumer = render_consumer_sections(persona.profile)
+    if consumer:
+        print("\nConsumer profile:\n")
+        print("\n\n".join(consumer))
+    print("\nFull profile:")
     print(json.dumps(persona.profile, indent=2, ensure_ascii=False))
     if persona.provenance:
         print("\nProvenance: " + ", ".join(persona.provenance))

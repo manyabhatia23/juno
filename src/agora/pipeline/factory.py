@@ -15,13 +15,16 @@ from typing import Any
 
 from agora.llm.base import LLM, LLMError, check_required_keys
 from agora.pipeline.brief import format_evidence_snippets
+from agora.pipeline.persona_render import CONSUMER_PROFILE_KEYS
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Brief, Evidence, Persona, Segment, new_id
 
 MAX_PERSONA_EVIDENCE = 6
 
 # The profile keys required from persona synthesis, following the shared Contract
-# (TinyTroupe agent-spec shape). Kept as the required_keys for the JSON call.
+# (TinyTroupe agent-spec shape) plus the six consumer-insight sections (context,
+# motivation, behavior, barrier, decision_style, opportunity). Kept as the
+# required_keys for the JSON call.
 PROFILE_KEYS: tuple[str, ...] = (
     "name",
     "age",
@@ -38,6 +41,7 @@ PROFILE_KEYS: tuple[str, ...] = (
     "media_diet",
     "buying_behavior",
     "quote",
+    *CONSUMER_PROFILE_KEYS,
 )
 
 
