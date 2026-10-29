@@ -59,6 +59,7 @@ from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
+from agora.store.chats import ChatStore
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
@@ -1067,15 +1068,37 @@ def _cmd_personas_show(args: argparse.Namespace) -> int:
     return 0
 
 
+_RESUME_PREVIEW_TURNS = 4
+
+
 def _cmd_chat(args: argparse.Namespace) -> int:
-    """Run an interactive, non-persisted chat with a persona."""
+    """Chat with a persona, resuming the last saved conversation unless --fresh.
+
+    Every exchange is saved to the ``chats`` table as it happens, so closing the
+    terminal never loses a conversation.
+    """
     config, conn = _open(args.project)
     persona = PersonaStore(conn).get(args.persona_id)
     if persona is None:
-        raise CliError(f"persona not found: {args.persona_id}")
-    llm = build_llm(config, conn)
-    print(f"Chatting with {persona.name}. Type 'exit' or 'quit' to end.")
+        raise CliError(
+            f"persona not found: {args.persona_id} "
+            "(run 'agora personas list' to see persona ids)"
+        )
+    chats = ChatStore(conn)
+    chat_id = None if args.fresh else chats.latest_chat_id(persona.id)
     turns: list[dict] = []
+    if chat_id is not None:
+        turns = chats.turns(chat_id)
+        print(f"Resuming your last conversation with {persona.name} ({len(turns)} messages).")
+        print("(Start over with --fresh.)")
+        for turn in turns[-_RESUME_PREVIEW_TURNS:]:
+            speaker = persona.name if turn["role"] == "persona" else "You"
+            print(f"  {speaker}: {turn['text']}")
+    else:
+        chat_id = chats.new_chat_id()
+        print(f"Starting a new conversation with {persona.name}.")
+    print("Type a message and press Enter. Type 'exit' or 'quit' to end.")
+    llm = build_llm(config, conn)
     while True:
         try:
             message = input("> ")
@@ -1088,6 +1111,8 @@ def _cmd_chat(args: argparse.Namespace) -> int:
         if not stripped:
             continue
         reply, turns = chat_turn(llm, persona, turns, message)
+        chats.append(chat_id, persona.id, "moderator", message)
+        chats.append(chat_id, persona.id, "persona", reply)
         print(f"{persona.name}: {reply}")
     return 0
 
@@ -2200,7 +2225,12 @@ def build_parser() -> argparse.ArgumentParser:
     personas_show.set_defaults(func=_cmd_personas_show)
 
     # chat
-    chat_parser = commands.add_parser("chat", parents=[common], help="chat with a persona")
+    chat_parser = commands.add_parser(
+        "chat", parents=[common], help="chat with a persona (resumes the last conversation)"
+    )
+    chat_parser.add_argument(
+        "--fresh", action="store_true", help="start a new conversation instead of resuming"
+    )
     chat_parser.add_argument("persona_id", help="persona id")
     chat_parser.set_defaults(func=_cmd_chat)
 

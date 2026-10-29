@@ -74,7 +74,8 @@ agora personas generate -p ./agora_project -n 8 --segments 4
 agora personas list -p ./agora_project --status active
 agora personas show -p ./agora_project per_1a2b3c4d5e
 
-# Free-form chat with one persona (not persisted)
+# Chat with one persona. Every exchange is saved; running it again resumes the
+# last conversation. Add --fresh to start a new one.
 agora chat -p ./agora_project per_1a2b3c4d5e
 
 # Run a study: interview every active persona against a discussion guide.
