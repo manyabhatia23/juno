@@ -35,6 +35,12 @@ from agora.pipeline.interview import run_study
 from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import LIMITATIONS_MD, write_report
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.sources.citations import (
+    cited_evidence_ids,
+    label_consumer_reported,
+    render_sources,
+    resolver_from,
+)
 from agora.store.insights import ReportStore, ThemeStore
 from agora.store.studies import StudyStore
 from agora.types import Brief, Deliverable, Evidence, Persona, Report, Study, Theme, new_id
@@ -573,9 +579,13 @@ def generate_deliverable(
             )
         markdown = f"{markdown}\n\n{limitations}\n"
     elif kind in FRAMEWORK_KINDS:
+        resolve = resolver_from(evidence)
+        markdown = label_consumer_reported(markdown, resolve=resolve, brand=brief.company)
         basis_note = provenance.evidence_basis_note(evidence)
         markdown += f"\n\n## Evidence Basis\n\n{basis_note}\n"
         markdown = f"{markdown}\n\n{FRAMEWORK_LIMITATIONS_MD.strip()}\n"
+        cited = [(None, item) for item in map(resolve, cited_evidence_ids(markdown)) if item]
+        markdown = f"{markdown}\n{render_sources(cited, brand=brief.company)}\n"
     else:
         markdown = f"{markdown}\n\n{LIMITATIONS_MD.strip()}\n"
 

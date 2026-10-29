@@ -147,3 +147,32 @@ def test_foundation_runs_web_search_when_key_present(
     assert code == 0
     assert queries == ["glossy lipstick"]
     assert "Web search found 1 cited source(s)" in capsys.readouterr().out
+
+
+def test_foundation_doc_ends_with_combined_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "demo"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    _seed_evidence(project)
+    conn = connect(project / "agora.db")
+    shade, rival = sorted(EvidenceStore(conn).recent(10), key=lambda e: e.text, reverse=True)
+    conn.close()
+    responses = [
+        f"# Market Brief\n\n## Overview\nShoppers love the shades [E:{shade.id}].",
+        json.dumps({"markdown": f"## Threats\n- A rival leads on price [E:{rival.id}]."}),
+        json.dumps({"markdown": "## Political\n- Stable."}),
+        json.dumps({"markdown": "## Brand identity\n- Playful."}),
+        _competitive(),
+    ]
+    llm = FakeLLM(responses)
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
+    argv = ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch"]
+    assert cli.main([*argv, "--no-gate"]) == 0, capsys.readouterr().out
+
+    doc = (project / "deliverables" / "Campaign_Foundation.md").read_text()
+    tail = doc[doc.rindex("## Sources") :]
+    assert doc.rstrip().endswith(tail.rstrip())  # the last section of the document
+    assert f"(id: {shade.id}) | upload | unrated" in tail
+    assert f"(id: {rival.id}) | upload | unrated" in tail
+    assert tail.count("(id: ") == 2  # each source once, though cited in two places

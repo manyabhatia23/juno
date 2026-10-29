@@ -49,6 +49,12 @@ from dataclasses import dataclass, field
 
 from agora.llm.base import LLM, LLMError
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.sources.citations import (
+    NUMBERED_TAG_RE,
+    label_consumer_reported,
+    numbered_tag_keys,
+    render_sources,
+)
 from agora.store.evidence import EvidenceStore
 from agora.types import Brief, Evidence, new_id
 
@@ -583,14 +589,20 @@ class CitationLedger:
         result.sort(key=lambda citation: citation.index)
         return result
 
-    def render_sources_section(self) -> str:
-        """Render the ``## Sources`` markdown block from unified citations."""
-        lines = ["## Sources"]
-        for citation in self.citations():
-            title = citation.title.strip() if citation.title else "(untitled)"
-            url = f" - {citation.url}" if citation.url else ""
-            lines.append(f"[{citation.index}] {title} (id: {citation.evidence_id}){url}")
-        return "\n".join(lines)
+    def evidence_for_index(self, key: str) -> Evidence | None:
+        """Return the evidence row behind unified citation ``[key]``, if any."""
+        for evidence_id, index in self._id_to_index.items():
+            if str(index) == key:
+                return self._id_to_evidence[evidence_id]
+        return None
+
+    def render_sources_section(self, *, brand: str | None = None) -> str:
+        """Render the ``## Sources`` block: title, domain, tier, date accessed, URL."""
+        entries = [
+            (str(citation.index), self._id_to_evidence[citation.evidence_id])
+            for citation in self.citations()
+        ]
+        return render_sources(entries, brand=brand)
 
 
 # ---------------------------------------------------------------------------
@@ -1204,10 +1216,17 @@ def assemble_deep_brief(
         parts.append(_demote_headings(_strip_leading_heading(body, heading)))
     document = "\n\n".join(part for part in parts if part.strip())
     document = ledger.reorder_by_first_appearance(document)
+    document = label_consumer_reported(
+        document,
+        resolve=ledger.evidence_for_index,
+        tag_re=NUMBERED_TAG_RE,
+        keys_of=numbered_tag_keys,
+        brand=company,
+    )
     tail = [document]
     if evidence_gaps:
         tail.append(_render_evidence_gaps(evidence_gaps))
-    tail.append(ledger.render_sources_section())
+    tail.append(ledger.render_sources_section(brand=company))
     return "\n\n".join(tail).strip()
 
 

@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from agora.llm.base import LLM
 from agora.pipeline.assumptions import parse_citation_tags
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.sources.citations import label_consumer_reported, render_sources, resolver_from
 from agora.types import Brief, Evidence, new_id
 
 MAX_BRIEF_EVIDENCE = 12
@@ -143,9 +144,20 @@ def generate_brief(
             if tag["type"] == "evidence" and tag["value"] in fed
         )
     )
+    markdown = _with_sources(markdown, evidence, cited_ids, company)
     return Brief(
         id=new_id("brf"),
         company=company,
         markdown=markdown,
         meta={"evidence_ids": cited_ids},
     )
+
+
+def _with_sources(
+    markdown: str, evidence: Sequence[Evidence], cited_ids: list[str], company: str
+) -> str:
+    """Label consumer-reported claims and append a code-rendered Sources list."""
+    resolve = resolver_from(evidence)
+    markdown = label_consumer_reported(markdown, resolve=resolve, brand=company)
+    cited = [(None, resolve(evidence_id)) for evidence_id in cited_ids]
+    return f"{markdown}\n\n{render_sources(cited, brand=company)}"

@@ -20,7 +20,7 @@ import re
 import sqlite3
 import sys
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import requests
@@ -69,6 +69,7 @@ from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
 from agora.sources.check import check_sources
+from agora.sources.citations import cited_evidence_ids, render_sources
 from agora.sources.keys import source_key_status
 from agora.sources.quality import (
     apply_quality_policy,
@@ -90,7 +91,7 @@ from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
-from agora.types import Brief, Deliverable, Persona, Study, Theme, new_id
+from agora.types import Brief, Deliverable, Evidence, Persona, Study, Theme, new_id
 
 DEFAULT_PROJECT = "./agora_project"
 MAX_PERSONA_RECENT_EVIDENCE = 12
@@ -2065,6 +2066,7 @@ FOUNDATION_FRAMEWORKS: tuple[tuple[str, str], ...] = (
     ("competitive_landscape", "Competitive landscape"),
 )
 FOUNDATION_FILENAME = "Campaign_Foundation.md"
+_SOURCE_ID_RE = re.compile(r"\(id: ([A-Za-z0-9_]+)\)")
 _FENCE_LINE_RE = re.compile(r"^\s*(```|~~~)")
 _HEADING_RE = re.compile(r"^(#{1,6})(\s)")
 
@@ -2099,8 +2101,14 @@ def _render_foundation(
     goal: str,
     brief: Brief,
     parts: Sequence[tuple[str, Deliverable | None, str]],
+    *,
+    lookup: Callable[[str], Evidence | None] | None = None,
 ) -> str:
     """Stitch the brief and framework deliverables into one document.
+
+    The document ends with one combined ``## Sources`` list of every evidence
+    row cited anywhere in it (inline ``[E:<id>]`` tags and the brief's numbered
+    sources, which name their ids), resolved through ``lookup``.
 
     Parameters
     ----------
@@ -2153,6 +2161,11 @@ def _render_foundation(
         "- Upload primary data (surveys, interviews, decks) with `agora ingest file`.",
         "- Build the consumer panel with `agora personas generate`.",
     ]
+    if lookup is not None:
+        text = "\n".join(lines)
+        ids = dict.fromkeys([*cited_evidence_ids(text), *_SOURCE_ID_RE.findall(text)])
+        cited = [(None, item) for item in map(lookup, ids) if item is not None]
+        lines += ["", render_sources(cited, brand=company)]
     return "\n".join(lines) + "\n"
 
 
@@ -2238,7 +2251,10 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / FOUNDATION_FILENAME
     out_path.write_text(
-        _render_foundation(args.company, args.goal, brief, parts), encoding="utf-8"
+        _render_foundation(
+            args.company, args.goal, brief, parts, lookup=EvidenceStore(conn).get
+        ),
+        encoding="utf-8",
     )
     made = sum(1 for _, deliverable, _ in parts if deliverable is not None)
     print(f"  {made} of {len(parts)} frameworks generated. Document: {out_path}")
