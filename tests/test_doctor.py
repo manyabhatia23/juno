@@ -47,3 +47,19 @@ def test_doctor_key_without_package_suggests_install(
     out = capsys.readouterr().out
     assert "not installed" in out
     assert 'pip install "agora[api]"' in out
+
+
+def test_unexpected_error_prints_plain_message_not_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Any unexpected exception becomes a one-line message with a next step."""
+
+    def boom(args):  # noqa: ANN001
+        raise ValueError("bad value")
+
+    monkeypatch.setattr(cli, "_cmd_doctor", boom)
+    assert cli.main(["doctor", "-p", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "something unexpected went wrong (ValueError: bad value)" in err
+    assert "AGORA_DEBUG=1" in err
+    assert "Traceback" not in err
