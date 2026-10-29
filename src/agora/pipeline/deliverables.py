@@ -71,8 +71,9 @@ FRAMEWORK_KINDS: tuple[str, ...] = (
 FRAMEWORK_LIMITATIONS_MD = """## Limitations
 
 This framework was drafted by an AI model from the brief and the evidence rows it
-cites; it is desk research, not primary research. Every `[E:<id>]` tag points to
-a stored evidence row so each claim can be checked against its source. Claims
+cites; it is desk research, not primary research. Every evidence tag (an `E:`
+id in square brackets) points to a stored evidence row so each claim can be
+checked against its source. Claims
 marked `[assumption: ...]` and any "Not evidenced" gaps need validation before
 they inform a high-stakes decision. Numbers in code-rendered tables are only as
 good as the sources cited beside them.
