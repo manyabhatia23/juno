@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from agora.llm.base import LLM
 from agora.parallel import default_workers
 from agora.pipeline.persona_render import render_persona_system
-from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.prompting import RESPONDENT_RULES, UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.types import Persona, Study, Transcript, new_id
 
@@ -93,7 +93,7 @@ def _respondent_system(persona: Persona, study: Study | None = None) -> str:
         + "\n\n"
         + render_prompt("respondent_rules")
         + "\n\n"
-        + UNTRUSTED_RULES
+        + RESPONDENT_RULES
     )
     if study is not None:
         system += (

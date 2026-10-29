@@ -21,7 +21,7 @@ from typing import Any
 
 from agora.llm.base import LLM, LLMError
 from agora.pipeline.interview import _respondent_system
-from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.prompting import RESPONDENT_RULES, fence_data, render_prompt
 from agora.types import Persona
 
 MAX_ROUNDS = 5
@@ -76,7 +76,7 @@ def round_table(
         for position, persona in enumerate(personas, start=1):
             user_prompt = render_prompt(
                 "panel_round_table",
-                untrusted_rules=UNTRUSTED_RULES,
+                untrusted_rules=RESPONDENT_RULES,
                 prompt=fence_data(prompt, "MODERATOR_PROMPT"),
                 discussion=fence_data(_discussion_text(transcript), "DISCUSSION"),
             )
@@ -139,7 +139,7 @@ def reaction_wall(llm: LLM, personas: Sequence[Persona], concept: str) -> dict[s
 
     user_prompt = render_prompt(
         "panel_reaction_wall",
-        untrusted_rules=UNTRUSTED_RULES,
+        untrusted_rules=RESPONDENT_RULES,
         concept=fence_data(concept, "CONCEPT"),
     )
     reactions: list[dict[str, Any]] = []

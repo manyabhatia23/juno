@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.prompting import RESPONDENT_RULES, fence_data, render_prompt
 from agora.types import Persona
 
 # The six consumer-insight sections every persona carries, in display order.
@@ -159,5 +159,5 @@ def render_persona_system(persona: Persona) -> str:
     return render_prompt(
         "persona_system",
         profile=fence_data(serialize_profile(persona.profile), "PERSONA_PROFILE"),
-        untrusted_rules=UNTRUSTED_RULES,
+        untrusted_rules=RESPONDENT_RULES,
     )

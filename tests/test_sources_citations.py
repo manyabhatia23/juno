@@ -133,3 +133,35 @@ def test_gate_passes_the_same_fact_when_cited() -> None:
     gate = _gate("## Strengths\n- Revenue rose 40% to £6.5bn last year [E:ev_news].")
     assert gate["vetoes"] == []
     assert gate["verdict"] == "PASS"
+
+
+def test_no_gap_filling_rule_reaches_analysts_not_personas() -> None:
+    from agora.pipeline.persona_render import render_persona_system
+    from agora.prompting import NO_GAP_FILLING_RULE, UNTRUSTED_RULES
+    from agora.types import Persona
+    from conftest import make_profile
+
+    assert NO_GAP_FILLING_RULE == (
+        "If the evidence does not contain a fact, say the evidence does not cover it. "
+        "Never fill gaps from general knowledge."
+    )
+    assert NO_GAP_FILLING_RULE in UNTRUSTED_RULES
+    llm = FakeLLM(["# Market Brief\n\nRevenue rose [E:ev_news]."])
+    generate_brief(llm, "Dyson", [NEWS])
+    assert NO_GAP_FILLING_RULE in llm.calls[0]["prompt"]  # writer prompt
+    persona = Persona(id="p1", name="Dana Reyes", profile=make_profile("Dana Reyes"))
+    assert NO_GAP_FILLING_RULE not in render_persona_system(persona)
+
+
+def test_gate_rejects_a_claim_citing_evidence_that_does_not_exist() -> None:
+    """A FakeLLM writer that invents an evidence id is vetoed by the gate in code."""
+    brief = Brief(id="b1", company="Dyson", markdown="# Market Brief\nx [E:ev_news].")
+    invented = json.dumps({"markdown": "## Strengths\n- Market leader in Europe [E:ev_invented]."})
+    writer = FakeLLM([invented, invented])  # the writer's own corrective retry repeats it
+    deliverable = generate_deliverable(writer, "swot", brief, [], [], evidence=[NEWS])
+    assert "LINT REPORT" in writer.calls[1]["prompt"]  # first line of defence: a retry
+    assert "[E:ev_invented]" in writer.calls[1]["prompt"]
+    gate = run_gate(FakeLLM([_marketing_dims()]), deliverable, [], [], evidence=[NEWS])
+    assert gate["verdict"] == "BLOCK"
+    reasons = " ".join(v["reason"] for v in gate["vetoes"])  # type: ignore[union-attr]
+    assert "[E:ev_invented] cited but not present" in reasons
