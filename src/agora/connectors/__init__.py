@@ -13,6 +13,7 @@ from agora.connectors.github import search_github
 from agora.connectors.hackernews import search_hn
 from agora.connectors.mastodon import search_mastodon
 from agora.connectors.reddit import search_reddit
+from agora.connectors.web import search_web
 from agora.connectors.youtube import search_youtube
 
 __all__ = [
@@ -23,4 +24,5 @@ __all__ = [
     "search_bluesky",
     "search_mastodon",
     "search_youtube",
+    "search_web",
 ]

@@ -57,6 +57,7 @@ agora ingest file -p ./agora_project docs/notes.md docs/interviews.csv
 agora ingest hn -p ./agora_project --query "project management for freelancers" --limit 30 --kind all
 agora ingest reddit -p ./agora_project --query "freelancer project management" --subreddit freelance --limit 30
 agora ingest github -p ./agora_project --query "freelancer project management" --kind issues --limit 30
+agora ingest web -p ./agora_project --query "freelancer project management tools" --limit 10  # needs ANTHROPIC_API_KEY
 
 # Generate a cited market brief from the ingested evidence
 agora brief -p ./agora_project --company "Acme Task Co" --goal "evaluate a freelancer PM tool"
