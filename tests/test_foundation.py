@@ -176,3 +176,64 @@ def test_foundation_doc_ends_with_combined_sources(
     assert f"(id: {shade.id}) | upload | unrated" in tail
     assert f"(id: {rival.id}) | upload | unrated" in tail
     assert tail.count("(id: ") == 2  # each source once, though cited in two places
+
+
+def _foundation_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
+    llm = FakeLLM(
+        [
+            "# Market Brief\n\n## Overview\nThe brand sells lipstick.",
+            json.dumps({"markdown": "## Strengths\n- Loved shade range."}),
+            json.dumps({"markdown": "## Political\n- Stable."}),
+            json.dumps({"markdown": "## Brand identity\n- Playful."}),
+            _competitive(),
+        ]
+    )
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
+    return llm
+
+
+def test_foundation_reports_social_sources_skipped_without_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "demo"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    _seed_evidence(project)
+    _foundation_llm(monkeypatch)
+    argv = ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch"]
+    assert cli.main([*argv, "--no-gate"]) == 0
+    out = capsys.readouterr().out
+    assert "Social sources: ran none; skipped for missing keys Reddit, YouTube" in out
+
+
+def test_foundation_runs_reddit_and_youtube_with_keys_and_survives_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import requests
+
+    project = tmp_path / "demo"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    _seed_evidence(project)
+    _foundation_llm(monkeypatch)
+    monkeypatch.setenv("REDDIT_CLIENT_ID", "rid")
+    monkeypatch.setenv("REDDIT_CLIENT_SECRET", "rsecret")
+    monkeypatch.setenv("YOUTUBE_API_KEY", "ykey")
+    seen: dict[str, str] = {}
+
+    def fake_reddit(query: str, **kwargs):  # noqa: ANN003
+        seen["reddit"] = query
+        return [Evidence(id="", source_type="reddit_comment", text="Shade 4 is perfect.")]
+
+    def broken_youtube(query: str, **kwargs):  # noqa: ANN003
+        seen["youtube"] = query
+        raise requests.HTTPError("status 403: quotaExceeded")
+
+    monkeypatch.setattr(cli, "search_reddit_with_comments", fake_reddit)
+    monkeypatch.setattr(cli, "search_youtube_with_comments", broken_youtube)
+    argv = ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch"]
+    assert cli.main([*argv, "--query", "glossy lipstick", "--no-gate"]) == 0
+    out = capsys.readouterr().out
+    assert seen == {"reddit": "glossy lipstick", "youtube": "glossy lipstick"}
+    assert "Reddit: 0 post(s) and 1 comment(s); 1 new" in out
+    assert "YouTube failed, continuing: YouTube request failed: status 403" in out
+    assert "Social sources: ran Reddit; skipped for missing keys none" in out
+    assert "Foundation written." in out
