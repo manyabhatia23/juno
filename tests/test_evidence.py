@@ -199,9 +199,9 @@ class TestIngestPaths:
             ingest_paths([missing])
 
     def test_ingest_unsupported_extension_raises(self, tmp_path: Any) -> None:
-        path = tmp_path / "document.pdf"
-        path.write_bytes(b"%PDF-1.4")
-        with pytest.raises(ValueError, match=r"\.pdf"):
+        path = tmp_path / "picture.png"
+        path.write_bytes(b"\x89PNG")
+        with pytest.raises(ValueError, match=r"\.png"):
             ingest_paths([path])
 
     def test_ingest_multiple_paths_preserves_order(self, tmp_path: Any) -> None:
