@@ -64,9 +64,10 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
       <CalibrationBadges calibration={persona.calibration} />
 
       {persona.sources && persona.sources.total > 0 ? (
-        <span className="text-[12px] leading-[1.3] tracking-[-0.24px] text-smoke">
-          Source quality: {persona.sources.tier_mix}
-        </span>
+        <div className="flex flex-col gap-0.5 text-[12px] leading-[1.3] tracking-[-0.24px] text-smoke">
+          <span>Built from: {persona.sources.built_from}</span>
+          <span>Source quality: {persona.sources.tier_mix}</span>
+        </div>
       ) : null}
     </>
   );

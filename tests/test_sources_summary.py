@@ -75,6 +75,9 @@ def test_personas_show_reports_source_quality(
     assert cli.main(["personas", "show", "-p", str(project), "per_1"]) == 0
     out = capsys.readouterr().out
     assert "Source quality:" in out
+    assert "Built from: " in out
+    built = next(line for line in out.splitlines() if line.startswith("Built from: "))
+    assert sum(int(part.split()[0]) for part in built[12:].split(", ")) == 3
     line = next(line for line in out.splitlines() if line.startswith("Source quality:"))
     assert sum(int(part.split()[-1]) for part in line.split(":")[1].split(",")) == 3
 
@@ -91,4 +94,6 @@ def test_persona_api_carries_sources(tmp_path: Path) -> None:
     detail = client.get("/api/personas/per_1").json()["sources"]
     assert listed == detail
     assert listed["total"] == 3
+    assert sum(int(part.split()[0]) for part in listed["built_from"].split(", ")) == 3
+    assert sum(listed["by_type"].values()) == 3
     assert sum(listed["tiers"].values()) == 3
