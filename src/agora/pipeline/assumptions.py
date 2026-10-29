@@ -435,6 +435,167 @@ def render_positioning_map(positioning_map: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+BCG_GROWTH_THRESHOLD_PCT = 10.0
+BCG_SHARE_THRESHOLD = 1.0
+
+
+def _as_float(value: Any) -> float | None:
+    """Coerce a JSON number (or numeric string like ``"6.5%"``) to float."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip().rstrip("%").replace(",", ""))
+        except ValueError:
+            return None
+    return None
+
+
+def bcg_quadrant(growth_pct: float, relative_share: float) -> str:
+    """Classify a unit into a BCG quadrant from its growth and relative share.
+
+    Thresholds are the textbook defaults: 10% market growth and a relative
+    share of 1.0 (equal to the largest rival).
+
+    Parameters
+    ----------
+    growth_pct : float
+        Annual market growth in percent.
+    relative_share : float
+        The unit's share divided by its largest rival's share.
+
+    Returns
+    -------
+    str
+        ``"Star"``, ``"Cash cow"``, ``"Question mark"``, or ``"Dog"``.
+    """
+    high_growth = growth_pct >= BCG_GROWTH_THRESHOLD_PCT
+    high_share = relative_share >= BCG_SHARE_THRESHOLD
+    if high_growth and high_share:
+        return "Star"
+    if high_share:
+        return "Cash cow"
+    if high_growth:
+        return "Question mark"
+    return "Dog"
+
+
+def render_bcg(bcg: dict[str, Any]) -> str:
+    """Render a BCG growth-share table with quadrants classified in code.
+
+    Parameters
+    ----------
+    bcg : dict
+        ``{"units": [{"name", "market_growth_pct", "relative_share", "source"}]}``.
+        Units whose numbers are missing or non-numeric are listed as
+        unclassified rather than guessed.
+
+    Returns
+    -------
+    str
+        A ``## BCG Matrix`` section: a table sorted by quadrant then name, a
+        quadrant count line, and the thresholds used.
+    """
+    order = {"Star": 0, "Question mark": 1, "Cash cow": 2, "Dog": 3, "Unclassified": 4}
+    rows: list[tuple[str, str, str, str, str]] = []
+    for unit in bcg.get("units", []) or []:
+        if not isinstance(unit, dict):
+            continue
+        name = str(unit.get("name", "")).strip().replace("|", "\\|") or "Unnamed"
+        growth = _as_float(unit.get("market_growth_pct"))
+        share = _as_float(unit.get("relative_share"))
+        source = str(unit.get("source", "")).strip().replace("|", "\\|")
+        source = source or "[assumption: unsourced]"
+        if growth is None or share is None or share < 0:
+            quadrant = "Unclassified"
+            growth_text = "n/a" if growth is None else f"{growth:.1f}%"
+            share_text = "n/a" if share is None or share < 0 else f"{share:.2f}x"
+        else:
+            quadrant = bcg_quadrant(growth, share)
+            growth_text, share_text = f"{growth:.1f}%", f"{share:.2f}x"
+        rows.append((quadrant, name, growth_text, share_text, source))
+    if not rows:
+        return "## BCG Matrix\n\nNo portfolio units were provided.\n"
+    rows.sort(key=lambda row: (order[row[0]], row[1].lower()))
+    lines = [
+        "## BCG Matrix",
+        "",
+        "| Unit | Market growth | Relative share | Quadrant | Source |",
+        "|---|---|---|---|---|",
+    ]
+    lines += [f"| {n} | {g} | {r} | {q} | {src} |" for q, n, g, r, src in rows]
+    counts = {name: sum(1 for row in rows if row[0] == name) for name in order}
+    summary = ", ".join(f"{name}: {count}" for name, count in counts.items() if count)
+    lines += [
+        "",
+        f"Quadrant counts: {summary}.",
+        "",
+        f"Quadrants are computed in code: high growth means at least "
+        f"{BCG_GROWTH_THRESHOLD_PCT:.0f}% annual market growth; high share means a relative "
+        f"share of at least {BCG_SHARE_THRESHOLD:.1f}x the largest rival.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_perceptual_map(perceptual_map: dict[str, Any]) -> str:
+    """Render a perceptual map chart plus a coordinates table, in code.
+
+    Coordinates are clamped to [0, 1]; points without numeric coordinates are
+    dropped from the chart and listed as unplaced.
+
+    Parameters
+    ----------
+    perceptual_map : dict
+        ``{"x_axis", "y_axis", "points": [{"label", "x", "y", "source"}]}``.
+
+    Returns
+    -------
+    str
+        A ``## Perceptual Map`` section: a mermaid quadrant chart and a
+        markdown table of every placement with its source.
+    """
+    placed: list[dict[str, Any]] = []
+    unplaced: list[str] = []
+    for point in perceptual_map.get("points", []) or []:
+        if not isinstance(point, dict):
+            continue
+        label = str(point.get("label", "")).strip() or "Unnamed"
+        x, y = _as_float(point.get("x")), _as_float(point.get("y"))
+        if x is None or y is None:
+            unplaced.append(label)
+            continue
+        placed.append(
+            {
+                "label": label,
+                "x": min(1.0, max(0.0, x)),
+                "y": min(1.0, max(0.0, y)),
+                "source": str(point.get("source", "")).strip() or "[assumption: unsourced]",
+            }
+        )
+    x_axis = str(perceptual_map.get("x_axis", "Low to High"))
+    y_axis = str(perceptual_map.get("y_axis", "Low to High"))
+    chart = render_positioning_map({"x_axis": x_axis, "y_axis": y_axis, "points": placed})
+    lines = [
+        "## Perceptual Map",
+        "",
+        chart.rstrip(),
+        "",
+        f"| Brand | {x_axis.replace('|', '/')} (x) | {y_axis.replace('|', '/')} (y) | Source |",
+        "|---|---|---|---|",
+    ]
+    for point in placed:
+        label = point["label"].replace("|", "\\|")
+        source = point["source"].replace("|", "\\|")
+        lines.append(f"| {label} | {point['x']:.2f} | {point['y']:.2f} | {source} |")
+    if not placed:
+        lines.append("| (no placements provided) | | | |")
+    if unplaced:
+        lines += ["", "Not placed (no numeric coordinates): " + ", ".join(unplaced) + "."]
+    return "\n".join(lines) + "\n"
+
+
 def render_capability_table(capabilities: dict[str, Any]) -> str:
     """Render a competitors-by-dimensions markdown table.
 

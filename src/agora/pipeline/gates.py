@@ -52,6 +52,12 @@ GATE_PROFILE_BY_KIND: dict[str, str] = {
     "exec_memo": "consulting",
     "market_sizing": "consulting",
     "competitive_landscape": "consulting",
+    "swot": "marketing",
+    "pestle": "marketing",
+    "bcg": "marketing",
+    "perceptual_map": "marketing",
+    "ansoff": "marketing",
+    "brand_audit": "marketing",
 }
 
 _VETO_CAP = 59

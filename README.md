@@ -145,7 +145,10 @@ After a project has a brief, personas, and themes, Agora can draft research-grou
 - **Marketing kinds** (5-dimension gate): `positioning`, `messaging`, `icp`, `gtm`, `context-pack`. The CLI normalizes `context-pack` to the internal `context_pack` prompt.
 - **Consulting kinds** (7-dimension gate): `exec-memo` (a one-page Minto Pyramid Principle memo, answer first, with a code-rendered assumptions ledger), `market-sizing` (TAM/SAM/SOM with a top-down and bottom-up build triangulated against each other, arithmetic and the assumptions ledger rendered deterministically in code rather than trusted from the model), and `competitive-landscape` (a tiered competitive set, a mermaid 2x2 positioning map, a capability table, and a battlecard per Tier 1 competitor).
 
+- **Strategy frameworks** (5-dimension marketing gate, need only a brief and evidence, so they run before any personas exist): `swot`, `pestle`, `bcg`, `perceptual-map`, `ansoff`, `brand-audit`. Every claim must carry an `[E:<id>]` citation; `bcg` quadrants and the `perceptual-map` chart and coordinates table are computed and rendered in code from a JSON block the model returns, never drawn by the model.
+
 ```bash
+agora deliverable generate swot --product NAME -p proj
 agora deliverable generate positioning --product NAME -p proj
 agora deliverable generate exec-memo --product NAME -p proj
 agora deliverable generate market-sizing --product NAME -p proj
