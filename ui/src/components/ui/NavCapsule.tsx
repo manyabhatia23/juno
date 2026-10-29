@@ -12,6 +12,7 @@ const ITEMS: NavItem[] = [
   { label: 'Brief', to: '/brief' },
   { label: 'Personas', to: '/personas' },
   { label: 'Panel', to: '/panel' },
+  { label: 'Vera', to: '/vera' },
   { label: 'Studies', to: '/studies' },
   { label: 'Deliverables', to: '/deliverables' },
   { label: 'Pulse', to: '/pulse' },

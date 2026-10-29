@@ -11,6 +11,9 @@ import {
 import { useEffect, useRef } from 'react';
 import {
   api,
+  type ABTest,
+  type ABTestRequest,
+  type ABTestSummary,
   type Brief,
   type BriefSummary,
   type ChatRequest,
@@ -63,6 +66,8 @@ export const keys = {
   validation: (id: string) => ['validations', id] as const,
   savedChat: (id: string) => ['personas', id, 'chat'] as const,
   panels: ['panels'] as const,
+  abtests: ['abtests'] as const,
+  abtest: (id: string) => ['abtests', id] as const,
   jobs: ['jobs'] as const,
   job: (id: string) => ['jobs', id] as const,
 };
@@ -234,6 +239,34 @@ export function useSavedChat(personaId: string): UseQueryResult<SavedChat> {
     enabled: Boolean(personaId),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
+  });
+}
+
+export function useABTests(): UseQueryResult<ABTestSummary[]> {
+  return useQuery({
+    queryKey: keys.abtests,
+    queryFn: api.listABTests,
+    staleTime: STALE_SHORT,
+  });
+}
+
+export function useABTest(id: string | null): UseQueryResult<ABTest> {
+  return useQuery({
+    queryKey: keys.abtest(id ?? ''),
+    queryFn: () => api.getABTest(id ?? ''),
+    enabled: Boolean(id),
+    staleTime: STALE_MEDIUM,
+  });
+}
+
+export function useRunABTest(): UseMutationResult<ABTest, Error, ABTestRequest> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (req: ABTestRequest) => api.runABTest(req),
+    onSuccess: (test) => {
+      client.setQueryData(keys.abtest(test.id), test);
+      void client.invalidateQueries({ queryKey: keys.abtests });
+    },
   });
 }
 

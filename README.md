@@ -83,6 +83,12 @@ agora chat -p ./agora_project per_1a2b3c4d5e
 agora panel table -p ./agora_project --prompt "What makes you trust a beauty brand?" --rounds 2
 agora panel wall -p ./agora_project --concept "Glow that lasts from class to club."
 
+# Vera: rank 2 to 5 message variants. Every persona scores each 1-5 with a
+# reason, an objection, and would_share; mean, spread, rank, and "alienates"
+# are computed in code and written to reports/abtest_<id>.md
+agora abtest -p ./agora_project --variant "Glow that lasts" --variant "Shine on" --variant "Made for you"
+agora abtest -p ./agora_project --file variants.txt --label "Launch caption"  # blank line between variants
+
 # Run a study: interview every active persona against a discussion guide.
 # Research questions are derived from the goal and guide unless you pass a file.
 agora study run -p ./agora_project --goal "pricing sensitivity" --questions guide.txt \
@@ -221,7 +227,7 @@ It runs the brief stage (`--deep` selects the deep-brief pipeline), persona synt
 agora ui -p ./agora_project --port 8787
 ```
 
-It starts a FastAPI server that exposes the SQLite stores as a read-oriented REST API and serves a built single-page app from `ui/dist`. Screens: a dashboard (dusk-gradient hero, project stats, latest brief, recent deliverables), the brief with its deep-research trail, a persona gallery, a live persona interview chat, studies with transcripts / themes / report tabs, deliverables with a per-dimension gate scorecard, social pulse with a mentions chart and per-source table, and a run cockpit that launches pipeline jobs as background subprocesses. The Run screen and jobs API only accept the allowlisted `agora` subcommands and inject the project flag server-side.
+It starts a FastAPI server that exposes the SQLite stores as a read-oriented REST API and serves a built single-page app from `ui/dist`. Screens include Panel (a persona strip with round-table and reaction-wall modes) and Vera (variants side by side with the code-computed ranking table). Other screens: a dashboard (dusk-gradient hero, project stats, latest brief, recent deliverables), the brief with its deep-research trail, a persona gallery, a live persona interview chat, studies with transcripts / themes / report tabs, deliverables with a per-dimension gate scorecard, social pulse with a mentions chart and per-source table, and a run cockpit that launches pipeline jobs as background subprocesses. The Run screen and jobs API only accept the allowlisted `agora` subcommands and inject the project flag server-side.
 
 The interface follows the "Portal" twilight-editorial design system documented in `ui/DESIGN.md`: Playfair Display serif headlines, Inter body, a single `#007aff` accent, full-pill controls, and soft `#f7f7f7` glow-ring elevation instead of drop shadows. The frontend is Vite + React + TypeScript + Tailwind v4; build it with `cd ui && bun install && bun run build`.
 

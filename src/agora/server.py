@@ -36,9 +36,11 @@ from pydantic import BaseModel
 
 from agora.config import Config
 from agora.llm.base import LLM
+from agora.pipeline.ab_test import ab_test, render_ab_report
 from agora.pipeline.interview import chat_reply
 from agora.pipeline.panel import reaction_wall, round_table
 from agora.pipeline.readiness import readiness_label, readiness_tier
+from agora.store.ab_tests import ABTest, ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
@@ -590,6 +592,29 @@ def _panel_personas(conn: sqlite3.Connection, persona_ids: list[str]) -> list[Pe
     return personas
 
 
+class ABTestRequest(BaseModel):
+    """Request body for a Vera A/B test."""
+
+    variants: list[str]
+    persona_ids: list[str] = []
+    label: str = "A/B test"
+
+
+def _abtest_payload(test: ABTest, *, full: bool = True) -> dict[str, Any]:
+    """Serialize a stored A/B test; summaries omit the per-persona result."""
+    payload: dict[str, Any] = {
+        "id": test.id,
+        "label": test.label,
+        "variants": test.variants,
+        "persona_ids": test.persona_ids,
+        "created_at": test.created_at,
+    }
+    if full:
+        payload["result"] = test.result
+        payload["markdown"] = test.markdown
+    return payload
+
+
 class JobRequest(BaseModel):
     """Request body for launching a background pipeline job."""
 
@@ -926,6 +951,32 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error)) from error
         panel = PanelStore(conn).create("wall", body.concept, [p.id for p in personas], wall)
         return _panel_payload(panel)
+
+    # ---------------------------------------------------------------- abtest
+    @app.get("/api/abtest")
+    def abtests(conn: ConnDep) -> list[dict[str, Any]]:
+        """List saved A/B tests, newest first (summaries)."""
+        return [_abtest_payload(test, full=False) for test in ABTestStore(conn).list()]
+
+    @app.get("/api/abtest/{test_id}")
+    def abtest_detail(test_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return one saved A/B test with its result and report, or 404."""
+        test = ABTestStore(conn).get(test_id)
+        if test is None:
+            raise HTTPException(status_code=404, detail=f"A/B test not found: {test_id}")
+        return _abtest_payload(test)
+
+    @app.post("/api/abtest")
+    def abtest_run(body: ABTestRequest, conn: ConnDep) -> dict[str, Any]:
+        """Run and save an A/B test across the panel; returns the saved test."""
+        personas = _panel_personas(conn, body.persona_ids)
+        llm = build_llm(config, conn)
+        try:
+            result = ab_test(llm, personas, body.variants, label=body.label or "A/B test")
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        test = ABTestStore(conn).create(result, render_ab_report(result))
+        return _abtest_payload(test)
 
     # ---------------------------------------------------------------- studies
     @app.get("/api/studies")

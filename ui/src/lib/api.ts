@@ -180,6 +180,63 @@ export type Panel =
   | (PanelBase & { kind: 'table'; result: PanelTurn[] })
   | (PanelBase & { kind: 'wall'; result: WallResult });
 
+// Vera A/B tests (/abtest). Every number is computed server-side in code.
+export interface ABObjection {
+  persona: string;
+  text: string;
+  score: number;
+}
+
+export interface ABVariantResult {
+  letter: string;
+  text: string;
+  rank: number | null;
+  n: number;
+  mean: number | null;
+  spread: number | null;
+  share_count: number;
+  alienates: string[];
+  objections: ABObjection[];
+  reasons: ABObjection[];
+}
+
+export interface ABReadiness {
+  tier: string;
+  label: string;
+  breadth: number;
+  panel_size: number;
+  reliability: number;
+  capped: boolean;
+  cap_reason: string;
+}
+
+export interface ABResult {
+  label: string;
+  variants: { letter: string; text: string }[];
+  panel: { persona_id: string; persona_name: string }[];
+  results: ABVariantResult[];
+  readiness: ABReadiness;
+}
+
+export interface ABTestSummary {
+  id: string;
+  label: string;
+  variants: string[];
+  persona_ids: string[];
+  created_at: string;
+}
+
+export interface ABTest extends ABTestSummary {
+  result: ABResult;
+  markdown: string;
+}
+
+export interface ABTestRequest {
+  variants: string[];
+  persona_ids: string[];
+  label: string;
+}
+
 export interface PanelTableRequest {
   prompt: string;
   persona_ids: string[];
@@ -425,6 +482,10 @@ export const api = {
     post<ChatResponse>(`/personas/${encodeURIComponent(id)}/chat`, req),
   getSavedChat: (id: string): Promise<SavedChat> =>
     get<SavedChat>(`/personas/${encodeURIComponent(id)}/chat`),
+
+  listABTests: (): Promise<ABTestSummary[]> => get<ABTestSummary[]>('/abtest'),
+  getABTest: (id: string): Promise<ABTest> => get<ABTest>(`/abtest/${encodeURIComponent(id)}`),
+  runABTest: (req: ABTestRequest): Promise<ABTest> => post<ABTest>('/abtest', req),
 
   listPanels: (): Promise<Panel[]> => get<Panel[]>('/panel'),
   runPanelTable: (req: PanelTableRequest): Promise<Panel> => post<Panel>('/panel/table', req),
