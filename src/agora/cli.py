@@ -2256,6 +2256,44 @@ def _render_foundation(
     return "\n".join(lines) + "\n"
 
 
+# Smaller than a standalone ingest so foundation stays quick; run the ingest
+# commands directly for more.
+_FOUNDATION_SOCIAL_POSTS = 10
+_FOUNDATION_SOCIAL_COMMENTS = 10
+
+
+def _foundation_social(conn: sqlite3.Connection, query: str) -> None:
+    """Run Reddit and YouTube ingest when their keys are set; never fail foundation.
+
+    Each source either runs (and reports its counts), is skipped with the
+    missing key named, or fails with its error printed; foundation continues
+    in every case.
+    """
+    ran: list[str] = []
+    skipped: list[str] = []
+    runners = (
+        ("Reddit", reddit_credentials() is not None, _ingest_reddit),
+        ("YouTube", youtube_api_key() is not None, _ingest_youtube),
+    )
+    for label, configured, runner in runners:
+        if not configured:
+            skipped.append(label)
+            continue
+        print(f"  {label} ...")
+        try:
+            runner(conn, query, _FOUNDATION_SOCIAL_POSTS, _FOUNDATION_SOCIAL_COMMENTS)
+            ran.append(label)
+        except CliError as error:
+            print(f"  {label} failed, continuing: {error}")
+    print(
+        "  Social sources: ran "
+        + (", ".join(ran) or "none")
+        + "; skipped for missing keys "
+        + (", ".join(skipped) or "none")
+        + ("" if not skipped else " (see 'agora doctor')")
+    )
+
+
 def _cmd_foundation(args: argparse.Namespace) -> int:
     """Desk research in one command: web search, brief, four frameworks, one doc.
 
@@ -2282,6 +2320,7 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
             "  Skipping web search: no ANTHROPIC_API_KEY found (see 'agora doctor'). "
             "Using evidence already in the project."
         )
+    _foundation_social(conn, args.query or args.company)
     evidence_count = EvidenceStore(conn).count()
     if evidence_count == 0:
         raise CliError(
@@ -3111,7 +3150,10 @@ def build_parser() -> argparse.ArgumentParser:
     foundation_parser.add_argument("--company", required=True, help="brand or company name")
     foundation_parser.add_argument("--goal", required=True, help="campaign or research goal")
     foundation_parser.add_argument(
-        "--query", default=None, help="web search query (default: built from the company name)"
+        "--query",
+        default=None,
+        help="search query for web, Reddit and YouTube (default: built from the company "
+        "name for web, the company name itself for Reddit and YouTube)",
     )
     foundation_parser.add_argument(
         "--limit", type=int, default=10, help="max web sources (default: %(default)s)"
