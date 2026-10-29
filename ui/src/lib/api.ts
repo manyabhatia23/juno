@@ -110,16 +110,85 @@ export type ChatRole = 'moderator' | 'persona';
 export interface ChatTurn {
   role: ChatRole;
   text: string;
+  // Evidence the reply is based on (persona turns of saved chats only).
+  evidence_ids?: string[];
 }
 
 export interface ChatRequest {
   turns: ChatTurn[];
   message: string;
+  // Continue a saved conversation; omit to start a new one.
+  chat_id?: string | null;
 }
 
 export interface ChatResponse {
   reply: string;
   turns: ChatTurn[];
+  chat_id: string;
+  evidence_ids: string[];
+}
+
+// GET /personas/:id/chat: the persona's most recent saved conversation.
+export interface SavedChat {
+  chat_id: string | null;
+  turns: ChatTurn[];
+}
+
+// Panels (/panel): a round table transcript or a reaction wall.
+export type PanelKind = 'table' | 'wall';
+
+export interface PanelTurn {
+  round: number;
+  position: number;
+  persona_id: string;
+  persona_name: string;
+  text: string;
+}
+
+export interface WallReaction {
+  persona_id: string;
+  persona_name: string;
+  reaction?: string;
+  objection?: string;
+  would_share?: boolean;
+  error?: string;
+}
+
+export interface WallSummary {
+  responded: number;
+  failed: number;
+  would_share: number;
+  would_not_share: number;
+  share_rate: number | null;
+  sharers: string[];
+}
+
+export interface WallResult {
+  concept: string;
+  reactions: WallReaction[];
+  summary: WallSummary;
+}
+
+interface PanelBase {
+  id: string;
+  prompt: string;
+  persona_ids: string[];
+  created_at: string;
+}
+
+export type Panel =
+  | (PanelBase & { kind: 'table'; result: PanelTurn[] })
+  | (PanelBase & { kind: 'wall'; result: WallResult });
+
+export interface PanelTableRequest {
+  prompt: string;
+  persona_ids: string[];
+  rounds: number;
+}
+
+export interface PanelWallRequest {
+  concept: string;
+  persona_ids: string[];
 }
 
 export interface StudySummary {
@@ -354,6 +423,12 @@ export const api = {
   getPersona: (id: string): Promise<Persona> => get<Persona>(`/personas/${encodeURIComponent(id)}`),
   chat: (id: string, req: ChatRequest): Promise<ChatResponse> =>
     post<ChatResponse>(`/personas/${encodeURIComponent(id)}/chat`, req),
+  getSavedChat: (id: string): Promise<SavedChat> =>
+    get<SavedChat>(`/personas/${encodeURIComponent(id)}/chat`),
+
+  listPanels: (): Promise<Panel[]> => get<Panel[]>('/panel'),
+  runPanelTable: (req: PanelTableRequest): Promise<Panel> => post<Panel>('/panel/table', req),
+  runPanelWall: (req: PanelWallRequest): Promise<Panel> => post<Panel>('/panel/wall', req),
   getPrimeStatus: (): Promise<PrimeStatus> => get<PrimeStatus>('/personas/prime'),
   prime: (): Promise<PrimeStatus> => post<PrimeStatus>('/personas/prime', {}),
 
