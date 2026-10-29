@@ -206,7 +206,13 @@ def search_reddit(
         )
 
     token = _fetch_app_token(client_id, client_secret)
+    return _search_posts(token, query, subreddit=subreddit, limit=limit, sort=sort, t=t)
 
+
+def _search_posts(
+    token: str, query: str, *, subreddit: str | None, limit: int, sort: str, t: str
+) -> list[Evidence]:
+    """Run one authenticated search and map the posts to Evidence."""
     path = _SUBREDDIT_SEARCH_PATH.format(subreddit=subreddit) if subreddit else _SEARCH_PATH
     url = f"{_OAUTH_BASE}{path}"
     params: dict[str, Any] = {
@@ -233,4 +239,110 @@ def search_reddit(
         evidence = _post_to_evidence(child.get("data", {}))
         if evidence is not None:
             items.append(evidence)
+    return items
+
+
+_COMMENTS_PATH = "/comments/{post_id}"
+
+
+def _comment_to_evidence(comment: dict[str, Any], post: Evidence) -> Evidence | None:
+    """Convert one top-level ``t1`` comment into a ``reddit_comment`` row."""
+    body = _clean_text(comment.get("body") or "")
+    if not body or body in _DELETED_MARKERS:
+        return None
+    permalink = comment.get("permalink") or ""
+    return Evidence(
+        id="",
+        source_type="reddit_comment",
+        text=body,
+        url=f"https://www.reddit.com{permalink}" if permalink else post.url,
+        title=f"Comment on: {post.title}" if post.title else None,
+        author_kind="community",
+        license_tier="yellow",
+        meta={
+            "subreddit": comment.get("subreddit") or post.meta.get("subreddit"),
+            "score": comment.get("score"),
+            "permalink": permalink or None,
+            "post_url": post.url,
+            "post_title": post.title,
+            "created_utc": comment.get("created_utc"),
+            "id": comment.get("id"),
+        },
+    )
+
+
+def fetch_post_comments(token: str, post: Evidence, *, limit: int = 10) -> list[Evidence]:
+    """Fetch up to ``limit`` top-level comments on one post, top-scored first.
+
+    Parameters
+    ----------
+    token : str
+        App-only bearer token from :func:`_fetch_app_token`.
+    post : Evidence
+        A ``reddit`` row from the search (``meta["id"]`` is the post id).
+    limit : int, optional
+        Maximum top-level comments, by default 10.
+
+    Returns
+    -------
+    list of Evidence
+        ``reddit_comment`` rows (yellow tier) with subreddit, score and
+        permalink in ``meta``. Deleted or removed comments are skipped.
+
+    Raises
+    ------
+    requests.HTTPError
+        If the comments endpoint answers with a non-200 status.
+    """
+    post_id = post.meta.get("id")
+    if not post_id or limit < 1:
+        return []
+    response = requests.get(
+        f"{_OAUTH_BASE}{_COMMENTS_PATH.format(post_id=post_id)}",
+        params={"limit": limit, "depth": 1, "sort": "top"},
+        headers={"Authorization": f"Bearer {token}", "User-Agent": _USER_AGENT},
+        timeout=30,
+    )
+    if response.status_code != 200:
+        raise requests.HTTPError(
+            f"Reddit comments request failed with status {response.status_code}: {response.text}"
+        )
+    payload = response.json()
+    listing = payload[1] if isinstance(payload, list) and len(payload) > 1 else {}
+    items: list[Evidence] = []
+    for child in listing.get("data", {}).get("children", []):
+        if child.get("kind") != "t1":  # "more" stubs and anything else
+            continue
+        evidence = _comment_to_evidence(child.get("data", {}), post)
+        if evidence is not None:
+            items.append(evidence)
+        if len(items) >= limit:
+            break
+    return items
+
+
+def search_reddit_with_comments(
+    query: str,
+    *,
+    client_id: str,
+    client_secret: str,
+    subreddit: str | None = None,
+    limit: int = 30,
+    comments: int = 10,
+    sort: str = "top",
+    t: str = "month",
+) -> list[Evidence]:
+    """Search posts, then add each post's top ``comments`` comments as rows.
+
+    One token request, one search request, then one comments request per post.
+    Raises ``ValueError`` before any request when credentials are missing.
+    """
+    if not client_id or not client_secret:
+        raise ValueError("Reddit search requires REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET")
+    token = _fetch_app_token(client_id, client_secret)
+    posts = _search_posts(token, query, subreddit=subreddit, limit=limit, sort=sort, t=t)
+    items: list[Evidence] = []
+    for post in posts:
+        items.append(post)
+        items.extend(fetch_post_comments(token, post, limit=comments))
     return items
