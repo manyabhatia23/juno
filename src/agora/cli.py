@@ -25,12 +25,12 @@ from pathlib import Path
 
 import requests
 
-from agora.config import Config
+from agora.config import Config, env_file_candidates
 from agora.connectors.files import ingest_paths
 from agora.connectors.github import search_github
 from agora.connectors.hackernews import search_hn
 from agora.connectors.reddit import search_reddit
-from agora.llm import LLMError, make_llm
+from agora.llm import LLMError, backend_name, make_llm
 from agora.llm.base import LLM
 from agora.parallel import parallel_map
 from agora.pipeline.analysis import (
@@ -1247,6 +1247,78 @@ def _cmd_study_followup(args: argparse.Namespace) -> int:
     return 0
 
 
+_DOCTOR_ROLES = ("respondent", "moderator", "analyst", "writer")
+
+
+def _anthropic_installed() -> bool:
+    """Return True if the ``anthropic`` package can be imported."""
+    try:
+        import anthropic  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    """Print a plain-language health check of the LLM setup; never prints a key.
+
+    Works whether or not the project exists yet, and makes no LLM call.
+    """
+    import shutil
+
+    project = Path(args.project).expanduser()
+    key_in_shell = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    config = Config.load(project)
+    key_found = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    env_files = [path for path in env_file_candidates(project) if path.is_file()]
+    installed = _anthropic_installed()
+    backend = backend_name()
+
+    print("Agora doctor")
+    print("")
+    if project.exists():
+        print(f"Project folder:     {project} (found)")
+    else:
+        print(f"Project folder:     {project} (not created yet; 'agora init' or")
+        print("                    'agora foundation' will create it)")
+    if key_found:
+        where = "terminal environment" if key_in_shell else "a .env file"
+        print(f"Anthropic API key:  found (from {where}; not shown)")
+    else:
+        print("Anthropic API key:  not found")
+    if env_files:
+        print("Settings files:     " + ", ".join(str(path) for path in env_files))
+    print(f"anthropic package:  {'installed' if installed else 'not installed'}")
+    print("")
+    if backend == "anthropic-api":
+        print("LLM backend:        Anthropic API (uses your API credits)")
+        print("")
+        print("Model per role:")
+        for role in _DOCTOR_ROLES:
+            print(f"  {role:<11} {config.api_model_for(role)}")
+    else:
+        claude_path = shutil.which(config.claude_bin)
+        print("LLM backend:        Claude Code CLI (uses your Claude subscription)")
+        print(
+            f"Claude CLI:         {claude_path or 'NOT FOUND on PATH'}"
+            + ("" if claude_path else " (install Claude Code, or add an API key)")
+        )
+        print("")
+        print("Model per role:")
+        for role in _DOCTOR_ROLES:
+            print(f"  {role:<11} {config.model_for(role)}")
+    print("")
+    if backend == "claude-cli" and key_found and not installed:
+        print('Next step: the key is set but the anthropic package is missing. Run:')
+        print('  pip install "agora[api]"')
+    elif backend == "claude-cli" and not key_found:
+        print("To use API credits instead: put ANTHROPIC_API_KEY=sk-ant-... in a file")
+        print("named .env in the agora folder or the project folder.")
+    else:
+        print("All set.")
+    return 0
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     """Print counts across every store in the project."""
     config, conn = _open(args.project)
@@ -1754,6 +1826,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="agora", description="Agent-based market research.")
     parser.set_defaults(func=_require_subcommand(parser))
     commands = parser.add_subparsers(dest="command")
+
+    # doctor
+    doctor_parser = commands.add_parser(
+        "doctor", parents=[common], help="check which AI backend and models will be used"
+    )
+    doctor_parser.set_defaults(func=_cmd_doctor)
 
     # init
     init_parser = commands.add_parser("init", parents=[common], help="create a new project")
