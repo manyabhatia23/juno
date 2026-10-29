@@ -32,7 +32,7 @@ from typing import Any
 from agora.llm.base import LLM, LLMError
 from agora.pipeline.interview import _respondent_system
 from agora.pipeline.readiness import readiness_label, readiness_tier
-from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.prompting import RESPONDENT_RULES, fence_data, render_prompt
 from agora.types import Persona
 
 MIN_VARIANTS = 2
@@ -93,7 +93,7 @@ def _elicit(
     """Ask one persona to rate every variant; return valid ratings by letter."""
     prompt = render_prompt(
         "ab_test_rating",
-        untrusted_rules=UNTRUSTED_RULES,
+        untrusted_rules=RESPONDENT_RULES,
         n=str(len(variants)),
         variants=_render_variants(variants, order),
     )
