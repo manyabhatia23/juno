@@ -17,6 +17,7 @@ import pytest
 
 from agora.config import Config
 from agora.llm import AnthropicClient, ClaudeCLI, make_llm
+from agora.llm.api_client import LLMTruncatedError
 from agora.llm.base import LLM, LLMError
 
 
@@ -31,8 +32,9 @@ class _TextBlock:
 class _Response:
     """Minimal stand-in for a Messages.create response object."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, stop_reason: str = "end_turn") -> None:
         self.content = [_TextBlock(text)]
+        self.stop_reason = stop_reason
 
 
 def _make_fake_anthropic(
@@ -69,7 +71,10 @@ def _make_fake_anthropic(
                 err = state["errors"].pop(0)
                 if err is not None:
                     raise err
-            return _Response(state["responses"].pop(0))
+            response = state["responses"].pop(0)
+            if isinstance(response, _Response):
+                return response
+            return _Response(response)
 
     class Anthropic:
         def __init__(self, **kwargs: Any) -> None:
@@ -250,3 +255,30 @@ def test_empty_response_raises_after_retries(tmp_path, monkeypatch: pytest.Monke
     with pytest.raises(LLMError):
         client.complete("p")
     assert len(module._state["calls"]) == 3  # type: ignore[attr-defined]
+
+
+def test_requests_leave_room_for_thinking(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """max_tokens leaves headroom: thinking tokens share the output budget."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    module = _make_fake_anthropic(responses=["ok"])
+    _install_fake(monkeypatch, module)
+
+    AnthropicClient(_config(tmp_path, cache=False)).complete("p")
+    assert module._state["calls"][0]["max_tokens"] == 16000  # type: ignore[attr-defined]
+
+
+def test_truncated_response_fails_fast_and_is_not_cached(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, conn: sqlite3.Connection
+) -> None:
+    """A max_tokens stop raises a clear error with no retry and no cache row."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    cut_off = _Response('{"markdown":"## Governing Thought\\n\\nDyson', stop_reason="max_tokens")
+    module = _make_fake_anthropic(responses=[cut_off, "never reached"])
+    _install_fake(monkeypatch, module)
+    monkeypatch.setattr("agora.llm.api_client.time.sleep", lambda s: None)
+
+    client = AnthropicClient(_config(tmp_path), conn=conn)
+    with pytest.raises(LLMTruncatedError, match="cut off"):
+        client.complete_json("write a long deliverable", role="writer")
+    assert len(module._state["calls"]) == 1  # type: ignore[attr-defined]
+    assert conn.execute("SELECT COUNT(*) FROM llm_cache").fetchone()[0] == 0
