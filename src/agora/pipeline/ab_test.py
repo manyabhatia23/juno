@@ -40,8 +40,9 @@ MAX_VARIANTS = 5
 ALIENATE_MAX_SCORE = 2
 SINGLE_PASS_CAP = "moderate"
 SINGLE_PASS_CAP_REASON = (
-    "Capped at Moderate: each persona rated the variants once, so this run cannot "
-    "show whether the ranking would hold if the panel were asked again."
+    "A single-pass test can reach at most Moderate: each persona rated the variants "
+    "once, so this run cannot show whether the ranking would hold if the panel were "
+    "asked again."
 )
 _TRUE_STRINGS = {"true", "yes", "y", "1"}
 
@@ -248,3 +249,110 @@ def ab_test(
         "results": results,
         "readiness": readiness,
     }
+
+
+AB_LIMITATIONS_MD = """## Limitations
+
+This is a relative ranking of the variants by a synthetic panel of AI personas,
+not a prediction of how any variant will perform in the market. Scores show how
+these simulated consumers compared the options side by side; they do not
+forecast click-through, conversion, sales, or share of voice, and a gap of a few
+tenths of a point between means is within what re-asking the same panel could
+change. Synthetic respondents also tend to compress extreme opinions toward the
+middle and can drift toward agreeable answers. Use this to choose which variants
+are worth a real test with real people, not to pick a winner outright.
+"""
+
+
+def _cell(text: str) -> str:
+    """Escape a value for a markdown table cell."""
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def _short(text: str, limit: int = 60) -> str:
+    """Single-line preview of a variant for the ranking table."""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 3].rstrip() + "..."
+
+
+def _fmt(value: float | None, digits: int = 2) -> str:
+    return "n/a" if value is None else f"{value:.{digits}f}"
+
+
+def render_ab_report(result: dict[str, Any]) -> str:
+    """Render an A/B test result as markdown, entirely in code.
+
+    Parameters
+    ----------
+    result : dict
+        The value returned by :func:`ab_test`.
+
+    Returns
+    -------
+    str
+        A report with a ranking table, a section per variant (its text, every
+        objection, and who it alienates), the decision-readiness line with the
+        single-pass cap explained, and the mandatory limitations paragraph.
+    """
+    readiness = result["readiness"]
+    panel_size = readiness["panel_size"]
+    responded = readiness["breadth"]
+    lines = [
+        f"# {result['label']}",
+        "",
+        f"{len(result['variants'])} variants rated by {responded} of {panel_size} "
+        "synthetic persona(s), each scoring every variant from 1 (puts me off) to "
+        "5 (I would act on it). All figures below are computed in code from those scores.",
+        "",
+        "## Ranking",
+        "",
+        "| Rank | Variant | Mean | Spread | Ratings | Would share | Alienates |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for row in result["results"]:
+        rank = row["rank"] if row["rank"] is not None else "unranked"
+        alienates = ", ".join(row["alienates"]) or "none"
+        lines.append(
+            f"| {rank} | {row['letter']}: {_cell(_short(row['text']))} | {_fmt(row['mean'])} | "
+            f"{_fmt(row['spread'])} | {row['n']} | {row['share_count']} of {row['n']} | "
+            f"{_cell(alienates)} |"
+        )
+    lines += [
+        "",
+        "Spread is the standard deviation of the scores: higher means the panel "
+        "disagreed more. Ties in mean are ranked by lower spread. A persona "
+        f"\"alienated\" by a variant scored it {ALIENATE_MAX_SCORE} or below.",
+        "",
+        f"**Decision-readiness:** {readiness['label']} ({responded} of {panel_size} "
+        f"persona(s) gave usable ratings). {readiness['cap_reason']}",
+    ]
+    failed = [r["persona_name"] for r in result["responses"] if not r["ratings"]]
+    if failed:
+        lines += [
+            "",
+            f"No usable ratings from: {', '.join(failed)}. They are left out of every figure.",
+        ]
+
+    for row in result["results"]:
+        lines += ["", f"## Variant {row['letter']}", ""]
+        lines += [f"> {line}" if line else ">" for line in row["text"].splitlines()]
+        lines += [
+            "",
+            f"Mean {_fmt(row['mean'])}, spread {_fmt(row['spread'])}, "
+            f"{row['share_count']} of {row['n']} would share.",
+            "",
+            "**Objections**",
+            "",
+        ]
+        if row["objections"]:
+            lines += [
+                f"- {item['persona']} (score {item['score']}): {item['text']}"
+                for item in sorted(row["objections"], key=lambda item: item["score"])
+            ]
+        else:
+            lines.append("- None recorded.")
+        if row["alienates"]:
+            lines += ["", f"**Alienates:** {', '.join(row['alienates'])}."]
+
+    lines += ["", AB_LIMITATIONS_MD.strip(), ""]
+    return "\n".join(lines)
