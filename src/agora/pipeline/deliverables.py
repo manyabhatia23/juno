@@ -48,7 +48,35 @@ KINDS: tuple[str, ...] = (
     "exec_memo",
     "market_sizing",
     "competitive_landscape",
+    "swot",
+    "pestle",
+    "bcg",
+    "perceptual_map",
+    "ansoff",
+    "brand_audit",
 )
+
+# Strategy frameworks drafted from desk research alone (brief plus evidence),
+# so they can run before any persona or study exists. Gated on the marketing
+# profile; BCG and perceptual map tables are rendered in code from JSON.
+FRAMEWORK_KINDS: tuple[str, ...] = (
+    "swot",
+    "pestle",
+    "bcg",
+    "perceptual_map",
+    "ansoff",
+    "brand_audit",
+)
+
+FRAMEWORK_LIMITATIONS_MD = """## Limitations
+
+This framework was drafted by an AI model from the brief and the evidence rows it
+cites; it is desk research, not primary research. Every `[E:<id>]` tag points to
+a stored evidence row so each claim can be checked against its source. Claims
+marked `[assumption: ...]` and any "Not evidenced" gaps need validation before
+they inform a high-stakes decision. Numbers in code-rendered tables are only as
+good as the sources cited beside them.
+"""
 
 # Which research inputs each deliverable kind requires before it can be drafted.
 _REQUIRED_CONTEXT: dict[str, tuple[str, ...]] = {
@@ -60,6 +88,7 @@ _REQUIRED_CONTEXT: dict[str, tuple[str, ...]] = {
     "exec_memo": ("brief", "personas", "themes"),
     "market_sizing": ("brief", "personas", "themes", "evidence"),
     "competitive_landscape": ("brief", "personas", "themes", "evidence"),
+    **{kind: ("brief", "evidence") for kind in FRAMEWORK_KINDS},
 }
 
 _REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
@@ -77,6 +106,12 @@ _REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
         "battlecards",
         "assumptions",
     ),
+    "swot": ("markdown",),
+    "pestle": ("markdown",),
+    "bcg": ("markdown", "bcg"),
+    "perceptual_map": ("markdown", "perceptual_map"),
+    "ansoff": ("markdown",),
+    "brand_audit": ("markdown",),
 }
 
 _MAX_QUOTES_PER_THEME = 3
@@ -270,6 +305,14 @@ def _assemble_structured(
             markdown += "\n\n## Assumptions Ledger\n\n" + assumptions.render_ledger(
                 assumptions_data, trust_by_id=trust_by_id
             )
+    elif kind == "bcg":
+        bcg_data = written.get("bcg", {})
+        markdown += "\n\n" + assumptions.render_bcg(bcg_data if isinstance(bcg_data, dict) else {})
+    elif kind == "perceptual_map":
+        map_data = written.get("perceptual_map", {})
+        markdown += "\n\n" + assumptions.render_perceptual_map(
+            map_data if isinstance(map_data, dict) else {}
+        )
     return markdown
 
 
@@ -467,6 +510,11 @@ def generate_deliverable(
         if kind in _CONSULTING_KINDS and isinstance(payload, dict):
             assembled = _assemble_structured(kind, payload, base_markdown, trust_by_id=trust_map)
             return _append_evidence_map(assembled, evidence, themes, personas)
+        if kind in FRAMEWORK_KINDS:
+            assembled = base_markdown
+            if isinstance(payload, dict):
+                assembled = _assemble_structured(kind, payload, base_markdown)
+            return _append_evidence_map(assembled, evidence, themes, personas)
         return base_markdown
 
     def _lint(text: str) -> list[str]:
@@ -517,6 +565,10 @@ def generate_deliverable(
                 "assumption to validate, not a confirmed fact."
             )
         markdown = f"{markdown}\n\n{limitations}\n"
+    elif kind in FRAMEWORK_KINDS:
+        basis_note = provenance.evidence_basis_note(evidence)
+        markdown += f"\n\n## Evidence Basis\n\n{basis_note}\n"
+        markdown = f"{markdown}\n\n{FRAMEWORK_LIMITATIONS_MD.strip()}\n"
     else:
         markdown = f"{markdown}\n\n{LIMITATIONS_MD.strip()}\n"
 

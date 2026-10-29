@@ -32,7 +32,7 @@ def _deliverable() -> Deliverable:
 
 
 def test_kinds_contract_is_exact() -> None:
-    """The public KINDS tuple matches the shared contract (8 kinds)."""
+    """The public KINDS tuple matches the shared contract (14 kinds)."""
     assert KINDS == (
         "positioning",
         "messaging",
@@ -42,6 +42,12 @@ def test_kinds_contract_is_exact() -> None:
         "exec_memo",
         "market_sizing",
         "competitive_landscape",
+        "swot",
+        "pestle",
+        "bcg",
+        "perceptual_map",
+        "ansoff",
+        "brand_audit",
     )
 
 
