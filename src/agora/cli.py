@@ -31,6 +31,7 @@ from agora.connectors.github import search_github
 from agora.connectors.hackernews import search_hn
 from agora.connectors.reddit import search_reddit
 from agora.connectors.web import search_web, web_search_requirements_error
+from agora.connectors.youtube import search_youtube_with_comments
 from agora.llm import LLMError, backend_name, make_llm
 from agora.llm.base import LLM
 from agora.parallel import parallel_map
@@ -70,7 +71,7 @@ from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
 from agora.sources.check import check_sources
 from agora.sources.citations import cited_evidence_ids, render_sources
-from agora.sources.keys import source_key_status
+from agora.sources.keys import SOURCE_KEYS, source_key_status, youtube_api_key
 from agora.sources.quality import (
     apply_quality_policy,
     domain_of,
@@ -828,6 +829,46 @@ def _cmd_ingest_reddit(args: argparse.Namespace) -> int:
     inserted = store.add(items)
     total = store.count()
     print(f"Ingested {inserted} new evidence item(s) from {len(items)} hits; {total} total.")
+    return 0
+
+
+def _missing_keys_message(name: str) -> str:
+    """Plain message naming the missing env vars for a source and how to get them."""
+    source = next(item for item in SOURCE_KEYS if item.name == name)
+    return (
+        f"{source.label} needs {' and '.join(source.env_vars)} in a .env file in the agora "
+        f"folder or the project folder. How to get it: {source.how_to}. "
+        "Check with 'agora doctor'."
+    )
+
+
+def _ingest_youtube(conn: sqlite3.Connection, query: str, limit: int, comments: int) -> int:
+    """Search YouTube (videos plus top comments), store results, return rows inserted."""
+    api_key = youtube_api_key()
+    if api_key is None:
+        raise CliError(_missing_keys_message("youtube"))
+    try:
+        items = search_youtube_with_comments(
+            query, api_key=api_key, limit=limit, comments=comments
+        )
+    except requests.RequestException as error:
+        raise CliError(f"YouTube request failed: {error}") from error
+    store = EvidenceStore(conn)
+    inserted = store.add(items)
+    videos = sum(1 for item in items if item.source_type == "youtube")
+    print(
+        f"YouTube: {videos} video(s) and {len(items) - videos} comment(s); "
+        f"{inserted} new. {store.count()} evidence item(s) in the project."
+    )
+    return inserted
+
+
+def _cmd_ingest_youtube(args: argparse.Namespace) -> int:
+    """Ingest YouTube videos matching a query plus their top comments."""
+    if args.limit < 1 or args.comments < 0:
+        raise CliError("--limit must be at least 1 and --comments at least 0")
+    _, conn = _open(args.project)
+    _ingest_youtube(conn, args.query, args.limit, args.comments)
     return 0
 
 
@@ -2523,6 +2564,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--limit", type=int, default=30, help="max hits (default: %(default)s)"
     )
     ingest_reddit.set_defaults(func=_cmd_ingest_reddit)
+
+    ingest_youtube = ingest_sub.add_parser(
+        "youtube", parents=[common], help="ingest YouTube videos and their top comments"
+    )
+    ingest_youtube.add_argument("--query", required=True, help="search query")
+    ingest_youtube.add_argument(
+        "--limit", type=int, default=10, help="max videos (default: %(default)s)"
+    )
+    ingest_youtube.add_argument(
+        "--comments", type=int, default=20, help="top comments per video (default: %(default)s)"
+    )
+    ingest_youtube.set_defaults(func=_cmd_ingest_youtube)
 
     ingest_github = ingest_sub.add_parser("github", parents=[common], help="ingest a GitHub search")
     ingest_github.add_argument("--query", required=True, help="search query")
