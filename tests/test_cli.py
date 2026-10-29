@@ -1618,38 +1618,50 @@ def test_social_pulse_happy_path(
     assert str(out_path) in out
 
 
-def test_social_pulse_reddit_without_creds_exits_one(
+def test_social_pulse_skips_named_sources_without_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Naming reddit in --sources without credentials exits 1 with the OAuth requirement."""
+    """Naming reddit/youtube without keys skips them with a notice; the run continues."""
     project = tmp_path / "proj"
     _init(project)
-    monkeypatch.delenv("REDDIT_CLIENT_ID", raising=False)
-    monkeypatch.delenv("REDDIT_CLIENT_SECRET", raising=False)
+    captured: dict = {}
 
-    def unexpected_call(*args, **kwargs):
-        raise AssertionError("run_social_pulse should not be called without reddit creds")
+    def fake_run_social_pulse(llm, evidence_store, query, **kwargs):
+        captured.update(kwargs)
+        return _fake_social_pulse(query=query, total_deduped=3, directional=True)
 
-    monkeypatch.setattr(cli, "run_social_pulse", unexpected_call)
+    monkeypatch.setattr(cli, "run_social_pulse", fake_run_social_pulse)
     _set_llm(monkeypatch, [])
+    argv = ["social", "pulse", "--query", "acme", "-p", str(project), "--no-digest"]
 
-    exit_code = cli.main(
-        [
-            "social",
-            "pulse",
-            "--query",
-            "acme widgets",
-            "--sources",
-            "hackernews,reddit",
-            "-p",
-            str(project),
-        ]
-    )
+    assert cli.main([*argv, "--sources", "hackernews,reddit,youtube"]) == 0
+    out = capsys.readouterr().out
+    assert "Skipping reddit: REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET not set" in out
+    assert "Skipping youtube: YOUTUBE_API_KEY not set" in out
+    assert captured["sources"] == ["hackernews"]
 
-    assert exit_code == 1
-    err = capsys.readouterr().err
-    assert "REDDIT_CLIENT_ID" in err
-    assert "REDDIT_CLIENT_SECRET" in err
+    assert cli.main([*argv, "--sources", "reddit"]) == 1
+    assert "no sources left to search" in capsys.readouterr().err
+
+
+def test_social_pulse_adds_keyed_sources_to_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "proj"
+    _init(project)
+    monkeypatch.setenv("YOUTUBE_API_KEY", "ykey")
+    captured: dict = {}
+
+    def fake_run_social_pulse(llm, evidence_store, query, **kwargs):
+        captured.update(kwargs)
+        return _fake_social_pulse(query=query, total_deduped=3, directional=True)
+
+    monkeypatch.setattr(cli, "run_social_pulse", fake_run_social_pulse)
+    argv = ["social", "pulse", "--query", "acme", "-p", str(project), "--no-digest"]
+    assert cli.main(argv) == 0
+    assert "Adding youtube automatically (keys found)." in capsys.readouterr().out
+    assert captured["youtube_api_key"] == "ykey"
+    assert captured["reddit_client_id"] is None
 
 
 def test_social_pulse_no_digest_skips_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

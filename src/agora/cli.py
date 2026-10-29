@@ -73,6 +73,7 @@ from agora.sources.check import check_sources
 from agora.sources.citations import cited_evidence_ids, render_sources
 from agora.sources.keys import (
     SOURCE_KEYS,
+    missing_vars,
     reddit_credentials,
     source_key_status,
     youtube_api_key,
@@ -2398,31 +2399,40 @@ def _cmd_social_pulse(args: argparse.Namespace) -> int:
     Credentials for Reddit (``REDDIT_CLIENT_ID``/``REDDIT_CLIENT_SECRET``),
     YouTube (``YOUTUBE_API_KEY``), and Bluesky's authenticated fallback
     (``BLUESKY_HANDLE``/``BLUESKY_APP_PASSWORD``) are read from the process
-    environment. Reddit and YouTube require an approved app / API key to
-    reach at all; naming either in ``--sources`` without its credentials is
-    a :class:`CliError` rather than a silent skip. ``--no-digest`` skips
-    building an LLM entirely, so the run makes zero LLM calls.
+    environment. Reddit and YouTube join the run automatically when their
+    keys are set; naming either in ``--sources`` without its keys prints a
+    skip notice naming the missing variables and the run continues with the
+    other sources. ``--no-digest`` skips building an LLM entirely, so the run
+    makes zero LLM calls.
     """
     config, conn = _open(args.project)
     evidence_store = EvidenceStore(conn)
 
     sources = [part.strip() for part in args.sources.split(",") if part.strip()]
-    reddit_client_id = os.environ.get("REDDIT_CLIENT_ID")
-    reddit_client_secret = os.environ.get("REDDIT_CLIENT_SECRET")
-    youtube_api_key = os.environ.get("YOUTUBE_API_KEY")
+    credentials = reddit_credentials()
+    reddit_client_id, reddit_client_secret = credentials or (None, None)
+    youtube_key = youtube_api_key()
     bluesky_handle = os.environ.get("BLUESKY_HANDLE")
     bluesky_app_password = os.environ.get("BLUESKY_APP_PASSWORD")
 
-    if "reddit" in sources and not (reddit_client_id and reddit_client_secret):
+    for name, configured in (("reddit", credentials is not None), ("youtube", bool(youtube_key))):
+        if name in sources and not configured:
+            sources.remove(name)
+            missing = " and ".join(
+                missing_vars(next(item for item in SOURCE_KEYS if item.name == name))
+            )
+            print(f"Skipping {name}: {missing} not set (see 'agora doctor').")
+    if not sources:
         raise CliError(
-            "reddit requires REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET (Reddit's "
-            "Responsible Builder Policy requires an approved OAuth app; unauthenticated "
-            "access is dead) - set both env vars, or drop reddit from --sources"
+            "no sources left to search; add hackernews, bluesky or mastodon to --sources"
         )
-    if "youtube" in sources and not youtube_api_key:
-        raise CliError(
-            "youtube requires YOUTUBE_API_KEY - set the env var, or drop youtube from --sources"
-        )
+    auto = [
+        name
+        for name, configured in (("reddit", credentials), ("youtube", youtube_key))
+        if configured and name not in sources
+    ]
+    if auto:
+        print(f"Adding {', '.join(auto)} automatically (keys found).")
 
     llm = None if args.no_digest else build_llm(config, conn)
 
@@ -2439,7 +2449,7 @@ def _cmd_social_pulse(args: argparse.Namespace) -> int:
         per_source_limit=args.limit,
         reddit_client_id=reddit_client_id,
         reddit_client_secret=reddit_client_secret,
-        youtube_api_key=youtube_api_key,
+        youtube_api_key=youtube_key,
         bluesky_handle=bluesky_handle,
         bluesky_app_password=bluesky_app_password,
         skip_digest=args.no_digest,
@@ -3039,7 +3049,8 @@ def build_parser() -> argparse.ArgumentParser:
     social_pulse.add_argument(
         "--sources",
         default=",".join(DEFAULT_SOURCES),
-        help="comma-separated source list (default: %(default)s)",
+        help="comma-separated source list (default: %(default)s, plus reddit and youtube "
+        "when their keys are set; a named source without its keys is skipped)",
     )
     social_pulse.add_argument(
         "--limit", type=int, default=100, help="max mentions per source (default: %(default)s)"
