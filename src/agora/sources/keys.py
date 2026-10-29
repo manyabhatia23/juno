@@ -40,6 +40,17 @@ SOURCE_KEYS: tuple[SourceKeys, ...] = (
             "Credentials -> create an API key"
         ),
     ),
+    SourceKeys(
+        name="instagram",
+        label="Instagram",
+        env_vars=("INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_USER_ID"),
+        how_to=(
+            "your own Professional account only: developers.facebook.com -> create app -> "
+            "add the Instagram product -> Graph API Explorer -> generate a token with "
+            "instagram_basic, instagram_manage_comments, instagram_manage_insights -> "
+            "exchange it for a long-lived token (see docs/WHAT_TO_UPLOAD.md)"
+        ),
+    ),
 )
 
 SOURCE_KEY_VARS: tuple[str, ...] = tuple(var for source in SOURCE_KEYS for var in source.env_vars)
@@ -70,3 +81,9 @@ def youtube_api_key() -> str | None:
     """Return ``YOUTUBE_API_KEY`` when set, else ``None``."""
     return _env("YOUTUBE_API_KEY")
 
+
+
+def instagram_credentials() -> tuple[str, str] | None:
+    """Return ``(access_token, user_id)`` when both are set, else ``None``."""
+    token, user_id = _env("INSTAGRAM_ACCESS_TOKEN"), _env("INSTAGRAM_USER_ID")
+    return (token, user_id) if token and user_id else None

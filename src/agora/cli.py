@@ -29,6 +29,7 @@ from agora.config import Config, env_file_candidates
 from agora.connectors.files import ingest_paths
 from agora.connectors.github import search_github
 from agora.connectors.hackernews import search_hn
+from agora.connectors.instagram import fetch_own_media
 from agora.connectors.reddit import search_reddit_with_comments
 from agora.connectors.web import search_web, web_search_requirements_error
 from agora.connectors.youtube import search_youtube_with_comments
@@ -73,6 +74,7 @@ from agora.sources.check import check_sources
 from agora.sources.citations import cited_evidence_ids, render_sources
 from agora.sources.keys import (
     SOURCE_KEYS,
+    instagram_credentials,
     missing_vars,
     reddit_credentials,
     source_key_status,
@@ -904,6 +906,36 @@ def _cmd_ingest_youtube(args: argparse.Namespace) -> int:
         raise CliError("--limit must be at least 1 and --comments at least 0")
     _, conn = _open(args.project)
     _ingest_youtube(conn, args.query, args.limit, args.comments)
+    return 0
+
+
+def _cmd_ingest_instagram(args: argparse.Namespace) -> int:
+    """Ingest the connected Instagram account's own posts, comments and insights."""
+    if not args.mine:
+        raise CliError(
+            "Agora reads only your own Instagram account; run with --mine. "
+            "It never reads hashtags or other users."
+        )
+    if args.limit < 1 or args.comments < 0:
+        raise CliError("--limit must be at least 1 and --comments at least 0")
+    credentials = instagram_credentials()
+    if credentials is None:
+        raise CliError(_missing_keys_message("instagram"))
+    _, conn = _open(args.project)
+    try:
+        items = fetch_own_media(
+            *credentials, limit=args.limit, comments=args.comments, insights=args.insights
+        )
+    except requests.RequestException as error:
+        raise CliError(f"Instagram request failed: {error}") from error
+    store = EvidenceStore(conn)
+    inserted = store.add(items)
+    posts = sum(1 for item in items if item.source_type == "instagram_post")
+    print(
+        f"Instagram (your account): {posts} post(s) and {len(items) - posts} comment(s)"
+        f"{' with insights' if args.insights else ''}; {inserted} new. "
+        f"{store.count()} evidence item(s) in the project."
+    )
     return 0
 
 
@@ -2666,6 +2698,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--comments", type=int, default=20, help="top comments per video (default: %(default)s)"
     )
     ingest_youtube.set_defaults(func=_cmd_ingest_youtube)
+
+    ingest_instagram = ingest_sub.add_parser(
+        "instagram",
+        parents=[common],
+        help="ingest your own Instagram Professional account (posts, comments, insights)",
+    )
+    ingest_instagram.add_argument(
+        "--mine",
+        action="store_true",
+        help="read the account connected in .env (the only mode: never hashtags or other users)",
+    )
+    ingest_instagram.add_argument(
+        "--limit", type=int, default=25, help="latest posts to read (default: %(default)s)"
+    )
+    ingest_instagram.add_argument(
+        "--comments", type=int, default=20, help="comments per post (default: %(default)s)"
+    )
+    ingest_instagram.add_argument(
+        "--insights", action="store_true", help="add reach, saves and shares per post"
+    )
+    ingest_instagram.set_defaults(func=_cmd_ingest_instagram)
 
     ingest_github = ingest_sub.add_parser("github", parents=[common], help="ingest a GitHub search")
     ingest_github.add_argument("--query", required=True, help="search query")

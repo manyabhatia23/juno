@@ -2,9 +2,10 @@
 
 This is the only code path in Agora that touches a social API without being
 asked to ingest something. Each check is one tiny request (a Reddit token, one
-YouTube search result, one Bluesky post, one Mastodon status) and none of them
-call the Anthropic API, so they cost no credits. Unconfigured sources are
-reported as skipped and make no request.
+YouTube search result, the connected Instagram account's name, one Bluesky
+post, one Mastodon status) and none of them call the Anthropic API, so they
+cost no credits. Unconfigured sources are reported as skipped and make no
+request.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 
 import requests
 
-from agora.sources.keys import reddit_credentials, youtube_api_key
+from agora.sources.keys import instagram_credentials, reddit_credentials, youtube_api_key
 
 _YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 
@@ -66,9 +67,20 @@ def _check_mastodon() -> str | None:
     return "public hashtag timeline answered"
 
 
+def _check_instagram() -> str | None:
+    credentials = instagram_credentials()
+    if credentials is None:
+        return None
+    from agora.connectors.instagram import fetch_account
+
+    account = fetch_account(*credentials)
+    return f"connected to @{account.get('username') or account.get('id')}"
+
+
 CHECKS: tuple[tuple[str, Callable[[], str | None]], ...] = (
     ("reddit", _check_reddit),
     ("youtube", _check_youtube),
+    ("instagram", _check_instagram),
     ("bluesky", _check_bluesky),
     ("mastodon", _check_mastodon),
 )

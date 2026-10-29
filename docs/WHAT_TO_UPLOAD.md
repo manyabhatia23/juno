@@ -58,3 +58,22 @@ Research reports, sales decks, brand guidelines, interview notes and old campaig
 - Collect data from websites we are not permitted to, or read other people's accounts.
 - Keep your files anywhere but your project folder, or share them with anyone other than the AI provider that processes the cleaned-up text.
 - Store customers' names, emails, phone numbers or addresses.
+
+## For the agency: connecting a client's own Instagram account
+
+Use this only for the client's own **Professional** (business or creator) Instagram account, linked to a Facebook Page. Agora reads that one account: its posts, the comments on them, and, if you ask, each post's reach, saves and shares. It never searches hashtags, never reads other accounts, and never posts or replies.
+
+1. At **developers.facebook.com**, create an app (type **Business**) and add the **Instagram** product.
+2. Open **Tools → Graph API Explorer**, choose your app, and generate a user token with the permissions **instagram_basic**, **instagram_manage_comments**, **instagram_manage_insights** and **pages_show_list**. Log in as someone who manages the client's Facebook Page.
+3. Swap the short-lived token (valid about an hour) for a long-lived one (about 60 days): in the **Access Token Debugger**, open the token and click **Extend Access Token**.
+4. Find the account's Instagram user id: in Graph API Explorer, run `me/accounts?fields=instagram_business_account`. The number under `instagram_business_account` is the id.
+5. Put both in the `.env` file in the agora folder:
+
+   ```
+   INSTAGRAM_ACCESS_TOKEN=...the long-lived token...
+   INSTAGRAM_USER_ID=...the id...
+   ```
+
+6. Check with `agora doctor --check-sources` (it should say `connected to @youraccount`), then run `agora ingest instagram -p <project> --mine --insights`.
+
+The token expires after about 60 days; repeat step 3 to renew it. Treat it like a password: it lives only in `.env`, which is never committed to git, and Agora never prints it.
