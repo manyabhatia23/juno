@@ -8,7 +8,11 @@ version = "0.1.0"
 description = "Agent-based market research: grounded personas, synthetic interviews, consolidated reports. Claude CLI native."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["requests>=2.31", "python-dotenv>=1.0"]
+dependencies = [
+    "requests>=2.31",
+    "python-dotenv>=1.0",
+    "markitdown[docx,pdf,pptx,xlsx]>=0.1",
+]
 
 [project.scripts]
 agora = "agora.cli:main"
@@ -20,6 +24,7 @@ dev = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
     "httpx>=0.27",
+    "python-docx>=1.1",
 ]
 ui = ["fastapi>=0.110", "uvicorn>=0.29"]
 api = ["anthropic>=0.40"]

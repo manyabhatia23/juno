@@ -168,3 +168,15 @@ Principle") are used as general concepts, not copied expression.
 
 Reference clones used during development live under .vendor/ and are not
 distributed.
+
+## Runtime dependencies (used as libraries, not adapted)
+
+These packages are installed as dependencies and called through their public
+APIs; no source is copied into this repository. Licences checked before adding.
+
+| Package | Licence | Used for |
+|---|---|---|
+| microsoft/markitdown | MIT | converting `.docx`, `.pdf`, `.pptx`, `.xlsx` uploads to markdown for evidence ingestion (`agora.connectors.files`) |
+| theskumar/python-dotenv | BSD-3-Clause | loading `ANTHROPIC_API_KEY` and other settings from `.env` files (`agora.config`) |
+| anthropics/anthropic-sdk-python | MIT | Messages API client and the web search server tool (`agora.llm.api_client`, `agora.connectors.web`) |
+| python-openxml/python-docx | MIT | test fixtures only (dev extra): building sample `.docx` files |

@@ -53,7 +53,7 @@ Every subcommand takes `-p/--project DIR` (default `./agora_project`); the proje
 agora init -p ./agora_project
 
 # Ingest evidence
-agora ingest file -p ./agora_project docs/notes.md docs/interviews.csv
+agora ingest file -p ./agora_project docs/notes.md docs/interviews.csv docs/survey.xlsx docs/deck.pptx docs/report.pdf
 agora ingest hn -p ./agora_project --query "project management for freelancers" --limit 30 --kind all
 agora ingest reddit -p ./agora_project --query "freelancer project management" --subreddit freelance --limit 30
 agora ingest github -p ./agora_project --query "freelancer project management" --kind issues --limit 30
