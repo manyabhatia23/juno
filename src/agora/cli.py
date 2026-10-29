@@ -1838,6 +1838,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
     print(f"Project:     {config.project_dir}")
     print(f"Evidence:    {evidence}")
     if evidence:
+        print(f"  sources:   {summary['built_from']}")
         print(f"  quality:   {summary['tier_mix']}")
     print(f"Briefs:      {briefs}")
     print(f"Personas:    {len(personas)}" + (f" ({status_summary})" if status_summary else ""))
