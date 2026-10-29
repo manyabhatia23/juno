@@ -902,11 +902,34 @@ def quantification_coverage(
     tuple[int, int]
         ``(traceable_count, total_count)`` over unique normalized quantities.
     """
+    credited = _credit_quantities(markdown, ledger_values)
+    total = len(credited)
+    tagged = sum(1 for is_credited, _ in credited.values() if is_credited)
+    return (tagged, total)
+
+
+def uncited_quantities(markdown: str, *, ledger_values: Sequence[str] = ()) -> list[str]:
+    """Return the figures in ``markdown`` that carry no citation, as first written.
+
+    Uses exactly the scan rules of :func:`quantification_coverage`, so table
+    rows, blockquotes, bare years and version-like tokens never count.
+    """
+    return [
+        token
+        for is_credited, token in _credit_quantities(markdown, ledger_values).values()
+        if not is_credited
+    ]
+
+
+def _credit_quantities(
+    markdown: str, ledger_values: Sequence[str]
+) -> dict[str, tuple[bool, str]]:
+    """Map each normalized quantity to (credited anywhere, first token as written)."""
     ledger_norm: set[str] = set()
     for value in ledger_values:
         ledger_norm |= _extract_numbers(str(value))
 
-    credited: dict[str, bool] = {}
+    credited: dict[str, tuple[bool, str]] = {}
     for unit in _iter_scan_units(markdown):
         tags = parse_citation_tags(unit)
         has_tag = _has_grounding_tag(tags)
@@ -930,11 +953,9 @@ def quantification_coverage(
                 if len(tail) == 2 and tail[0] == "." and tail[1].isdigit():
                     continue
             crediting = has_tag or norm in ledger_norm
-            credited[norm] = credited.get(norm, False) or crediting
-
-    total = len(credited)
-    tagged = sum(1 for value in credited.values() if value)
-    return (tagged, total)
+            previous, first_token = credited.get(norm, (False, token.strip()))
+            credited[norm] = (previous or crediting, first_token)
+    return credited
 
 
 def lint_artifact(

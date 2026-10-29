@@ -16,7 +16,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from agora.llm.base import LLM
-from agora.pipeline.assumptions import quantification_coverage, validate_citations
+from agora.pipeline.assumptions import (
+    quantification_coverage,
+    uncited_quantities,
+    validate_citations,
+)
 from agora.pipeline.brief import format_evidence_snippets
 from agora.pipeline.deliverables import render_personas, render_themes
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
@@ -274,6 +278,23 @@ def run_gate(
                 dimensions["grounding"]["veto_reason"] = reason
         if not any(v.get("dimension") == "grounding" for v in vetoes):
             vetoes.append({"dimension": "grounding", "reason": reason})
+
+    # Code-owned grounding veto for uncited figures (marketing profile; the
+    # consulting profile scores the same scan as quantification_coverage): a
+    # number, percentage or amount stated with no citation in its sentence is
+    # a claim of fact the evidence does not back.
+    if profile != "consulting":
+        uncited = uncited_quantities(deliverable.markdown)
+        if uncited:
+            shown = ", ".join(uncited[:3])
+            reason = f"uncited figure(s): {shown} stated with no citation in the same sentence"
+            if "grounding" in dimensions:
+                dimensions["grounding"]["veto"] = True
+                existing = str(dimensions["grounding"].get("veto_reason", "")).strip()
+                if not existing or existing == "no reason given":
+                    dimensions["grounding"]["veto_reason"] = reason
+            if not any(v.get("dimension") == "grounding" for v in vetoes):
+                vetoes.append({"dimension": "grounding", "reason": reason})
 
     scores = [
         value
