@@ -15,8 +15,8 @@ from pathlib import Path
 
 DEFAULT_MODELS: dict[str, str] = {
     "default": "sonnet",
-    "respondent": "sonnet",
-    "moderator": "sonnet",
+    "respondent": "haiku",
+    "moderator": "haiku",
     "analyst": "sonnet",
     "writer": "sonnet",
 }

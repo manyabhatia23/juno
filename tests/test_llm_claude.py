@@ -60,7 +60,7 @@ def test_complete_success_parses_envelope(tmp_path, monkeypatch: pytest.MonkeyPa
     assert result == "hello there"
     assert len(calls) == 1
     args = calls[0]
-    assert "--model" in args and "sonnet" in args
+    assert "--model" in args and "haiku" in args
     assert "--append-system-prompt" in args and "be brief" in args
     assert "--strict-mcp-config" in args
     assert "--tools" in args
