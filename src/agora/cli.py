@@ -44,6 +44,12 @@ from agora.pipeline.analysis import (
 )
 from agora.pipeline.brief import MAX_BRIEF_EVIDENCE, BriefFormatError, generate_brief
 from agora.pipeline.calibration import calibrate
+from agora.pipeline.creative import (
+    MAX_CONCEPTS,
+    concept_variant_text,
+    generate_concepts,
+    pick_phrases,
+)
 from agora.pipeline.deep_brief import InsufficientEvidenceError, run_deep_brief
 from agora.pipeline.deliverables import (
     _REQUIRED_CONTEXT,
@@ -64,6 +70,7 @@ from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
 from agora.store.ab_tests import ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
+from agora.store.concepts import ConceptStore
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
@@ -1162,16 +1169,24 @@ def _read_variant_file(path: str) -> list[str]:
 
 def _cmd_abtest(args: argparse.Namespace) -> int:
     """Test 2 to 5 message variants against the persona panel (Vera)."""
+    config, conn = _open(args.project)
     variants = list(args.variants or [])
     if args.file:
         variants.extend(_read_variant_file(args.file))
+    concept_store = ConceptStore(conn)
+    for concept_id in args.concepts or []:
+        concept = concept_store.get(concept_id)
+        if concept is None:
+            raise CliError(
+                f"concept not found: {concept_id} (run 'agora concepts list' to see ids)"
+            )
+        variants.append(concept_variant_text(concept))
     if not MIN_VARIANTS <= len(variants) <= MAX_VARIANTS:
         raise CliError(
             f"give between {MIN_VARIANTS} and {MAX_VARIANTS} variants, for example: "
             'agora abtest -p PROJECT --variant "First idea" --variant "Second idea" '
             f"(you gave {len(variants)})"
         )
-    config, conn = _open(args.project)
     personas = _resolve_personas(PersonaStore(conn), args.personas)
     llm = build_llm(config, conn)
     print(f"Asking {len(personas)} persona(s) to rate {len(variants)} variants ...")
@@ -1270,6 +1285,66 @@ def _cmd_language_list(args: argparse.Namespace) -> int:
         print(f'{phrase["id"]}  [{phrase["sentiment"]}, {segment}]')
         print(f'    "{phrase["text"]}"  (from {phrase["evidence_id"]})')
     print(f"\n{len(phrases)} phrase(s).")
+    return 0
+
+
+def _print_concept(concept: dict, phrases_by_id: dict[str, dict]) -> None:
+    """Print one concept readably."""
+    print(f"{concept['id']}  [{concept['format']}]")
+    print(_wrap(f"Hook: {concept['hook']}"))
+    print(_wrap(f"Caption: {concept['caption']}"))
+    if concept.get("visual"):
+        print(_wrap(f"Visual: {concept['visual']}"))
+    for phrase_id in concept.get("phrase_ids", []):
+        phrase = phrases_by_id.get(phrase_id)
+        if phrase:
+            print(_wrap(f'Uses consumer phrase: "{phrase["text"]}"'))
+
+
+def _cmd_concepts_generate(args: argparse.Namespace) -> int:
+    """Draft Instagram concepts for one persona from the latest brief (Nora)."""
+    if not 1 <= args.n <= MAX_CONCEPTS:
+        raise CliError(f"-n must be between 1 and {MAX_CONCEPTS}")
+    config, conn = _open(args.project)
+    persona = PersonaStore(conn).get(args.persona)
+    if persona is None:
+        raise CliError(
+            f"persona not found: {args.persona} (run 'agora personas list' to see persona ids)"
+        )
+    brief = _resolve_brief(conn, None)
+    bank = LanguageStore(conn).list()
+    offered = pick_phrases(bank, persona)
+    llm = build_llm(config, conn)
+    print(f"Writing {args.n} concept(s) for {persona.name} ...")
+    concepts = generate_concepts(llm, persona, brief, offered, n=args.n)
+    if not concepts:
+        raise CliError("the writer returned no usable concepts; try again")
+    saved = ConceptStore(conn).save_many(persona.id, brief.id, concepts)
+    phrases_by_id = {p["id"]: p for p in offered}
+    for concept in saved:
+        print()
+        _print_concept(concept, phrases_by_id)
+    print()
+    if not bank:
+        print("Tip: build a language bank first ('agora language build') so concepts can "
+              "reuse real consumer phrases.")
+    ids = " ".join(f"--concept {c['id']}" for c in saved[:3])
+    print(f"Test them with: agora abtest -p {args.project} {ids}")
+    return 0
+
+
+def _cmd_concepts_list(args: argparse.Namespace) -> int:
+    """List saved concepts, optionally for one persona."""
+    _, conn = _open(args.project)
+    concepts = ConceptStore(conn).list(args.persona)
+    if not concepts:
+        print("No concepts yet. Create some with 'agora concepts generate --persona ID'.")
+        return 0
+    phrases_by_id = {p["id"]: p for p in LanguageStore(conn).list()}
+    for concept in concepts:
+        _print_concept(concept, phrases_by_id)
+        print()
+    print(f"{len(concepts)} concept(s).")
     return 0
 
 
@@ -2503,6 +2578,22 @@ def build_parser() -> argparse.ArgumentParser:
     language_list.add_argument("--limit", type=int, default=None, help="max phrases to show")
     language_list.set_defaults(func=_cmd_language_list)
 
+    # concepts (Nora)
+    concepts_parser = commands.add_parser("concepts", help="Instagram campaign concepts")
+    concepts_parser.set_defaults(func=_require_subcommand(concepts_parser))
+    concepts_sub = concepts_parser.add_subparsers(dest="concepts_command")
+    concepts_generate = concepts_sub.add_parser(
+        "generate", parents=[common], help="draft concepts aimed at one persona"
+    )
+    concepts_generate.add_argument("--persona", required=True, help="target persona id")
+    concepts_generate.add_argument(
+        "-n", type=int, default=5, help="number of concepts (default: %(default)s)"
+    )
+    concepts_generate.set_defaults(func=_cmd_concepts_generate)
+    concepts_list = concepts_sub.add_parser("list", parents=[common], help="list saved concepts")
+    concepts_list.add_argument("--persona", default=None, help="only this persona's concepts")
+    concepts_list.set_defaults(func=_cmd_concepts_list)
+
     # abtest (Vera)
     abtest_parser = commands.add_parser(
         "abtest", parents=[common], help="rank 2 to 5 message variants with the persona panel"
@@ -2516,6 +2607,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     abtest_parser.add_argument(
         "--file", default=None, help="file with one variant per blank-line-separated block"
+    )
+    abtest_parser.add_argument(
+        "--concept",
+        action="append",
+        dest="concepts",
+        default=None,
+        help="a saved concept id to test (hook plus caption); repeatable",
     )
     abtest_parser.add_argument("--label", default="A/B test", help="a name for this test")
     abtest_parser.add_argument(

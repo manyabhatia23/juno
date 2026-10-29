@@ -83,6 +83,13 @@ agora chat -p ./agora_project per_1a2b3c4d5e
 agora panel table -p ./agora_project --prompt "What makes you trust a beauty brand?" --rounds 2
 agora panel wall -p ./agora_project --concept "Glow that lasts from class to club."
 
+# Nora: a language bank of verbatim consumer phrases (5-20 words, guarded
+# against their source evidence), then Instagram concepts aimed at one persona
+agora language build -p ./agora_project
+agora language list -p ./agora_project --sentiment negative
+agora concepts generate -p ./agora_project --persona per_1a2b3c4d5e -n 5
+agora abtest -p ./agora_project --concept cpt_aaa --concept cpt_bbb   # test concepts by id
+
 # Vera: rank 2 to 5 message variants. Every persona scores each 1-5 with a
 # reason, an objection, and would_share; mean, spread, rank, and "alienates"
 # are computed in code and written to reports/abtest_<id>.md

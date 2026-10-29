@@ -176,6 +176,18 @@ CREATE TABLE IF NOT EXISTS language_phrases(
   created_at TEXT NOT NULL,
   UNIQUE (evidence_id, norm)
 );
+CREATE TABLE IF NOT EXISTS concepts(
+  id TEXT PRIMARY KEY,
+  persona_id TEXT NOT NULL,
+  brief_id TEXT NOT NULL,
+  hook TEXT NOT NULL,
+  caption TEXT NOT NULL,
+  visual TEXT NOT NULL DEFAULT '',
+  format TEXT NOT NULL,
+  phrase_ids TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_concepts_persona ON concepts(persona_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_panels_kind ON panels(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_chats_persona ON chats(persona_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_social_pulses_query ON social_pulses(query);
