@@ -81,6 +81,16 @@ export interface PersonaSummary {
   occupation: string | null;
   age: number | null;
   calibration: Calibration | null;
+  sources: PersonaSources | null;
+}
+
+// What a persona was built from, counted in code (GET /personas).
+export interface PersonaSources {
+  total: number;
+  by_type: Record<string, number>;
+  tiers: Record<string, number>;
+  built_from: string;
+  tier_mix: string;
 }
 
 export interface Persona extends PersonaSummary {
