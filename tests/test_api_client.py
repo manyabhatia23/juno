@@ -149,7 +149,7 @@ def test_complete_returns_text_and_writes_cache(
     assert result == "hello world"
     row = conn.execute("SELECT model, response FROM llm_cache").fetchone()
     assert row["response"] == "hello world"
-    assert row["model"] == "claude-sonnet-4-5"
+    assert row["model"] == "claude-sonnet-5-5"
 
     # System prompt is sent as a cached ephemeral block.
     system_blocks = module._state["calls"][0]["system"]  # type: ignore[attr-defined]
@@ -178,7 +178,7 @@ def test_alias_maps_to_api_model_id(tmp_path, monkeypatch: pytest.MonkeyPatch) -
     client.complete("p3", role="moderator")  # haiku
 
     models = [call["model"] for call in module._state["calls"]]  # type: ignore[attr-defined]
-    assert models == ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"]
+    assert models == ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"]
 
 
 def test_api_model_override_from_config(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
