@@ -55,7 +55,11 @@ agora init -p ./agora_project
 # Ingest evidence
 agora ingest file -p ./agora_project docs/notes.md docs/interviews.csv docs/survey.xlsx docs/deck.pptx docs/report.pdf
 agora ingest hn -p ./agora_project --query "project management for freelancers" --limit 30 --kind all
-agora ingest reddit -p ./agora_project --query "freelancer project management" --subreddit freelance --limit 30
+# Client exports (Instagram download, Meta Business Suite, Amazon reviews, Shopify, Zendesk/Intercom,
+# Typeform/Google Forms) are recognised and tagged; see docs/WHAT_TO_UPLOAD.md for the client checklist
+agora ingest file -p ./agora_project exports/comments.json exports/amazon_reviews.csv
+agora ingest reddit -p ./agora_project --query "freelancer project management" --subreddit freelance --limit 30 --comments 10  # needs REDDIT_CLIENT_ID/SECRET
+agora ingest youtube -p ./agora_project --query "freelancer project management" --limit 10 --comments 20  # needs YOUTUBE_API_KEY
 agora ingest github -p ./agora_project --query "freelancer project management" --kind issues --limit 30
 agora ingest web -p ./agora_project --query "freelancer project management tools" --limit 10  # needs ANTHROPIC_API_KEY
 
