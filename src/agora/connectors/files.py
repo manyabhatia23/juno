@@ -1,7 +1,9 @@
 """Local file ingestion into :class:`agora.types.Evidence` items.
 
 Supports plain text (``.txt``, ``.md``), CSV (``.csv``, one evidence item per
-data row), and office/PDF documents (``.docx``, ``.pdf``, ``.pptx``,
+data row; common client exports are recognised and tagged by
+:mod:`agora.connectors.exports`), Instagram data-download JSON, and office/PDF
+documents (``.docx``, ``.pdf``, ``.pptx``,
 ``.xlsx``), which Microsoft ``markitdown`` (MIT) converts to markdown before
 they take the plain-text path.
 
@@ -19,12 +21,20 @@ import zipfile
 from collections.abc import Iterable
 from pathlib import Path
 
+from agora.connectors.exports import (
+    csv_rows_to_evidence,
+    detect_csv_format,
+    ingest_instagram_json,
+)
 from agora.types import Evidence
 
 _TEXT_EXTENSIONS = {".txt", ".md"}
 _CSV_EXTENSIONS = {".csv"}
+_JSON_EXTENSIONS = {".json"}
 _DOCUMENT_EXTENSIONS = {".docx", ".pdf", ".pptx", ".xlsx"}
-SUPPORTED_EXTENSIONS = _TEXT_EXTENSIONS | _CSV_EXTENSIONS | _DOCUMENT_EXTENSIONS
+SUPPORTED_EXTENSIONS = (
+    _TEXT_EXTENSIONS | _CSV_EXTENSIONS | _JSON_EXTENSIONS | _DOCUMENT_EXTENSIONS
+)
 
 MAX_CHUNK_CHARS = 800
 
@@ -181,10 +191,14 @@ def _ingest_csv_file(path: Path) -> list[Evidence]:
         One evidence item per data row, with ``text`` rendered as
         ``column: value`` lines.
     """
-    with path.open(encoding="utf-8", newline="") as handle:
+    with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         fieldnames = list(reader.fieldnames) if reader.fieldnames else []
         rows = list(reader)
+
+    export = detect_csv_format(path, fieldnames)
+    if export is not None:
+        return csv_rows_to_evidence(path, export, rows)
 
     items: list[Evidence] = []
     for row_idx, row in enumerate(rows):
@@ -246,6 +260,14 @@ def ingest_paths(paths: Iterable[str | Path]) -> list[Evidence]:
             items.extend(_ingest_text_file(path))
         elif suffix in _CSV_EXTENSIONS:
             items.extend(_ingest_csv_file(path))
+        elif suffix in _JSON_EXTENSIONS:
+            exported = ingest_instagram_json(path)
+            if exported is None:
+                raise ValueError(
+                    f"{path.name}: the only .json files Agora reads are from an Instagram "
+                    "data download (comments.json, posts_1.json, messages/.../message_1.json)"
+                )
+            items.extend(exported)
         elif suffix in _DOCUMENT_EXTENSIONS:
             items.extend(_ingest_document(path))
         else:
