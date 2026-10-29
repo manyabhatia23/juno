@@ -34,6 +34,7 @@ from agora.connectors.web import search_web, web_search_requirements_error
 from agora.llm import LLMError, backend_name, make_llm
 from agora.llm.base import LLM
 from agora.parallel import parallel_map
+from agora.pipeline.ab_test import MAX_VARIANTS, MIN_VARIANTS, ab_test, render_ab_report
 from agora.pipeline.analysis import (
     code_transcripts,
     derive_followup_guide,
@@ -60,6 +61,7 @@ from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
+from agora.store.ab_tests import ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
@@ -1144,6 +1146,68 @@ def _cmd_panel_wall(args: argparse.Namespace) -> int:
     print("This is a synthetic panel: treat it as a hypothesis, not a forecast.")
     print(f"Saved as panel {panel.id}.")
     return 0
+
+
+def _read_variant_file(path: str) -> list[str]:
+    """Read variants from a file: one variant per blank-line-separated block."""
+    try:
+        text = Path(path).expanduser().read_text(encoding="utf-8")
+    except OSError as error:
+        raise CliError(f"cannot read variants file {path}: {error}") from error
+    blocks = re.split(r"\n\s*\n", text.replace("\r\n", "\n"))
+    return [block.strip() for block in blocks if block.strip()]
+
+
+def _cmd_abtest(args: argparse.Namespace) -> int:
+    """Test 2 to 5 message variants against the persona panel (Vera)."""
+    variants = list(args.variants or [])
+    if args.file:
+        variants.extend(_read_variant_file(args.file))
+    if not MIN_VARIANTS <= len(variants) <= MAX_VARIANTS:
+        raise CliError(
+            f"give between {MIN_VARIANTS} and {MAX_VARIANTS} variants, for example: "
+            'agora abtest -p PROJECT --variant "First idea" --variant "Second idea" '
+            f"(you gave {len(variants)})"
+        )
+    config, conn = _open(args.project)
+    personas = _resolve_personas(PersonaStore(conn), args.personas)
+    llm = build_llm(config, conn)
+    print(f"Asking {len(personas)} persona(s) to rate {len(variants)} variants ...")
+    try:
+        result = ab_test(llm, personas, variants, label=args.label)
+    except ValueError as error:
+        raise CliError(str(error)) from error
+    markdown = render_ab_report(result)
+    test = ABTestStore(conn).create(result, markdown)
+    out_dir = Path(config.project_dir) / "reports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"abtest_{test.id}.md"
+    out_path.write_text(markdown, encoding="utf-8")
+
+    print()
+    for row in result["results"]:
+        rank = f"#{row['rank']}" if row["rank"] is not None else "unranked"
+        mean = "n/a" if row["mean"] is None else f"{row['mean']:.2f}"
+        print(f"{rank:<9} Variant {row['letter']}  average {mean} of 5")
+        print(_wrap(_short_variant(row["text"]), indent="          "))
+        if row["alienates"]:
+            print(f"          Turns off: {', '.join(row['alienates'])}")
+    readiness = result["readiness"]
+    print()
+    print(f"Decision-readiness: {readiness['label']}. {readiness['cap_reason']}")
+    print(
+        "This ranks the variants against each other for a synthetic panel; "
+        "it does not predict real-world results."
+    )
+    print(f"Full report (objections per variant): {out_path}")
+    print(f"Saved as test {test.id}.")
+    return 0
+
+
+def _short_variant(text: str, limit: int = 80) -> str:
+    """One-line preview of a variant for terminal output."""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 3].rstrip() + "..."
 
 
 _RESUME_PREVIEW_TURNS = 4
@@ -2348,6 +2412,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--personas", default="active", help="'active' or comma-separated persona ids"
     )
     panel_wall.set_defaults(func=_cmd_panel_wall)
+
+    # abtest (Vera)
+    abtest_parser = commands.add_parser(
+        "abtest", parents=[common], help="rank 2 to 5 message variants with the persona panel"
+    )
+    abtest_parser.add_argument(
+        "--variant",
+        action="append",
+        dest="variants",
+        default=None,
+        help="a variant to test (repeat for each, 2 to 5 in total)",
+    )
+    abtest_parser.add_argument(
+        "--file", default=None, help="file with one variant per blank-line-separated block"
+    )
+    abtest_parser.add_argument("--label", default="A/B test", help="a name for this test")
+    abtest_parser.add_argument(
+        "--personas", default="active", help="'active' or comma-separated persona ids"
+    )
+    abtest_parser.set_defaults(func=_cmd_abtest)
 
     # study
     study_parser = commands.add_parser("study", help="run studies and reports")
