@@ -162,3 +162,52 @@ def render_tiers() -> str:
         lines.append("")
     lines.append(f"Any other domain is '{UNRATED}' and is kept. The brand's own site is official.")
     return "\n".join(lines)
+
+
+# Fewer than this many non-reference sources lets Wikipedia-style pages through.
+MIN_SOURCES_BEFORE_REFERENCE = 3
+
+
+def apply_quality_policy(
+    items: Iterable[Any], *, brand: str | None = None
+) -> tuple[list[Any], list[tuple[Any, str]]]:
+    """Tag each item's tier, drop ``low``, and keep ``reference`` only as a last resort.
+
+    Every kept item gets ``meta["tier"]``. ``reference`` items survive only
+    when fewer than ``MIN_SOURCES_BEFORE_REFERENCE`` other sources remain, and
+    are then marked ``meta["last_resort"] = True``.
+
+    Parameters
+    ----------
+    items : iterable
+        Evidence items (anything with ``url``, ``source_type`` and ``meta``).
+    brand : str or None, optional
+        Company name, so the brand's own site is graded ``official``.
+
+    Returns
+    -------
+    tuple of (list, list)
+        The kept items, and ``(item, reason)`` pairs for every dropped item.
+    """
+    kept: list[Any] = []
+    references: list[Any] = []
+    dropped: list[tuple[Any, str]] = []
+    for item in items:
+        tier = evidence_tier(item, brand=brand)
+        item.meta = {**(item.meta or {}), "tier": tier}
+        if tier == "low":
+            dropped.append((item, "low-quality site"))
+        elif tier == "reference":
+            references.append(item)
+        else:
+            kept.append(item)
+    if len(kept) < MIN_SOURCES_BEFORE_REFERENCE:
+        for item in references:
+            item.meta["last_resort"] = True
+            kept.append(item)
+    else:
+        dropped.extend(
+            (item, f"reference site, not needed ({len(kept)} other sources found)")
+            for item in references
+        )
+    return kept, dropped

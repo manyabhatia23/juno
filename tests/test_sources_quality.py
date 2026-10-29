@@ -87,3 +87,75 @@ def test_sources_tiers_command_prints_every_tier(capsys: pytest.CaptureFixture[s
         assert f"{tier}:" in out
     assert "trustpilot.com" in out
     assert "tiers.json" in out
+
+
+def _ev(url: str) -> Evidence:
+    return Evidence(id="", source_type="web", text=f"text from {url}", url=url, title=url)
+
+
+def test_policy_drops_low_and_keeps_reference_only_as_last_resort() -> None:
+    from agora.sources.quality import apply_quality_policy
+
+    few = [
+        _ev("https://www.reuters.com/a"),
+        _ev("https://www.marketing91.com/listicle"),
+        _ev("https://en.wikipedia.org/wiki/Dyson"),
+    ]
+    kept, dropped = apply_quality_policy(few)
+    assert [domain_of(e.url) for e in kept] == ["reuters.com", "en.wikipedia.org"]
+    assert kept[1].meta == {"tier": "reference", "last_resort": True}
+    assert kept[0].meta == {"tier": "news"}
+    assert [(domain_of(e.url), why) for e, why in dropped] == [
+        ("marketing91.com", "low-quality site")
+    ]
+
+    plenty = [
+        _ev("https://www.reuters.com/a"),
+        _ev("https://www.ft.com/b"),
+        _ev("https://uk.trustpilot.com/review/x"),
+        _ev("https://en.wikipedia.org/wiki/Dyson"),
+    ]
+    kept, dropped = apply_quality_policy(plenty)
+    assert len(kept) == 3
+    assert "reference site, not needed" in dropped[0][1]
+
+
+def test_web_prompt_asks_for_reputable_sources_and_names_what_to_avoid() -> None:
+    from agora.connectors.web import _PROMPT
+
+    assert "primary and reputable sources" in _PROMPT
+    for avoid in ("content farms", "SEO listicles", "gossip", "anonymous blogs"):
+        assert avoid in _PROMPT
+
+
+def test_ingest_web_logs_drops_and_stores_tiers(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys
+
+    from tests.test_api_client import _make_fake_anthropic
+
+    from agora.store.db import connect
+    from agora.store.evidence import EvidenceStore
+
+    project = tmp_path / "proj"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setitem(sys.modules, "anthropic", _make_fake_anthropic())
+    results = [
+        _ev("https://www.dyson.co.uk/hair"),
+        _ev("https://www.reuters.com/a"),
+        _ev("https://www.ft.com/b"),
+        _ev("https://www.marketing91.com/listicle"),
+        _ev("https://en.wikipedia.org/wiki/Dyson"),
+    ]
+    monkeypatch.setattr(cli, "search_web", lambda query, *, limit, model: results)
+    argv = ["ingest", "web", "-p", str(project), "--query", "dyson", "--company", "Dyson"]
+    assert cli.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "found 5 cited source(s); kept 3" in out
+    assert "dropped marketing91.com: low-quality site" in out
+    assert "dropped en.wikipedia.org: reference site, not needed" in out
+    assert "source quality: official 1, news 2" in out
+    stored = EvidenceStore(connect(project / "agora.db")).recent(10)
+    assert sorted(e.meta["tier"] for e in stored) == ["news", "news", "official"]

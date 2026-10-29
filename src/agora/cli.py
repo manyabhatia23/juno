@@ -70,7 +70,13 @@ from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
 from agora.sources.check import check_sources
 from agora.sources.keys import source_key_status
-from agora.sources.quality import render_tiers
+from agora.sources.quality import (
+    apply_quality_policy,
+    domain_of,
+    format_tier_mix,
+    render_tiers,
+    tier_counts,
+)
 from agora.store.ab_tests import ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.concepts import ConceptStore
@@ -838,8 +844,19 @@ def _cmd_ingest_github(args: argparse.Namespace) -> int:
     return 0
 
 
-def _ingest_web(config: Config, conn: sqlite3.Connection, query: str, limit: int) -> int:
+def _ingest_web(
+    config: Config,
+    conn: sqlite3.Connection,
+    query: str,
+    limit: int,
+    *,
+    brand: str | None = None,
+) -> int:
     """Run the web search connector and store results, returning rows inserted.
+
+    Results pass through :func:`apply_quality_policy` first: ``low`` sites are
+    dropped and reference sites kept only as a last resort; every drop is
+    printed so the user sees what was left out and why.
 
     Raises
     ------
@@ -850,15 +867,26 @@ def _ingest_web(config: Config, conn: sqlite3.Connection, query: str, limit: int
     if problem:
         raise CliError(problem)
     try:
-        items = search_web(query, limit=limit, model=config.api_model_for("analyst"))
+        found = search_web(query, limit=limit, model=config.api_model_for("analyst"))
     except RuntimeError as error:
         raise CliError(f"{error}. Check your internet connection and API key.") from error
+    items, dropped = apply_quality_policy(found, brand=brand)
     store = EvidenceStore(conn)
     inserted = store.add(items)
     print(
-        f"Web search found {len(items)} cited source(s); {inserted} new. "
+        f"Web search found {len(found)} cited source(s); kept {len(items)}, {inserted} new. "
         f"{store.count()} evidence item(s) in the project."
     )
+    for item, reason in dropped:
+        print(f"  dropped {domain_of(item.url) or item.url}: {reason}")
+    last_resort = [item for item in items if item.meta.get("last_resort")]
+    if last_resort:
+        print(
+            f"  kept {len(last_resort)} reference source(s) as a last resort "
+            "(fewer than 3 other sources found)"
+        )
+    if items:
+        print(f"  source quality: {format_tier_mix(tier_counts(items))}")
     return inserted
 
 
@@ -867,7 +895,7 @@ def _cmd_ingest_web(args: argparse.Namespace) -> int:
     if args.limit < 1:
         raise CliError("--limit must be a positive integer")
     config, conn = _open(args.project)
-    _ingest_web(config, conn, args.query, args.limit)
+    _ingest_web(config, conn, args.query, args.limit, brand=args.company)
     return 0
 
 
@@ -2146,7 +2174,7 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
     if web_search_requirements_error() is None:
         query = args.query or f"{args.company} brand reviews customers competitors"
         try:
-            _ingest_web(config, conn, query, args.limit)
+            _ingest_web(config, conn, query, args.limit, brand=args.company)
         except CliError as error:
             print(f"  Web search failed, continuing with existing evidence: {error}")
     else:
@@ -2485,6 +2513,9 @@ def build_parser() -> argparse.ArgumentParser:
         "web", parents=[common], help="ingest web search results (needs ANTHROPIC_API_KEY)"
     )
     ingest_web.add_argument("--query", required=True, help="search query")
+    ingest_web.add_argument(
+        "--company", default=None, help="brand name, so its own site is graded official"
+    )
     ingest_web.add_argument(
         "--limit", type=int, default=10, help="max sources (default: %(default)s)"
     )

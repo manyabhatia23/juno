@@ -29,8 +29,12 @@ _MAX_SEARCHES = 5
 
 _PROMPT = (
     "Search the web for recent, credible sources about: {query}\n\n"
-    "Prefer consumer reviews, news coverage, industry reports, and the brand's own "
-    "pages. For each useful source, state one or two concrete facts it contains and "
+    "Prefer primary and reputable sources: the brand's own pages, regulators and "
+    "company filings, established news outlets and wire services, industry and trade "
+    "press, analyst firms, and recognised consumer review platforms. Avoid content "
+    "farms, SEO listicles ('top 10', 'best X'), gossip and celebrity sites, anonymous "
+    "blogs, and AI-generated aggregator pages. Use Wikipedia only if nothing better "
+    "exists. For each useful source, state one or two concrete facts it contains and "
     "cite it. Do not speculate beyond what the sources say."
 )
 
