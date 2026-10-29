@@ -54,6 +54,7 @@ from agora.pipeline.deliverables import (
 from agora.pipeline.factory import discover_segments, synthesize_personas
 from agora.pipeline.gates import run_gate
 from agora.pipeline.interview import chat_reply, run_study
+from agora.pipeline.panel import MAX_ROUNDS, reaction_wall, round_table
 from agora.pipeline.persona_render import render_consumer_sections
 from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
@@ -64,6 +65,7 @@ from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
 from agora.store.insights import ReportStore, ThemeStore
+from agora.store.panels import PanelStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.social_pulse import SocialPulseStore
@@ -226,7 +228,10 @@ def _resolve_personas(store: PersonaStore, spec: str):
     if spec == "active":
         personas = store.list(status="active")
         if not personas:
-            raise CliError("no active personas found (generate and calibrate personas first)")
+            raise CliError(
+                "no active personas found. Create them first with "
+                "'agora personas generate -p PROJECT -n 5'"
+            )
         return personas
     ids = [part.strip() for part in spec.split(",") if part.strip()]
     personas = []
@@ -1065,6 +1070,79 @@ def _cmd_personas_show(args: argparse.Namespace) -> int:
     if persona.calibration:
         print("\nCalibration:")
         print(json.dumps(persona.calibration, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _wrap(text: str, indent: str = "    ", width: int = 88) -> str:
+    """Wrap text for terminal output under an indent."""
+    import textwrap
+
+    return textwrap.fill(
+        text, width=width, initial_indent=indent, subsequent_indent=indent
+    ) or indent
+
+
+def _cmd_panel_table(args: argparse.Namespace) -> int:
+    """Run a round-table discussion across personas and save it."""
+    if not args.prompt.strip():
+        raise CliError('give the panel something to discuss with --prompt "..."')
+    config, conn = _open(args.project)
+    personas = _resolve_personas(PersonaStore(conn), args.personas)
+    llm = build_llm(config, conn)
+    print(f"Round table with {len(personas)} persona(s), {args.rounds} round(s) ...")
+    try:
+        transcript = round_table(llm, personas, args.prompt, rounds=args.rounds)
+    except ValueError as error:
+        raise CliError(str(error)) from error
+    panel = PanelStore(conn).create(
+        "table", args.prompt, [p.id for p in personas], transcript, {"rounds": args.rounds}
+    )
+    print(f"Moderator: {args.prompt}")
+    current_round = 0
+    for turn in transcript:
+        if args.rounds > 1 and turn["round"] != current_round:
+            current_round = turn["round"]
+            print(f"\n--- Round {current_round} ---")
+        print(f"\n{turn['persona_name']}:")
+        print(_wrap(turn["text"]))
+    print(f"\nSaved as panel {panel.id}.")
+    return 0
+
+
+def _cmd_panel_wall(args: argparse.Namespace) -> int:
+    """Collect one independent reaction per persona to a concept and save it."""
+    if not args.concept.strip():
+        raise CliError('give the panel a concept to react to with --concept "..."')
+    config, conn = _open(args.project)
+    personas = _resolve_personas(PersonaStore(conn), args.personas)
+    llm = build_llm(config, conn)
+    print(f"Showing the concept to {len(personas)} persona(s) ...")
+    try:
+        wall = reaction_wall(llm, personas, args.concept)
+    except ValueError as error:
+        raise CliError(str(error)) from error
+    panel = PanelStore(conn).create("wall", args.concept, [p.id for p in personas], wall)
+    for item in wall["reactions"]:
+        print(f"\n{item['persona_name']}")
+        if "error" in item:
+            print(f"    (no usable answer: {item['error']})")
+            continue
+        print(_wrap(f"Reaction: {item['reaction']}"))
+        print(_wrap(f"Objection: {item['objection']}"))
+        print(f"    Would share: {'yes' if item['would_share'] else 'no'}")
+    summary = wall["summary"]
+    print()
+    if summary["responded"]:
+        print(
+            f"Would share: {summary['would_share']} of {summary['responded']} "
+            f"({summary['share_rate']:.0%})."
+        )
+    else:
+        print("No persona gave a usable answer.")
+    if summary["failed"]:
+        print(f"{summary['failed']} persona(s) gave unreadable answers and are not counted.")
+    print("This is a synthetic panel: treat it as a hypothesis, not a forecast.")
+    print(f"Saved as panel {panel.id}.")
     return 0
 
 
@@ -2239,6 +2317,37 @@ def build_parser() -> argparse.ArgumentParser:
     )
     chat_parser.add_argument("persona_id", help="persona id")
     chat_parser.set_defaults(func=_cmd_chat)
+
+    # panel
+    panel_parser = commands.add_parser("panel", help="put several personas in a room together")
+    panel_parser.set_defaults(func=_require_subcommand(panel_parser))
+    panel_sub = panel_parser.add_subparsers(dest="panel_command")
+
+    panel_table = panel_sub.add_parser(
+        "table", parents=[common], help="round-table discussion: personas answer in turn"
+    )
+    panel_table.add_argument("--prompt", required=True, help="the question to discuss")
+    panel_table.add_argument(
+        "--rounds",
+        type=int,
+        default=1,
+        choices=range(1, MAX_ROUNDS + 1),
+        metavar=f"1-{MAX_ROUNDS}",
+        help="passes around the table (default: %(default)s)",
+    )
+    panel_table.add_argument(
+        "--personas", default="active", help="'active' or comma-separated persona ids"
+    )
+    panel_table.set_defaults(func=_cmd_panel_table)
+
+    panel_wall = panel_sub.add_parser(
+        "wall", parents=[common], help="reaction wall: each persona reacts to one concept"
+    )
+    panel_wall.add_argument("--concept", required=True, help="the caption or concept to test")
+    panel_wall.add_argument(
+        "--personas", default="active", help="'active' or comma-separated persona ids"
+    )
+    panel_wall.set_defaults(func=_cmd_panel_wall)
 
     # study
     study_parser = commands.add_parser("study", help="run studies and reports")

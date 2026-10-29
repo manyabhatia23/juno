@@ -145,6 +145,16 @@ CREATE TABLE IF NOT EXISTS chats(
   created_at TEXT NOT NULL,
   PRIMARY KEY (chat_id, turn_index)
 );
+CREATE TABLE IF NOT EXISTS panels(
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  persona_ids TEXT NOT NULL DEFAULT '[]',
+  result TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_panels_kind ON panels(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_chats_persona ON chats(persona_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_social_pulses_query ON social_pulses(query);
 CREATE INDEX IF NOT EXISTS idx_transcripts_study ON transcripts(study_id);
