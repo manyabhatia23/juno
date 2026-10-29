@@ -2770,6 +2770,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (CliError, LLMError, sqlite3.Error, OSError, RuntimeError, KeyError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
+    except Exception as error:  # noqa: BLE001 - last resort: never show a traceback
+        if os.environ.get("AGORA_DEBUG"):
+            raise
+        print(
+            f"error: something unexpected went wrong ({type(error).__name__}: {error}). "
+            "Nothing was lost; try the command again, and if it repeats, run it with "
+            "AGORA_DEBUG=1 in front to see the technical details.",
+            file=sys.stderr,
+        )
+        return 1
 
 
 if __name__ == "__main__":
