@@ -12,6 +12,17 @@ from agora.store.db import connect
 from agora.types import Persona, Theme
 
 
+@pytest.fixture(autouse=True)
+def _no_real_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every test offline: never read .env files or a real API key.
+
+    Without this, a developer's ``.env`` (or an exported key) would make
+    ``make_llm`` pick the paid API client during the test run.
+    """
+    monkeypatch.setenv("AGORA_NO_DOTENV", "1")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
 @pytest.fixture()
 def conn() -> Iterator[sqlite3.Connection]:
     """In-memory project database with the full schema applied."""

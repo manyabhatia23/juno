@@ -4,6 +4,10 @@ A project is a directory holding ``agora.db`` plus an optional ``agora.json``
 override file. Model routing maps a role name (``respondent``, ``moderator``,
 ``analyst``, ``writer``) to a Claude CLI model alias; unknown roles fall back
 to ``default``. Environment overrides use ``AGORA_MODEL_<ROLE>``.
+
+Secrets such as ``ANTHROPIC_API_KEY`` may live in a ``.env`` file in the
+project directory or the repository root; :meth:`Config.load` reads both
+(project first) without overriding variables already set in the shell.
 """
 
 from __future__ import annotations
@@ -31,6 +35,62 @@ DEFAULT_API_MODEL_IDS: dict[str, str] = {
 
 CONFIG_FILENAME = "agora.json"
 DB_FILENAME = "agora.db"
+ENV_FILENAME = ".env"
+
+# src/agora/config.py -> repository root (holds pyproject.toml in a checkout).
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def env_file_candidates(project_dir: Path) -> list[Path]:
+    """Return the ``.env`` paths ``Config.load`` reads, highest priority first.
+
+    Parameters
+    ----------
+    project_dir : Path
+        Project directory.
+
+    Returns
+    -------
+    list of Path
+        The project ``.env`` then the repository-root ``.env``, deduplicated.
+    """
+    candidates = [project_dir / ENV_FILENAME, REPO_ROOT / ENV_FILENAME]
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for path in candidates:
+        resolved = path.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            unique.append(path)
+    return unique
+
+
+def load_env_files(project_dir: Path) -> list[Path]:
+    """Load ``.env`` files into ``os.environ`` without overriding the shell.
+
+    Earlier files win because a variable, once set, is never overridden.
+    Setting ``AGORA_NO_DOTENV`` (the test suite does) disables loading.
+
+    Parameters
+    ----------
+    project_dir : Path
+        Project directory.
+
+    Returns
+    -------
+    list of Path
+        The ``.env`` files that existed and were read.
+    """
+    if os.environ.get("AGORA_NO_DOTENV"):
+        return []
+    from dotenv import load_dotenv
+
+    loaded: list[Path] = []
+    for path in env_file_candidates(project_dir):
+        if path.is_file():
+            load_dotenv(path, override=False)
+            loaded.append(path)
+    return loaded
 
 
 @dataclass
@@ -88,9 +148,11 @@ class Config:
         Returns
         -------
         Config
-            Settings merged from defaults, ``agora.json``, and environment.
+            Settings merged from defaults, ``agora.json``, and environment
+            (including any ``.env`` files, see :func:`load_env_files`).
         """
         project_dir = Path(project_dir).expanduser()
+        load_env_files(project_dir)
         cfg = cls(project_dir=project_dir)
         config_file = project_dir / CONFIG_FILENAME
         if config_file.exists():

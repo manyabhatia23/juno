@@ -11,3 +11,6 @@ demo_project/
 uv.lock
 .vendor/
 node_modules/
+.env
+.env.*
+!.env.example
