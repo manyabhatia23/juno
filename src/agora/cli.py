@@ -70,6 +70,7 @@ from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
 from agora.sources.check import check_sources
 from agora.sources.keys import source_key_status
+from agora.sources.quality import render_tiers
 from agora.store.ab_tests import ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.concepts import ConceptStore
@@ -1700,6 +1701,12 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_sources_tiers(args: argparse.Namespace) -> int:
+    """Print the editable domain lists behind each source quality tier."""
+    print(render_tiers())
+    return 0
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     """Print counts across every store in the project."""
     config, conn = _open(args.project)
@@ -2419,6 +2426,15 @@ def build_parser() -> argparse.ArgumentParser:
         "ok / failed (uses the network; costs no Anthropic credits)",
     )
     doctor_parser.set_defaults(func=_cmd_doctor)
+
+    # sources
+    sources_parser = commands.add_parser("sources", help="source quality settings")
+    sources_parser.set_defaults(func=_require_subcommand(sources_parser))
+    sources_sub = sources_parser.add_subparsers(dest="sources_command")
+    sources_tiers = sources_sub.add_parser(
+        "tiers", help="print the domain list for each source quality tier"
+    )
+    sources_tiers.set_defaults(func=_cmd_sources_tiers)
 
     # init
     init_parser = commands.add_parser("init", parents=[common], help="create a new project")
