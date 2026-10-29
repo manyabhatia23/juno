@@ -36,8 +36,9 @@ from pydantic import BaseModel
 
 from agora.config import Config
 from agora.llm.base import LLM
-from agora.pipeline.interview import chat_turn
+from agora.pipeline.interview import chat_reply
 from agora.pipeline.readiness import readiness_label, readiness_tier
+from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
@@ -530,10 +531,15 @@ def _prime_loop(
 
 
 class ChatRequest(BaseModel):
-    """Request body for the persona chat endpoint."""
+    """Request body for the persona chat endpoint.
+
+    ``chat_id`` continues a saved conversation (its stored turns replace
+    ``turns``); without it a new saved conversation starts from ``turns``.
+    """
 
     message: str
     turns: list[dict[str, Any]] = []
+    chat_id: str | None = None
 
 
 class JobRequest(BaseModel):
@@ -791,19 +797,47 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         payload["provenance"] = persona.provenance or []
         return payload
 
+    @app.get("/api/personas/{persona_id}/chat")
+    def persona_chat_latest(persona_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return the persona's most recent saved conversation (empty if none)."""
+        if PersonaStore(conn).get(persona_id) is None:
+            raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
+        chats = ChatStore(conn)
+        chat_id = chats.latest_chat_id(persona_id)
+        return {"chat_id": chat_id, "turns": chats.turns(chat_id) if chat_id else []}
+
     @app.post("/api/personas/{persona_id}/chat")
     def persona_chat(
         persona_id: str,
         body: ChatRequest,
         conn: ConnDep,
     ) -> dict[str, Any]:
-        """Advance a free-form chat with a persona by one exchange."""
+        """Advance a saved chat with a persona by one exchange.
+
+        Returns the reply, the conversation turns, the ``chat_id`` to send back
+        on the next message, and ``evidence_ids``: the stored evidence the
+        persona was built from plus any valid ids the reply cites, for the UI's
+        "based on" line.
+        """
         persona = PersonaStore(conn).get(persona_id)
         if persona is None:
             raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
+        chats = ChatStore(conn)
+        if body.chat_id:
+            owner = chats.persona_id(body.chat_id)
+            if owner is not None and owner != persona_id:
+                raise HTTPException(status_code=400, detail="chat belongs to another persona")
+            chat_id = body.chat_id
+            turns = [{"role": t["role"], "text": t["text"]} for t in chats.turns(chat_id)]
+        else:
+            chat_id = chats.new_chat_id()
+            turns = list(body.turns)
         llm = build_llm(config, conn)
-        reply, turns = chat_turn(llm, persona, list(body.turns), body.message)
-        return {"reply": reply, "turns": turns}
+        reply, turns, basis = chat_reply(llm, persona, turns, body.message)
+        evidence_ids = reply_evidence_ids(conn, basis)
+        chats.append(chat_id, persona_id, "moderator", body.message)
+        chats.append(chat_id, persona_id, "persona", reply, evidence_ids)
+        return {"reply": reply, "turns": turns, "chat_id": chat_id, "evidence_ids": evidence_ids}
 
     # ---------------------------------------------------------------- studies
     @app.get("/api/studies")

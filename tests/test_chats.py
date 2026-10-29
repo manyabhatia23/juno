@@ -105,3 +105,26 @@ def test_chat_unknown_persona_says_how_to_find_ids(
     project = _project_with_persona(tmp_path)
     assert cli.main(["chat", "-p", str(project), "per_nope"]) == 1
     assert "agora personas list" in capsys.readouterr().err
+
+
+def test_chat_prints_and_stores_based_on_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agora.store.evidence import EvidenceStore
+    from agora.types import Evidence
+
+    project = tmp_path / "proj"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    conn = connect(project / "agora.db")
+    EvidenceStore(conn).add([Evidence(id="ev_a", source_type="upload", text="A")])
+    PersonaStore(conn).save(
+        make_persona("per_1", "Dana", segment_id="seg_1", provenance=["brf_1", "seg_1", "ev_a"])
+    )
+    conn.close()
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: FakeLLM(["Sure."]))
+    _script_input(monkeypatch, ["Hi"])
+    assert cli.main(["chat", "-p", str(project), "per_1"]) == 0
+    assert "(based on evidence: ev_a)" in capsys.readouterr().out
+    conn = connect(project / "agora.db")
+    store = ChatStore(conn)
+    assert store.turns(store.latest_chat_id("per_1"))[1]["evidence_ids"] == ["ev_a"]
