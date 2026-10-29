@@ -30,6 +30,7 @@ from agora.connectors.files import ingest_paths
 from agora.connectors.github import search_github
 from agora.connectors.hackernews import search_hn
 from agora.connectors.reddit import search_reddit
+from agora.connectors.web import search_web, web_search_requirements_error
 from agora.llm import LLMError, backend_name, make_llm
 from agora.llm.base import LLM
 from agora.parallel import parallel_map
@@ -813,6 +814,39 @@ def _cmd_ingest_github(args: argparse.Namespace) -> int:
     inserted = store.add(items)
     total = store.count()
     print(f"Ingested {inserted} new evidence item(s) from {len(items)} hits; {total} total.")
+    return 0
+
+
+def _ingest_web(config: Config, conn: sqlite3.Connection, query: str, limit: int) -> int:
+    """Run the web search connector and store results, returning rows inserted.
+
+    Raises
+    ------
+    CliError
+        If the API key or ``anthropic`` package is missing, or the search fails.
+    """
+    problem = web_search_requirements_error()
+    if problem:
+        raise CliError(problem)
+    try:
+        items = search_web(query, limit=limit, model=config.api_model_for("analyst"))
+    except RuntimeError as error:
+        raise CliError(f"{error}. Check your internet connection and API key.") from error
+    store = EvidenceStore(conn)
+    inserted = store.add(items)
+    print(
+        f"Web search found {len(items)} cited source(s); {inserted} new. "
+        f"{store.count()} evidence item(s) in the project."
+    )
+    return inserted
+
+
+def _cmd_ingest_web(args: argparse.Namespace) -> int:
+    """Search the web through the Anthropic web search tool and store evidence."""
+    if args.limit < 1:
+        raise CliError("--limit must be a positive integer")
+    config, conn = _open(args.project)
+    _ingest_web(config, conn, args.query, args.limit)
     return 0
 
 
@@ -1877,6 +1911,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--limit", type=int, default=30, help="max hits (default: %(default)s)"
     )
     ingest_github.set_defaults(func=_cmd_ingest_github)
+
+    ingest_web = ingest_sub.add_parser(
+        "web", parents=[common], help="ingest web search results (needs ANTHROPIC_API_KEY)"
+    )
+    ingest_web.add_argument("--query", required=True, help="search query")
+    ingest_web.add_argument(
+        "--limit", type=int, default=10, help="max sources (default: %(default)s)"
+    )
+    ingest_web.set_defaults(func=_cmd_ingest_web)
 
     # brief
     brief_parser = commands.add_parser("brief", parents=[common], help="generate a market brief")
