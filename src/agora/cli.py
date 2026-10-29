@@ -1182,8 +1182,53 @@ def _run_personas_stage(args: argparse.Namespace) -> list[Persona]:
     return personas
 
 
+# Below this many evidence rows, or with a single source type, personas rest
+# on too little to be trusted; personas generate says so before it runs.
+THIN_EVIDENCE_ROWS = 20
+
+
+def _thin_evidence_warning(conn: sqlite3.Connection, project: str) -> str | None:
+    """Return a one-paragraph warning when the evidence is thin, else ``None``.
+
+    Names what is thin (row count, single source type) and suggests one command:
+    the first keyed social source not yet used, then web search, then uploads.
+    """
+    store = EvidenceStore(conn)
+    total = store.count()
+    summary = evidence_summary(store.recent(total) if total else [])
+    types = set(summary["by_type"])
+    problems: list[str] = []
+    if total < THIN_EVIDENCE_ROWS:
+        problems.append(f"only {total} evidence item(s) (fewer than {THIN_EVIDENCE_ROWS})")
+    if len(types) == 1:
+        problems.append(f"all of one kind ({summary['built_from']})")
+    if not problems:
+        return None
+    query = _latest_company(conn) or "<brand>"
+    if reddit_credentials() is not None and "reddit" not in types:
+        fix = f'agora ingest reddit -p {project} --query "{query}"'
+    elif youtube_api_key() is not None and "youtube" not in types:
+        fix = f'agora ingest youtube -p {project} --query "{query}"'
+    elif web_search_requirements_error() is None and "web" not in types:
+        fix = f'agora ingest web -p {project} --query "{query} reviews customers"'
+    else:
+        fix = f"agora ingest file -p {project} <client exports> (see docs/WHAT_TO_UPLOAD.md)"
+    return (
+        f"Warning: the evidence is thin: {'; '.join(problems)}. Personas built on this "
+        f"may echo one narrow viewpoint. To widen it, try:\n  {fix}"
+    )
+
+
 def _cmd_personas_generate(args: argparse.Namespace) -> int:
-    """Generate and persist personas; see :func:`_run_personas_stage`."""
+    """Generate and persist personas; see :func:`_run_personas_stage`.
+
+    Prints a thin-evidence warning first (see :func:`_thin_evidence_warning`);
+    the run still goes ahead.
+    """
+    _, conn = _open(args.project)
+    warning = _thin_evidence_warning(conn, args.project)
+    if warning:
+        print(warning)
     _run_personas_stage(args)
     return 0
 
