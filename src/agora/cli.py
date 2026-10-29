@@ -29,7 +29,7 @@ from agora.config import Config, env_file_candidates
 from agora.connectors.files import ingest_paths
 from agora.connectors.github import search_github
 from agora.connectors.hackernews import search_hn
-from agora.connectors.reddit import search_reddit
+from agora.connectors.reddit import search_reddit_with_comments
 from agora.connectors.web import search_web, web_search_requirements_error
 from agora.connectors.youtube import search_youtube_with_comments
 from agora.llm import LLMError, backend_name, make_llm
@@ -71,7 +71,12 @@ from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
 from agora.sources.check import check_sources
 from agora.sources.citations import cited_evidence_ids, render_sources
-from agora.sources.keys import SOURCE_KEYS, source_key_status, youtube_api_key
+from agora.sources.keys import (
+    SOURCE_KEYS,
+    reddit_credentials,
+    source_key_status,
+    youtube_api_key,
+)
 from agora.sources.quality import (
     apply_quality_policy,
     domain_of,
@@ -818,17 +823,46 @@ def _cmd_ingest_hn(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_ingest_reddit(args: argparse.Namespace) -> int:
-    """Search Reddit for evidence and report inserted and total counts."""
-    _, conn = _open(args.project)
+def _ingest_reddit(
+    conn: sqlite3.Connection,
+    query: str,
+    limit: int,
+    comments: int,
+    *,
+    subreddit: str | None = None,
+) -> int:
+    """Search Reddit (posts plus top comments), store results, return rows inserted."""
+    credentials = reddit_credentials()
+    if credentials is None:
+        raise CliError(_missing_keys_message("reddit"))
+    client_id, client_secret = credentials
     try:
-        items = search_reddit(args.query, subreddit=args.subreddit, limit=args.limit)
+        items = search_reddit_with_comments(
+            query,
+            client_id=client_id,
+            client_secret=client_secret,
+            subreddit=subreddit,
+            limit=limit,
+            comments=comments,
+        )
     except requests.RequestException as error:
         raise CliError(f"Reddit request failed: {error}") from error
     store = EvidenceStore(conn)
     inserted = store.add(items)
-    total = store.count()
-    print(f"Ingested {inserted} new evidence item(s) from {len(items)} hits; {total} total.")
+    posts = sum(1 for item in items if item.source_type == "reddit")
+    print(
+        f"Reddit: {posts} post(s) and {len(items) - posts} comment(s); "
+        f"{inserted} new. {store.count()} evidence item(s) in the project."
+    )
+    return inserted
+
+
+def _cmd_ingest_reddit(args: argparse.Namespace) -> int:
+    """Search Reddit for posts and their top comments."""
+    if args.limit < 1 or args.comments < 0:
+        raise CliError("--limit must be at least 1 and --comments at least 0")
+    _, conn = _open(args.project)
+    _ingest_reddit(conn, args.query, args.limit, args.comments, subreddit=args.subreddit)
     return 0
 
 
@@ -2561,7 +2595,13 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_reddit.add_argument("--query", required=True, help="search query")
     ingest_reddit.add_argument("--subreddit", default=None, help="restrict to a subreddit")
     ingest_reddit.add_argument(
-        "--limit", type=int, default=30, help="max hits (default: %(default)s)"
+        "--limit", type=int, default=30, help="max posts (default: %(default)s)"
+    )
+    ingest_reddit.add_argument(
+        "--comments",
+        type=int,
+        default=10,
+        help="top-level comments per post (default: %(default)s)",
     )
     ingest_reddit.set_defaults(func=_cmd_ingest_reddit)
 

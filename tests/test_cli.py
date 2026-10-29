@@ -1196,32 +1196,44 @@ def test_brief_deep_insufficient_evidence_fresh_seed_saved_once(
 def test_ingest_reddit_wires_connector(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``ingest reddit`` passes flags to the connector and stores the evidence."""
+    """``ingest reddit`` passes flags and the .env credentials, and stores the evidence."""
     project = tmp_path / "proj"
     _init(project)
+    assert cli.main(["ingest", "reddit", "--query", "pricing", "-p", str(project)]) == 1
+    assert "REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET" in capsys.readouterr().err
 
+    monkeypatch.setenv("REDDIT_CLIENT_ID", "rid")
+    monkeypatch.setenv("REDDIT_CLIENT_SECRET", "rsecret")
     seen: dict = {}
 
-    def fake_reddit(query: str, *, subreddit: str | None = None, limit: int = 30):
-        seen["query"] = query
-        seen["subreddit"] = subreddit
-        seen["limit"] = limit
-        return [Evidence(id="ev_r1", source_type="reddit", text="Reddit post about pricing.")]
+    def fake_reddit(query: str, **kwargs):  # noqa: ANN003
+        seen.update(query=query, **kwargs)
+        return [
+            Evidence(id="ev_r1", source_type="reddit", text="Reddit post about pricing."),
+            Evidence(id="ev_r2", source_type="reddit_comment", text="Too expensive for me."),
+        ]
 
-    monkeypatch.setattr(cli, "search_reddit", fake_reddit)
+    monkeypatch.setattr(cli, "search_reddit_with_comments", fake_reddit)
 
     exit_code = cli.main(
         ["ingest", "reddit", "--query", "pricing", "--subreddit", "SaaS", "-p", str(project)]
     )
 
     assert exit_code == 0
-    assert seen == {"query": "pricing", "subreddit": "SaaS", "limit": 30}
-    assert "1 new evidence item" in capsys.readouterr().out
+    assert seen == {
+        "query": "pricing",
+        "client_id": "rid",
+        "client_secret": "rsecret",
+        "subreddit": "SaaS",
+        "limit": 30,
+        "comments": 10,
+    }
+    assert "Reddit: 1 post(s) and 1 comment(s); 2 new" in capsys.readouterr().out
 
     config = Config.load(project)
     conn = connect(config.db_path)
     try:
-        assert EvidenceStore(conn).count() == 1
+        assert EvidenceStore(conn).count() == 2
     finally:
         conn.close()
 
