@@ -68,6 +68,8 @@ from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
+from agora.sources.check import check_sources
+from agora.sources.keys import source_key_status
 from agora.store.ab_tests import ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.concepts import ConceptStore
@@ -1612,6 +1614,28 @@ def _anthropic_installed() -> bool:
     return True
 
 
+def _print_source_keys() -> None:
+    """Print found / missing for each optional social source; never a key value."""
+    print("Social sources (optional):")
+    for source, missing in source_key_status():
+        names = " + ".join(source.env_vars)
+        if not missing:
+            print(f"  {source.label:<9} found ({names}; not shown)")
+        else:
+            print(f"  {source.label:<9} missing {', '.join(missing)}")
+            print(f"            how to get it: {source.how_to}")
+    print("  Bluesky, Mastodon and Hacker News need no keys.")
+
+
+def _print_source_checks() -> None:
+    """Run the opt-in live source checks and print ok / failed / skipped."""
+    print("")
+    print("Live source checks (one tiny request each; no Anthropic credits):")
+    for result in check_sources():
+        detail = f": {result.detail}" if result.detail else ""
+        print(f"  {result.source:<9} {result.status}{detail}")
+
+
 def _cmd_doctor(args: argparse.Namespace) -> int:
     """Print a plain-language health check of the LLM setup; never prints a key.
 
@@ -1660,6 +1684,10 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print("Model per role:")
         for role in _DOCTOR_ROLES:
             print(f"  {role:<11} {config.model_for(role)}")
+    print("")
+    _print_source_keys()
+    if getattr(args, "check_sources", False):
+        _print_source_checks()
     print("")
     if backend == "claude-cli" and key_found and not installed:
         print('Next step: the key is set but the anthropic package is missing. Run:')
@@ -2383,6 +2411,12 @@ def build_parser() -> argparse.ArgumentParser:
     # doctor
     doctor_parser = commands.add_parser(
         "doctor", parents=[common], help="check which AI backend and models will be used"
+    )
+    doctor_parser.add_argument(
+        "--check-sources",
+        action="store_true",
+        help="make one tiny live request per configured social source and report "
+        "ok / failed (uses the network; costs no Anthropic credits)",
     )
     doctor_parser.set_defaults(func=_cmd_doctor)
 

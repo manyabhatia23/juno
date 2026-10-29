@@ -8,6 +8,7 @@ from collections.abc import Iterator
 import pytest
 
 from agora.llm.base import FakeLLM
+from agora.sources.keys import SOURCE_KEY_VARS
 from agora.store.db import connect
 from agora.types import Persona, Theme
 
@@ -21,6 +22,8 @@ def _no_real_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setenv("AGORA_NO_DOTENV", "1")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for var in SOURCE_KEY_VARS:
+        monkeypatch.delenv(var, raising=False)
 
 
 @pytest.fixture()
