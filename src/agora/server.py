@@ -37,12 +37,14 @@ from pydantic import BaseModel
 from agora.config import Config
 from agora.llm.base import LLM
 from agora.pipeline.interview import chat_reply
+from agora.pipeline.panel import reaction_wall, round_table
 from agora.pipeline.readiness import readiness_label, readiness_tier
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
 from agora.store.insights import ReportStore, ThemeStore
+from agora.store.panels import Panel, PanelStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.social_pulse import SocialPulseStore
@@ -542,6 +544,52 @@ class ChatRequest(BaseModel):
     chat_id: str | None = None
 
 
+class PanelTableRequest(BaseModel):
+    """Request body for a round-table panel."""
+
+    prompt: str
+    persona_ids: list[str] = []
+    rounds: int = 1
+
+
+class PanelWallRequest(BaseModel):
+    """Request body for a reaction-wall panel."""
+
+    concept: str
+    persona_ids: list[str] = []
+
+
+def _panel_payload(panel: Panel) -> dict[str, Any]:
+    """Serialize a stored panel session for the API."""
+    return {
+        "id": panel.id,
+        "kind": panel.kind,
+        "prompt": panel.prompt,
+        "persona_ids": panel.persona_ids,
+        "result": panel.result,
+        "created_at": panel.created_at,
+    }
+
+
+def _panel_personas(conn: sqlite3.Connection, persona_ids: list[str]) -> list[Persona]:
+    """Resolve panel personas: the named ids, or every active persona."""
+    store = PersonaStore(conn)
+    if not persona_ids:
+        personas = store.list(status="active")
+        if not personas:
+            raise HTTPException(
+                status_code=400, detail="no active personas; generate personas first"
+            )
+        return personas
+    personas = []
+    for persona_id in persona_ids:
+        persona = store.get(persona_id)
+        if persona is None:
+            raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
+        personas.append(persona)
+    return personas
+
+
 class JobRequest(BaseModel):
     """Request body for launching a background pipeline job."""
 
@@ -838,6 +886,46 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         chats.append(chat_id, persona_id, "moderator", body.message)
         chats.append(chat_id, persona_id, "persona", reply, evidence_ids)
         return {"reply": reply, "turns": turns, "chat_id": chat_id, "evidence_ids": evidence_ids}
+
+    # ------------------------------------------------------------------ panel
+    @app.get("/api/panel")
+    def panels(conn: ConnDep, kind: str | None = None) -> list[dict[str, Any]]:
+        """List saved panel sessions, newest first, optionally by kind."""
+        return [_panel_payload(panel) for panel in PanelStore(conn).list(kind)]
+
+    @app.get("/api/panel/{panel_id}")
+    def panel_detail(panel_id: str, conn: ConnDep) -> dict[str, Any]:
+        """Return one saved panel session, or 404."""
+        panel = PanelStore(conn).get(panel_id)
+        if panel is None:
+            raise HTTPException(status_code=404, detail=f"panel not found: {panel_id}")
+        return _panel_payload(panel)
+
+    @app.post("/api/panel/table")
+    def panel_table(body: PanelTableRequest, conn: ConnDep) -> dict[str, Any]:
+        """Run and save a round table; returns the saved session."""
+        personas = _panel_personas(conn, body.persona_ids)
+        llm = build_llm(config, conn)
+        try:
+            transcript = round_table(llm, personas, body.prompt, rounds=body.rounds)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        panel = PanelStore(conn).create(
+            "table", body.prompt, [p.id for p in personas], transcript, {"rounds": body.rounds}
+        )
+        return _panel_payload(panel)
+
+    @app.post("/api/panel/wall")
+    def panel_wall(body: PanelWallRequest, conn: ConnDep) -> dict[str, Any]:
+        """Run and save a reaction wall; returns the saved session."""
+        personas = _panel_personas(conn, body.persona_ids)
+        llm = build_llm(config, conn)
+        try:
+            wall = reaction_wall(llm, personas, body.concept)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        panel = PanelStore(conn).create("wall", body.concept, [p.id for p in personas], wall)
+        return _panel_payload(panel)
 
     # ---------------------------------------------------------------- studies
     @app.get("/api/studies")

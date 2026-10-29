@@ -78,6 +78,11 @@ agora personas show -p ./agora_project per_1a2b3c4d5e
 # last conversation. Add --fresh to start a new one.
 agora chat -p ./agora_project per_1a2b3c4d5e
 
+# Put the personas in a room: a round table (each sees earlier answers) or a
+# reaction wall (independent reactions, share counts computed in code)
+agora panel table -p ./agora_project --prompt "What makes you trust a beauty brand?" --rounds 2
+agora panel wall -p ./agora_project --concept "Glow that lasts from class to club."
+
 # Run a study: interview every active persona against a discussion guide.
 # Research questions are derived from the goal and guide unless you pass a file.
 agora study run -p ./agora_project --goal "pricing sensitivity" --questions guide.txt \
