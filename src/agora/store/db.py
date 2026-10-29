@@ -135,6 +135,17 @@ CREATE TABLE IF NOT EXISTS validations(
   created_at TEXT NOT NULL,
   meta TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS chats(
+  chat_id TEXT NOT NULL,
+  persona_id TEXT NOT NULL,
+  turn_index INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  evidence_ids TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (chat_id, turn_index)
+);
+CREATE INDEX IF NOT EXISTS idx_chats_persona ON chats(persona_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_social_pulses_query ON social_pulses(query);
 CREATE INDEX IF NOT EXISTS idx_transcripts_study ON transcripts(study_id);
 CREATE INDEX IF NOT EXISTS idx_segments_brief ON segments(brief_id);
