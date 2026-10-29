@@ -9,9 +9,15 @@ import pytest
 
 from agora import cli
 from agora.llm.base import FakeLLM
-from agora.pipeline.assumptions import bcg_quadrant, render_bcg, render_perceptual_map
+from agora.pipeline.assumptions import (
+    bcg_quadrant,
+    render_bcg,
+    render_perceptual_map,
+    validate_citations,
+)
 from agora.pipeline.deliverables import (
     FRAMEWORK_KINDS,
+    FRAMEWORK_LIMITATIONS_MD,
     MissingContextError,
     generate_deliverable,
 )
@@ -57,6 +63,15 @@ def test_swot_runs_without_personas_and_appends_framework_limitations() -> None:
     assert "[E:ev_1]: News" in deliverable.markdown
     assert "desk research, not primary research" in deliverable.markdown
     assert deliverable.meta["citation_warnings"] == []
+
+
+def test_framework_boilerplate_adds_no_unresolved_citations() -> None:
+    """The appended Limitations text must not read as a citation to the gate."""
+    assert validate_citations(FRAMEWORK_LIMITATIONS_MD, set(), set(), set()) == []
+    llm = FakeLLM([json.dumps({"markdown": "## Strengths\n- Fast growth [E:ev_1]."})])
+    deliverable = generate_deliverable(llm, "swot", _brief(), [], [], evidence=_evidence())
+    ids = {e.id for e in _evidence()}
+    assert validate_citations(deliverable.markdown, ids, set(), set()) == []
 
 
 def test_bcg_table_is_rendered_in_code_from_json() -> None:
