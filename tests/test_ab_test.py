@@ -103,3 +103,28 @@ def test_variant_count_and_blank_validation(variants: list[str]) -> None:
 def test_requires_personas() -> None:
     with pytest.raises(ValueError):
         ab_test(FakeLLM(), [], ["a", "b"])
+
+
+def test_report_has_ranking_table_sections_and_limitations() -> None:
+    from agora.pipeline.ab_test import render_ab_report
+
+    llm = FakeLLM(
+        [
+            _ratings(("A", 5, True), ("B", 2, False)),
+            _ratings(("A", 4, True), ("B", 1, False)),
+            "garbage",
+        ]
+    )
+    result = ab_test(llm, _panel(3), ["Glow | all day", "Shine on"], label="Caption test")
+    report = render_ab_report(result)
+
+    assert report.startswith("# Caption test")
+    assert "| 1 | A: Glow \\| all day | 4.50 | 0.50 | 2 | 2 of 2 | none |" in report
+    assert "| 2 | B: Shine on | 1.50 | 0.50 | 2 | 0 of 2 | P0, P1 |" in report
+    assert "## Variant A" in report and "## Variant B" in report
+    assert "- P1 (score 1): doubt B" in report
+    assert "**Alienates:** P0, P1." in report
+    assert "No usable ratings from: P2." in report
+    assert "can reach at most Moderate" in report
+    assert "## Limitations" in report
+    assert "not a prediction of how any variant will perform in the market" in report
