@@ -376,6 +376,7 @@ def generate_deliverable(
     revision: dict | None = None,
     recommendations_feed: str = "",
     panel_stats: dict | None = None,
+    required_context: Sequence[str] | None = None,
 ) -> Deliverable:
     """Draft one research-grounded deliverable in a single LLM call.
 
@@ -415,6 +416,10 @@ def generate_deliverable(
     panel_stats : dict or None, optional
         Rendered into a panel_stats note stating n personas, coding runs, and
         the maximum attainable synthetic-panel support tier (a ceiling).
+    required_context : Sequence[str] or None, optional
+        Overrides the kind's required inputs. ``agora foundation`` passes
+        ``("brief", "evidence")`` so a competitive landscape can be drafted
+        from desk research before any persona or study exists.
 
     Returns
     -------
@@ -440,7 +445,8 @@ def generate_deliverable(
         "themes": bool(themes),
         "evidence": bool(evidence),
     }
-    missing = [name for name in _REQUIRED_CONTEXT[kind] if not available[name]]
+    required = _REQUIRED_CONTEXT[kind] if required_context is None else tuple(required_context)
+    missing = [name for name in required if not available[name]]
     if missing:
         raise MissingContextError(missing)
 
