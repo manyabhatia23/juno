@@ -164,6 +164,18 @@ CREATE TABLE IF NOT EXISTS ab_tests(
   created_at TEXT NOT NULL,
   meta TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS language_phrases(
+  id TEXT PRIMARY KEY,
+  evidence_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  norm TEXT NOT NULL,
+  sentiment TEXT NOT NULL,
+  segment_id TEXT,
+  segment_name TEXT,
+  word_count INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (evidence_id, norm)
+);
 CREATE INDEX IF NOT EXISTS idx_panels_kind ON panels(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_chats_persona ON chats(persona_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_social_pulses_query ON social_pulses(query);

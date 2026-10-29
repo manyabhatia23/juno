@@ -55,6 +55,7 @@ from agora.pipeline.deliverables import (
 from agora.pipeline.factory import discover_segments, synthesize_personas
 from agora.pipeline.gates import run_gate
 from agora.pipeline.interview import chat_reply, run_study
+from agora.pipeline.language_bank import SENTIMENTS, extract_language
 from agora.pipeline.panel import MAX_ROUNDS, reaction_wall, round_table
 from agora.pipeline.persona_render import render_consumer_sections
 from agora.pipeline.readiness import format_theme_reliability
@@ -67,6 +68,7 @@ from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
 from agora.store.insights import ReportStore, ThemeStore
+from agora.store.language import LanguageStore
 from agora.store.panels import PanelStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
@@ -1208,6 +1210,67 @@ def _short_variant(text: str, limit: int = 80) -> str:
     """One-line preview of a variant for terminal output."""
     flat = " ".join(text.split())
     return flat if len(flat) <= limit else flat[: limit - 3].rstrip() + "..."
+
+
+DEFAULT_LANGUAGE_EVIDENCE = 40
+
+
+def _latest_segments(conn: sqlite3.Connection) -> list:
+    """Segments of the newest brief that has any (persona generation makes them)."""
+    segment_store = SegmentStore(conn)
+    for brief in sorted(BriefStore(conn).list(), key=lambda b: b.created_at, reverse=True):
+        segments = segment_store.list_by_brief(brief.id)
+        if segments:
+            return segments
+    return []
+
+
+def _cmd_language_build(args: argparse.Namespace) -> int:
+    """Mine verbatim consumer phrases from evidence into the language bank."""
+    config, conn = _open(args.project)
+    store = EvidenceStore(conn)
+    evidence = store.recent(limit=args.limit)
+    if args.source:
+        evidence = [row for row in evidence if row.source_type == args.source]
+    if not evidence:
+        raise CliError(
+            "no evidence to mine. Add reviews or posts with 'agora ingest file' or "
+            "'agora ingest web' first."
+        )
+    segments = _latest_segments(conn)
+    llm = build_llm(config, conn)
+    print(f"Reading {len(evidence)} evidence item(s) for consumer phrases ...")
+    phrases, failed = extract_language(llm, evidence, segments)
+    added = LanguageStore(conn).add_many(phrases)
+    print(
+        f"Kept {len(phrases)} verbatim phrase(s) ({added} new). "
+        f"Language bank now holds {LanguageStore(conn).count()}."
+    )
+    if failed:
+        print(f"{failed} batch(es) returned unreadable answers and were skipped.")
+    if not segments:
+        print("No segments yet, so phrases are not tagged to a segment. Run "
+              "'agora personas generate' first to get segment tags.")
+    print("See them with 'agora language list'.")
+    return 0
+
+
+def _cmd_language_list(args: argparse.Namespace) -> int:
+    """Print the language bank, optionally filtered by sentiment or segment."""
+    _, conn = _open(args.project)
+    phrases = LanguageStore(conn).list(
+        sentiment=args.sentiment, segment=args.segment, limit=args.limit
+    )
+    if not phrases:
+        print("The language bank is empty (or nothing matches). Build it with "
+              "'agora language build'.")
+        return 0
+    for phrase in phrases:
+        segment = phrase["segment_name"] or "no segment"
+        print(f'{phrase["id"]}  [{phrase["sentiment"]}, {segment}]')
+        print(f'    "{phrase["text"]}"  (from {phrase["evidence_id"]})')
+    print(f"\n{len(phrases)} phrase(s).")
+    return 0
 
 
 _RESUME_PREVIEW_TURNS = 4
@@ -2412,6 +2475,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--personas", default="active", help="'active' or comma-separated persona ids"
     )
     panel_wall.set_defaults(func=_cmd_panel_wall)
+
+    # language bank (Nora)
+    language_parser = commands.add_parser(
+        "language", help="language bank: verbatim consumer phrases"
+    )
+    language_parser.set_defaults(func=_require_subcommand(language_parser))
+    language_sub = language_parser.add_subparsers(dest="language_command")
+    language_build = language_sub.add_parser(
+        "build", parents=[common], help="mine verbatim phrases from evidence"
+    )
+    language_build.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_LANGUAGE_EVIDENCE,
+        help="most recent evidence items to read (default: %(default)s)",
+    )
+    language_build.add_argument(
+        "--source", default=None, help="only this evidence source (e.g. web, upload, reddit)"
+    )
+    language_build.set_defaults(func=_cmd_language_build)
+    language_list = language_sub.add_parser(
+        "list", parents=[common], help="show the language bank"
+    )
+    language_list.add_argument("--sentiment", choices=[*SENTIMENTS, "unlabelled"], default=None)
+    language_list.add_argument("--segment", default=None, help="segment name or id")
+    language_list.add_argument("--limit", type=int, default=None, help="max phrases to show")
+    language_list.set_defaults(func=_cmd_language_list)
 
     # abtest (Vera)
     abtest_parser = commands.add_parser(
