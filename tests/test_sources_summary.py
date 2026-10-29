@@ -64,6 +64,7 @@ def test_status_shows_quality_mix(tmp_path: Path, capsys: pytest.CaptureFixture[
     project, _ = _project(tmp_path)
     assert cli.main(["status", "-p", str(project)]) == 0
     out = capsys.readouterr().out
+    assert "  sources:   3 web pages, 1 Reddit comment" in out
     assert "  quality:   official 1, news 1, review 1, forum 1" in out
 
 
