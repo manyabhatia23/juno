@@ -24,9 +24,9 @@ DEFAULT_MODELS: dict[str, str] = {
 # Pinned model ids for reproducibility: aliases resolve to a fixed model
 # generation, not a floating "-latest" tag. Bump these deliberately.
 DEFAULT_API_MODEL_IDS: dict[str, str] = {
-    "haiku": "claude-haiku-4-5",
-    "sonnet": "claude-sonnet-4-5",
-    "opus": "claude-opus-4-1",
+    "haiku": "claude-haiku-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-5",
 }
 
 CONFIG_FILENAME = "agora.json"
