@@ -1212,6 +1212,7 @@ def _cmd_personas_show(args: argparse.Namespace) -> int:
     if persona.segment_id:
         print(f"Segment: {segment_names.get(persona.segment_id, persona.segment_id)}")
     sources = persona_evidence_summary(conn, persona, brand=_latest_company(conn))
+    print(f"Built from: {sources['built_from']}")
     print(f"Source quality: {sources['tier_mix']}")
     consumer = render_consumer_sections(persona.profile)
     if consumer:
