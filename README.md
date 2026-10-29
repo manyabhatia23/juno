@@ -34,6 +34,16 @@ For distribution comparison against real survey data (`agora.validation.compare_
 uv pip install -e ".[validation]"
 ```
 
+## Running on API credits
+
+By default Agora calls the Claude Code CLI (`claude -p`), which uses your Claude subscription. To use Anthropic API credits instead:
+
+1. Install the API extra: `uv pip install -e ".[api]"`.
+2. Create a file named `.env` in the repository root or in a project folder with one line: `ANTHROPIC_API_KEY=sk-ant-...`. A project `.env` takes priority over the root one, and a key already exported in your shell takes priority over both. `.env` is gitignored.
+3. Run `agora doctor -p <project>` to confirm. It reports the backend, the model used per role, and whether a key was found (the key itself is never printed).
+
+With a key present, every LLM call goes to the Messages API. Default routing keeps costs down: persona answers (`respondent`) and probe decisions (`moderator`) use Haiku (`claude-haiku-5-5`); analysis (`analyst`) and writing (`writer`) use Sonnet (`claude-sonnet-5-5`). Completions are cached in the project database, so re-running an unchanged stage is free. The test suite never reads `.env` or a real key.
+
 ## Quickstart
 
 Every subcommand takes `-p/--project DIR` (default `./agora_project`); the project directory holds `agora.db` and an optional `agora.json` config override.
