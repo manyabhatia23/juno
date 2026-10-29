@@ -1,0 +1,149 @@
+"""Tests for ``agora foundation``: brief plus frameworks stitched into one doc."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from agora import cli
+from agora.llm.base import FakeLLM
+from agora.store.db import connect
+from agora.store.deliverables import DeliverableStore
+from agora.store.evidence import EvidenceStore
+from agora.types import Evidence
+
+
+def _seed_evidence(project: Path) -> None:
+    conn = connect(project / "agora.db")
+    EvidenceStore(conn).add(
+        [
+            Evidence(id="", source_type="upload", text="Shoppers love the shade range."),
+            Evidence(id="", source_type="upload", text="Rival brand leads on price."),
+        ]
+    )
+    conn.close()
+
+
+def _competitive() -> str:
+    return json.dumps(
+        {
+            "markdown": "## Governing Thought\nThe brand competes on shade range.",
+            "positioning_map": {"x_axis": "Price", "y_axis": "Range", "points": []},
+            "capabilities": {"dimensions": [], "rows": []},
+            "battlecards": [],
+            "assumptions": [],
+        }
+    )
+
+
+def test_foundation_without_key_writes_campaign_foundation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "demo"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    _seed_evidence(project)
+    responses = [
+        "# Market Brief\n\n## Overview\nThe brand sells lipstick.",
+        json.dumps({"markdown": "## Strengths\n- Loved shade range."}),
+        json.dumps({"markdown": "## Political\n- Stable."}),
+        json.dumps({"markdown": "## Brand identity\n- Playful."}),
+        _competitive(),
+    ]
+    llm = FakeLLM(responses)
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
+
+    code = cli.main(
+        ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch",
+         "--no-gate"]
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "Skipping web search" in out
+    assert "using the shallow seed brief instead" in out
+    assert out.strip().endswith(
+        "Foundation written. Upload primary data with `agora ingest file` "
+        "or continue with `agora personas generate`."
+    )
+    assert llm.responses == []
+
+    doc = (project / "deliverables" / "Campaign_Foundation.md").read_text()
+    assert doc.startswith("# Campaign Foundation: Glossy")
+    assert "- [1. Market brief](#1-market-brief)" in doc
+    assert "- [5. Competitive landscape](#5-competitive-landscape)" in doc
+    assert "### Market Brief" in doc  # brief's h1 demoted under its section
+    assert "#### Strengths" in doc
+    conn = connect(project / "agora.db")
+    kinds = sorted(d.kind for d in DeliverableStore(conn).list())
+    assert kinds == ["brand_audit", "competitive_landscape", "pestle", "swot"]
+
+
+def test_foundation_creates_missing_project_and_requires_evidence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "fresh"
+    code = cli.main(["foundation", "-p", str(project), "--company", "X", "--goal", "Y"])
+    assert code == 1
+    assert (project / "agora.db").exists()
+    err = capsys.readouterr().err
+    assert "agora ingest file" in err
+
+
+def test_foundation_continues_when_one_framework_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "demo"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    _seed_evidence(project)
+    responses = [
+        "# Market Brief\n\nText.",
+        "not json at all",
+        json.dumps({"markdown": "## Political\n- Stable."}),
+        json.dumps({"markdown": "## Brand identity\n- Playful."}),
+        _competitive(),
+    ]
+    llm = FakeLLM(responses)
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
+    code = cli.main(
+        ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch",
+         "--no-gate"]
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "SWOT analysis could not be generated" in out
+    assert "3 of 4 frameworks generated" in out
+    doc = (project / "deliverables" / "Campaign_Foundation.md").read_text()
+    assert "_Not generated:" in doc
+
+
+def test_foundation_runs_web_search_when_key_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "demo"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    _seed_evidence(project)
+    monkeypatch.setattr(cli, "web_search_requirements_error", lambda: None)
+    queries: list[str] = []
+
+    def fake_search(query: str, *, limit: int, model: str) -> list[Evidence]:
+        queries.append(query)
+        return [Evidence(id="", source_type="web", text="Web fact.", url="https://x.example")]
+
+    monkeypatch.setattr(cli, "search_web", fake_search)
+    responses = [
+        "# Market Brief\n\nText.",
+        json.dumps({"markdown": "## Strengths\n- Range."}),
+        json.dumps({"markdown": "## Political\n- Stable."}),
+        json.dumps({"markdown": "## Brand identity\n- Playful."}),
+        _competitive(),
+    ]
+    llm = FakeLLM(responses)
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
+    code = cli.main(
+        ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch",
+         "--query", "glossy lipstick", "--no-gate"]
+    )
+    assert code == 0
+    assert queries == ["glossy lipstick"]
+    assert "Web search found 1 cited source(s)" in capsys.readouterr().out

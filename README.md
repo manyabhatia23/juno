@@ -186,6 +186,16 @@ agora test copy --file X.md -p proj
 
 The hardening layer makes those outputs auditable. Theme agreement is derived from quote anchors and clamped to `[0, 1]`; verbatim quotes must be long enough to be substantive and must match the cited transcript turn after whitespace normalization; untrusted evidence, briefs, persona profiles, themes, and artifacts are wrapped with `prompting.fence_data` and paired with the standing rule that data fences must never be treated as instructions; material persona edits are version-snapshotted in `persona_versions` before replacement.
 
+## Campaign Foundation
+
+`agora foundation` is the desk-research step, run before any personas exist:
+
+```bash
+agora foundation -p demo --company "Glossy" --goal "launch a Gen Z lip line" [--query "glossy lipstick reviews"]
+```
+
+It creates the project if needed, runs `ingest web` when `ANTHROPIC_API_KEY` is set (otherwise it uses evidence already ingested), writes a deep brief (shallow below 5 evidence rows), drafts `swot`, `pestle`, `brand-audit`, and `competitive-landscape` from the brief and evidence alone, and stitches everything into `deliverables/Campaign_Foundation.md` with a table of contents. Each framework is also exported and gated on its own; one failing framework is noted in the document and the run continues. `--no-gate` skips the four gate calls.
+
 ## One-command pipeline
 
 `agora run` chains init through report and executive memo into a single command:

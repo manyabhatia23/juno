@@ -912,8 +912,9 @@ def _run_brief_stage(args: argparse.Namespace) -> Brief:
             )
             BriefStore(conn).save(seed)
             print(f"Brief {seed.id} for {seed.company}")
-            print()
-            print(seed.markdown)
+            if not getattr(args, "quiet", False):
+                print()
+                print(seed.markdown)
             return seed
         else:
             BriefStore(conn).save(brief)
@@ -928,8 +929,9 @@ def _run_brief_stage(args: argparse.Namespace) -> Brief:
                 f"Sections: {len(meta.get('sections') or [])}  "
                 f"Sources: {len(sources)}"
             )
-            print()
-            print(brief.markdown)
+            if not getattr(args, "quiet", False):
+                print()
+                print(brief.markdown)
             return brief
 
     if not args.company:
@@ -939,8 +941,9 @@ def _run_brief_stage(args: argparse.Namespace) -> Brief:
     brief = _generate_brief_or_cli_error(llm, args.company, evidence, goal=args.goal)
     BriefStore(conn).save(brief)
     print(f"Brief {brief.id} for {brief.company}")
-    print()
-    print(brief.markdown)
+    if not getattr(args, "quiet", False):
+        print()
+        print(brief.markdown)
     return brief
 
 
@@ -1394,11 +1397,18 @@ def _run_deliverable_stage(args: argparse.Namespace) -> tuple[Deliverable, Path]
     kind = args.kind.replace("-", "_")
     config, conn = _open(args.project)
     brief = _resolve_brief(conn, getattr(args, "brief_id", None))
+    required_context = getattr(args, "required_context", None)
 
     themes: list[Theme] = []
-    if "themes" in _REQUIRED_CONTEXT.get(kind, ()):
+    if required_context is not None:
+        # Desk-research mode (agora foundation): use whatever themes and
+        # active personas exist, but require neither.
         themes = _collect_themes(conn, args.study_ids)
-    personas = _resolve_deliverable_personas(conn, kind, args.personas)
+        personas = PersonaStore(conn).list(status="active")
+    else:
+        if "themes" in _REQUIRED_CONTEXT.get(kind, ()):
+            themes = _collect_themes(conn, args.study_ids)
+        personas = _resolve_deliverable_personas(conn, kind, args.personas)
     evidence = _collect_evidence(
         conn,
         kind,
@@ -1423,6 +1433,7 @@ def _run_deliverable_stage(args: argparse.Namespace) -> tuple[Deliverable, Path]
             product_name=args.product,
             recommendations_feed=recommendations_feed,
             panel_stats=panel_stats,
+            required_context=required_context,
         )
     except MissingContextError as error:
         raise CliError(f"missing context: {', '.join(error.missing)}") from error
@@ -1665,6 +1676,198 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     print(f"Report:      {report_path}")
     print(f"Deliverable: {deliverable_path}")
+    return 0
+
+
+FOUNDATION_FRAMEWORKS: tuple[tuple[str, str], ...] = (
+    ("swot", "SWOT analysis"),
+    ("pestle", "PESTLE analysis"),
+    ("brand_audit", "Brand audit"),
+    ("competitive_landscape", "Competitive landscape"),
+)
+FOUNDATION_FILENAME = "Campaign_Foundation.md"
+_FENCE_LINE_RE = re.compile(r"^\s*(```|~~~)")
+_HEADING_RE = re.compile(r"^(#{1,6})(\s)")
+
+
+def _demote_headings(markdown: str, levels: int) -> str:
+    """Push every markdown heading down ``levels`` levels (capped at h6).
+
+    Lines inside fenced code blocks (for example mermaid charts) are left alone.
+    """
+    out: list[str] = []
+    in_fence = False
+    for line in markdown.splitlines():
+        if _FENCE_LINE_RE.match(line):
+            in_fence = not in_fence
+        elif not in_fence:
+            match = _HEADING_RE.match(line)
+            if match:
+                depth = min(6, len(match.group(1)) + levels)
+                line = "#" * depth + line[len(match.group(1)) :]
+        out.append(line)
+    return "\n".join(out)
+
+
+def _anchor(title: str) -> str:
+    """GitHub-style anchor slug for a heading."""
+    slug = re.sub(r"[^a-z0-9 -]", "", title.lower()).strip()
+    return re.sub(r"\s+", "-", slug)
+
+
+def _render_foundation(
+    company: str,
+    goal: str,
+    brief: Brief,
+    parts: Sequence[tuple[str, Deliverable | None, str]],
+) -> str:
+    """Stitch the brief and framework deliverables into one document.
+
+    Parameters
+    ----------
+    company, goal : str
+        Shown in the document header.
+    brief : Brief
+        The (deep or shallow) brief; becomes section 1.
+    parts : sequence of (title, Deliverable or None, note)
+        One entry per framework; ``None`` marks a framework that failed, with
+        ``note`` saying why.
+
+    Returns
+    -------
+    str
+        The full Campaign Foundation markdown with a table of contents.
+    """
+    sections: list[tuple[str, str]] = [("Market brief", brief.markdown)]
+    for title, deliverable, note in parts:
+        if deliverable is None:
+            sections.append((title, f"_Not generated: {note}_"))
+            continue
+        body = deliverable.markdown
+        gate = deliverable.gate or {}
+        if gate:
+            body = (
+                f"> Quality gate: {gate.get('verdict', 'n/a')} {gate.get('composite', '')}. "
+                f"Full scorecard in `{note}`.\n\n{body}"
+            )
+        sections.append((title, body))
+
+    numbered = [(f"{index}. {title}", body) for index, (title, body) in enumerate(sections, 1)]
+    lines = [
+        f"# Campaign Foundation: {company}",
+        "",
+        f"**Goal:** {goal}",
+        "",
+        f"Generated {brief.created_at[:10]} by Agora from brief `{brief.id}`. Every "
+        "`[E:<id>]` tag points to a stored evidence item; `agora` can show any of them.",
+        "",
+        "## Contents",
+        "",
+    ]
+    lines += [f"- [{heading}](#{_anchor(heading)})" for heading, _ in numbered]
+    for heading, body in numbered:
+        lines += ["", f"## {heading}", "", _demote_headings(body.strip(), 2)]
+    lines += [
+        "",
+        "## Next steps",
+        "",
+        "- Upload primary data (surveys, interviews, decks) with `agora ingest file`.",
+        "- Build the consumer panel with `agora personas generate`.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _cmd_foundation(args: argparse.Namespace) -> int:
+    """Desk research in one command: web search, brief, four frameworks, one doc.
+
+    Steps: create the project if needed; run ``ingest web`` when an API key is
+    present; build a deep brief (falling back to shallow below 5 evidence rows);
+    draft SWOT, PESTLE, brand audit, and competitive landscape from the brief and
+    evidence alone; and stitch them into ``deliverables/Campaign_Foundation.md``.
+    A framework that fails is noted in the document and the run continues.
+    """
+    project = Path(args.project).expanduser()
+    if not project.exists():
+        _cmd_init(argparse.Namespace(project=str(project)))
+    config, conn = _open(str(project))
+
+    print("[1/4] Web research ...")
+    if web_search_requirements_error() is None:
+        query = args.query or f"{args.company} brand reviews customers competitors"
+        try:
+            _ingest_web(config, conn, query, args.limit)
+        except CliError as error:
+            print(f"  Web search failed, continuing with existing evidence: {error}")
+    else:
+        print(
+            "  Skipping web search: no ANTHROPIC_API_KEY found (see 'agora doctor'). "
+            "Using evidence already in the project."
+        )
+    evidence_count = EvidenceStore(conn).count()
+    if evidence_count == 0:
+        raise CliError(
+            "the project has no evidence to research from. Add files with "
+            "'agora ingest file -p PROJECT your-file.pdf' (or add an API key so web "
+            "search can run), then run 'agora foundation' again."
+        )
+    print(f"  {evidence_count} evidence item(s) available.")
+
+    print("[2/4] Writing the market brief (this can take a few minutes) ...")
+    brief = _run_brief_stage(
+        argparse.Namespace(
+            project=str(project),
+            company=args.company,
+            goal=args.goal,
+            evidence_query=None,
+            evidence_limit=MAX_BRIEF_EVIDENCE,
+            deep=True,
+            perspectives=3,
+            turns=3,
+            dedupe=False,
+            quiet=True,
+        )
+    )
+
+    print("[3/4] Drafting frameworks ...")
+    parts: list[tuple[str, Deliverable | None, str]] = []
+    for kind, title in FOUNDATION_FRAMEWORKS:
+        print(f"  {title} ...")
+        try:
+            deliverable, path = _run_deliverable_stage(
+                argparse.Namespace(
+                    project=str(project),
+                    kind=kind,
+                    study_ids=None,
+                    product=args.company,
+                    no_gate=args.no_gate,
+                    personas="active",
+                    evidence_query=None,
+                    evidence_limit=DEFAULT_DELIVERABLE_EVIDENCE,
+                    force=False,
+                    brief_id=brief.id,
+                    required_context=("brief", "evidence"),
+                )
+            )
+        except (CliError, LLMError) as error:
+            print(f"  {title} could not be generated: {error}")
+            parts.append((title, None, str(error)))
+            continue
+        parts.append((title, deliverable, path.name))
+
+    print("[4/4] Assembling the Campaign Foundation ...")
+    out_dir = Path(config.project_dir) / "deliverables"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / FOUNDATION_FILENAME
+    out_path.write_text(
+        _render_foundation(args.company, args.goal, brief, parts), encoding="utf-8"
+    )
+    made = sum(1 for _, deliverable, _ in parts if deliverable is not None)
+    print(f"  {made} of {len(parts)} frameworks generated. Document: {out_path}")
+    print()
+    print(
+        "Foundation written. Upload primary data with `agora ingest file` "
+        "or continue with `agora personas generate`."
+    )
     return 0
 
 
@@ -2274,6 +2477,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="research questions file, one per line (default: derive from company goal)",
     )
     run_parser.set_defaults(func=_cmd_run)
+
+    # foundation
+    foundation_parser = commands.add_parser(
+        "foundation",
+        parents=[common],
+        help="research a brand: web search, brief, SWOT, PESTLE, brand audit, competitors",
+    )
+    foundation_parser.add_argument("--company", required=True, help="brand or company name")
+    foundation_parser.add_argument("--goal", required=True, help="campaign or research goal")
+    foundation_parser.add_argument(
+        "--query", default=None, help="web search query (default: built from the company name)"
+    )
+    foundation_parser.add_argument(
+        "--limit", type=int, default=10, help="max web sources (default: %(default)s)"
+    )
+    foundation_parser.add_argument(
+        "--no-gate", action="store_true", dest="no_gate", help="skip the quality gate"
+    )
+    foundation_parser.set_defaults(func=_cmd_foundation)
 
     # ui
     ui_parser = commands.add_parser("ui", parents=[common], help="serve the local web dashboard")
