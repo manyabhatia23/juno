@@ -250,6 +250,36 @@ def test_synthesize_personas_short_after_retry_raises(fake_llm: FakeLLM) -> None
     assert len(fake_llm.calls) == 2
 
 
+def test_synthesize_personas_missing_section_retries_naming_it(fake_llm: FakeLLM) -> None:
+    # A full batch where one persona dropped a section is retried once, naming
+    # the persona and the missing key, instead of failing the whole batch.
+    incomplete = make_profile("Omar Haddad")
+    del incomplete["beliefs"]
+    fake_llm.push(json.dumps([make_profile("Dana Reyes"), incomplete]))
+    fake_llm.push(json.dumps([make_profile("Dana Reyes"), make_profile("Omar Haddad")]))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+    segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
+
+    personas = synthesize_personas(fake_llm, brief, segments, n=2)
+
+    assert [p.name for p in personas] == ["Dana Reyes", "Omar Haddad"]
+    assert len(fake_llm.calls) == 2
+    assert "left out: Omar Haddad (beliefs)" in fake_llm.calls[1]["prompt"]
+
+
+def test_synthesize_personas_missing_section_after_retry_raises(fake_llm: FakeLLM) -> None:
+    incomplete = make_profile("Omar Haddad")
+    del incomplete["beliefs"]
+    fake_llm.push(json.dumps([incomplete]))
+    fake_llm.push(json.dumps([incomplete]))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+    segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
+
+    with pytest.raises(LLMError, match="beliefs"):
+        synthesize_personas(fake_llm, brief, segments, n=1)
+    assert len(fake_llm.calls) == 2
+
+
 def test_synthesize_personas_non_list_after_retry_raises(fake_llm: FakeLLM) -> None:
     # A non-list response triggers the retry; a second non-list raises an
     # LLMError that names the offending type after exactly two calls.

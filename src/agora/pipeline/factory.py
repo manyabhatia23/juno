@@ -45,6 +45,19 @@ PROFILE_KEYS: tuple[str, ...] = (
 )
 
 
+def _missing_profile_keys(profiles: list[Any]) -> str:
+    """Describe which ``PROFILE_KEYS`` each profile lacks, or return "" if none."""
+    gaps: list[str] = []
+    for index, profile in enumerate(profiles):
+        if not isinstance(profile, dict):
+            continue  # shape errors are reported by the caller's own check
+        missing = [key for key in PROFILE_KEYS if key not in profile]
+        if missing:
+            label = str(profile.get("name") or f"persona {index + 1}")
+            gaps.append(f"{label} ({', '.join(missing)})")
+    return "; ".join(gaps)
+
+
 def discover_segments(llm: LLM, brief: Brief, n: int = 4) -> list[Segment]:
     """Discover candidate customer segments from a market brief.
 
@@ -219,6 +232,16 @@ def synthesize_personas(
         # explicitly demanding a JSON array of exactly ``n`` objects.
         raw = llm.complete_json(
             prompt + f"\n\nReturn a JSON array of exactly {n} persona objects.",
+            role="analyst",
+        )
+    elif gaps := _missing_profile_keys(raw[:n]):
+        # A full batch where some persona dropped a section: retry once, naming
+        # exactly what was left out, rather than discarding the whole batch.
+        raw = llm.complete_json(
+            prompt
+            + f"\n\nReturn a JSON array of exactly {n} persona objects. Every object must "
+            f"include all of these keys: {', '.join(PROFILE_KEYS)}. Your previous answer "
+            f"left out: {gaps}.",
             role="analyst",
         )
     if not isinstance(raw, list) or len(raw) < n:
