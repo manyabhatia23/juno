@@ -40,6 +40,7 @@ from agora.pipeline.ab_test import ab_test, render_ab_report
 from agora.pipeline.interview import chat_reply
 from agora.pipeline.panel import reaction_wall, round_table
 from agora.pipeline.readiness import readiness_label, readiness_tier
+from agora.sources.summary import persona_evidence_summary
 from agora.store.ab_tests import ABTest, ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.db import connect
@@ -688,9 +689,21 @@ def _occupation(profile: dict[str, Any]) -> Any:
     return occupation
 
 
-def _persona_summary(persona: Persona, segment_names: dict[str, str]) -> dict[str, Any]:
-    """Build the list-view payload for one persona."""
+def _persona_summary(
+    persona: Persona, segment_names: dict[str, str], conn: Any = None
+) -> dict[str, Any]:
+    """Build the list-view payload for one persona.
+
+    With ``conn``, ``sources`` summarises the evidence behind the persona by
+    source type and quality tier (see :mod:`agora.sources.summary`).
+    """
     profile = persona.profile or {}
+    sources = None
+    if conn is not None:
+        latest = BriefStore(conn).latest()
+        sources = persona_evidence_summary(
+            conn, persona, brand=latest.company if latest is not None else None
+        )
     return {
         "id": persona.id,
         "name": persona.name,
@@ -700,6 +713,7 @@ def _persona_summary(persona: Persona, segment_names: dict[str, str]) -> dict[st
         "occupation": _occupation(profile),
         "age": profile.get("age"),
         "calibration": persona.calibration or {},
+        "sources": sources,
     }
 
 
@@ -832,7 +846,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         """List personas, optionally filtered by lifecycle status."""
         segment_names = _segment_names(conn)
         return [
-            _persona_summary(persona, segment_names)
+            _persona_summary(persona, segment_names, conn)
             for persona in PersonaStore(conn).list(status=status)
         ]
 
@@ -865,7 +879,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         persona = PersonaStore(conn).get(persona_id)
         if persona is None:
             raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
-        payload = _persona_summary(persona, _segment_names(conn))
+        payload = _persona_summary(persona, _segment_names(conn), conn)
         payload["profile"] = persona.profile or {}
         payload["provenance"] = persona.provenance or []
         return payload

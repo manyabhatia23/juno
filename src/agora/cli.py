@@ -78,6 +78,7 @@ from agora.sources.quality import (
     render_tiers,
     tier_counts,
 )
+from agora.sources.summary import evidence_summary, persona_evidence_summary
 from agora.store.ab_tests import ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.concepts import ConceptStore
@@ -1102,6 +1103,8 @@ def _cmd_personas_show(args: argparse.Namespace) -> int:
     print(f"{persona.id}  {persona.name}  (status: {persona.status}, v{persona.version})")
     if persona.segment_id:
         print(f"Segment: {segment_names.get(persona.segment_id, persona.segment_id)}")
+    sources = persona_evidence_summary(conn, persona, brand=_latest_company(conn))
+    print(f"Source quality: {sources['tier_mix']}")
     consumer = render_consumer_sections(persona.profile)
     if consumer:
         print("\nConsumer profile:\n")
@@ -1736,6 +1739,12 @@ def _cmd_sources_tiers(args: argparse.Namespace) -> int:
     return 0
 
 
+def _latest_company(conn: sqlite3.Connection) -> str | None:
+    """Company of the newest brief, so the brand's own site grades as official."""
+    latest = BriefStore(conn).latest()
+    return latest.company if latest is not None else None
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     """Print counts across every store in the project."""
     config, conn = _open(args.project)
@@ -1749,8 +1758,11 @@ def _cmd_status(args: argparse.Namespace) -> int:
     reports = conn.execute("SELECT COUNT(*) AS n FROM reports").fetchone()["n"]
 
     status_summary = ", ".join(f"{name}={count}" for name, count in sorted(by_status.items()))
+    summary = evidence_summary(EvidenceStore(conn).recent(evidence), brand=_latest_company(conn))
     print(f"Project:     {config.project_dir}")
     print(f"Evidence:    {evidence}")
+    if evidence:
+        print(f"  quality:   {summary['tier_mix']}")
     print(f"Briefs:      {briefs}")
     print(f"Personas:    {len(personas)}" + (f" ({status_summary})" if status_summary else ""))
     print(f"Studies:     {studies}")

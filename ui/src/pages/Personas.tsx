@@ -62,6 +62,12 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
       </div>
 
       <CalibrationBadges calibration={persona.calibration} />
+
+      {persona.sources && persona.sources.total > 0 ? (
+        <span className="text-[12px] leading-[1.3] tracking-[-0.24px] text-smoke">
+          Source quality: {persona.sources.tier_mix}
+        </span>
+      ) : null}
     </>
   );
 
