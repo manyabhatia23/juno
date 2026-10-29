@@ -14,6 +14,7 @@ module imports it and never reimplements persona rendering.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -315,3 +316,76 @@ def chat_turn(
     )
     turns.append({"role": "persona", "text": reply})
     return reply, turns
+
+
+_CITED_EVIDENCE_RE = re.compile(r"\[E:\s*([A-Za-z0-9_]+)\s*\]")
+_NON_EVIDENCE_PREFIXES = ("brf_", "seg_")
+
+
+def persona_evidence_ids(persona: Persona) -> list[str]:
+    """Return the evidence ids a persona was synthesized from.
+
+    Persona provenance is ``[brief_id, segment_id, *evidence_ids]`` (see
+    :func:`agora.pipeline.factory.synthesize_personas`); the brief and segment
+    entries are dropped so only evidence ids remain.
+
+    Parameters
+    ----------
+    persona : Persona
+        The persona whose provenance is read.
+
+    Returns
+    -------
+    list of str
+        Evidence ids in provenance order, deduplicated.
+    """
+    ids: list[str] = []
+    for item in persona.provenance or []:
+        if not isinstance(item, str) or item == persona.segment_id:
+            continue
+        if item.startswith(_NON_EVIDENCE_PREFIXES) or item in ids:
+            continue
+        ids.append(item)
+    return ids
+
+
+def cited_evidence_ids(text: str) -> list[str]:
+    """Return the ``[E:<id>]`` ids cited in ``text``, in order, deduplicated."""
+    return list(dict.fromkeys(_CITED_EVIDENCE_RE.findall(text)))
+
+
+def chat_reply(
+    llm: LLM,
+    persona: Persona,
+    turns: list[dict],
+    user_message: str,
+) -> tuple[str, list[dict], dict[str, list[str]]]:
+    """Advance a chat by one exchange and report what the reply is based on.
+
+    Wraps :func:`chat_turn` (same single ``role="respondent"`` call) and adds
+    the reply's grounding: the evidence ids the persona was built from, and any
+    ``[E:<id>]`` ids the reply itself cites. Cited ids are returned as the
+    model wrote them; callers holding the evidence store should drop ids that
+    do not resolve before showing them.
+
+    Parameters
+    ----------
+    llm : LLM
+        Completion backend.
+    persona : Persona
+        The persona replying in character.
+    turns : list of dict
+        The running conversation, mutated in place.
+    user_message : str
+        The message to the persona.
+
+    Returns
+    -------
+    tuple of (str, list of dict, dict)
+        The reply, the updated turns, and ``{"grounding": [...], "cited": [...]}``.
+    """
+    reply, turns = chat_turn(llm, persona, turns, user_message)
+    return reply, turns, {
+        "grounding": persona_evidence_ids(persona),
+        "cited": cited_evidence_ids(reply),
+    }

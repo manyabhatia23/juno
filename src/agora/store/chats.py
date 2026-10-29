@@ -14,7 +14,30 @@ import sqlite3
 from typing import Any
 
 from agora.store.db import json_dumps, json_loads
+from agora.store.evidence import EvidenceStore
 from agora.types import new_id, utcnow
+
+
+def reply_evidence_ids(conn: sqlite3.Connection, basis: dict[str, list[str]]) -> list[str]:
+    """Merge a reply's grounding and cited ids, keeping only stored evidence.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Project connection used to check each id exists.
+    basis : dict
+        ``{"grounding": [...], "cited": [...]}`` from
+        :func:`agora.pipeline.interview.chat_reply`.
+
+    Returns
+    -------
+    list of str
+        Grounding ids then cited ids, deduplicated, unknown ids dropped so a
+        hallucinated ``[E:...]`` tag is never shown as a source.
+    """
+    store = EvidenceStore(conn)
+    merged = dict.fromkeys([*basis.get("grounding", []), *basis.get("cited", [])])
+    return [evidence_id for evidence_id in merged if store.get(evidence_id) is not None]
 
 
 class ChatStore:

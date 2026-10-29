@@ -53,13 +53,13 @@ from agora.pipeline.deliverables import (
 )
 from agora.pipeline.factory import discover_segments, synthesize_personas
 from agora.pipeline.gates import run_gate
-from agora.pipeline.interview import chat_turn, run_study
+from agora.pipeline.interview import chat_reply, run_study
 from agora.pipeline.persona_render import render_consumer_sections
 from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
 from agora.pipeline.validate import run_validation
-from agora.store.chats import ChatStore
+from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
@@ -1069,6 +1069,7 @@ def _cmd_personas_show(args: argparse.Namespace) -> int:
 
 
 _RESUME_PREVIEW_TURNS = 4
+_BASED_ON_SHOWN = 5
 
 
 def _cmd_chat(args: argparse.Namespace) -> int:
@@ -1110,10 +1111,15 @@ def _cmd_chat(args: argparse.Namespace) -> int:
             break
         if not stripped:
             continue
-        reply, turns = chat_turn(llm, persona, turns, message)
+        reply, turns, basis = chat_reply(llm, persona, turns, message)
+        evidence_ids = reply_evidence_ids(conn, basis)
         chats.append(chat_id, persona.id, "moderator", message)
-        chats.append(chat_id, persona.id, "persona", reply)
+        chats.append(chat_id, persona.id, "persona", reply, evidence_ids)
         print(f"{persona.name}: {reply}")
+        if evidence_ids:
+            shown = ", ".join(evidence_ids[:_BASED_ON_SHOWN])
+            extra = len(evidence_ids) - _BASED_ON_SHOWN
+            print(f"  (based on evidence: {shown}{f' +{extra} more' if extra > 0 else ''})")
     return 0
 
 
