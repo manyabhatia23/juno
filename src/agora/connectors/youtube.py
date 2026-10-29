@@ -185,3 +185,106 @@ def search_youtube(
         if evidence is not None:
             items.append(evidence)
     return items
+
+
+_COMMENT_THREADS_URL = "https://www.googleapis.com/youtube/v3/commentThreads"
+_MAX_COMMENTS = 100
+
+
+def _comment_to_evidence(thread: dict[str, Any], video: Evidence) -> Evidence | None:
+    """Convert one ``commentThreads.list`` item into a ``youtube_comment`` row."""
+    top = (thread.get("snippet") or {}).get("topLevelComment") or {}
+    snippet = top.get("snippet") or {}
+    text = (snippet.get("textOriginal") or snippet.get("textDisplay") or "").strip()
+    if not text:
+        return None
+    comment_id = top.get("id") or thread.get("id") or ""
+    url = f"{video.url}&lc={comment_id}" if video.url and comment_id else video.url
+    return Evidence(
+        id="",
+        source_type="youtube_comment",
+        text=text,
+        url=url,
+        title=f"Comment on: {video.title}" if video.title else None,
+        author_kind="community",
+        license_tier="yellow",
+        meta={
+            "video_url": video.url,
+            "video_title": video.title,
+            "like_count": _to_int(snippet.get("likeCount")),
+            "published_at": snippet.get("publishedAt"),
+            "comment_id": comment_id or None,
+        },
+    )
+
+
+def fetch_video_comments(video: Evidence, *, api_key: str, limit: int = 20) -> list[Evidence]:
+    """Fetch the top-level comments on one video, most relevant first.
+
+    One ``commentThreads.list`` call (one quota unit). A video with comments
+    turned off answers 403 ``commentsDisabled``; that returns ``[]`` rather
+    than failing the whole ingest.
+
+    Parameters
+    ----------
+    video : Evidence
+        A ``youtube`` row from :func:`search_youtube` (its url carries the id).
+    api_key : str
+        Google Cloud Console API key.
+    limit : int, optional
+        Maximum comments, by default 20; clamped to 100.
+
+    Returns
+    -------
+    list of Evidence
+        ``youtube_comment`` rows (yellow tier) with video url, video title and
+        like count in ``meta``.
+
+    Raises
+    ------
+    requests.HTTPError
+        For any non-200 answer other than comments being disabled.
+    """
+    video_id = (video.url or "").rsplit("v=", 1)[-1] if video.url else ""
+    if not video_id or limit < 1:
+        return []
+    response = requests.get(
+        _COMMENT_THREADS_URL,
+        params={
+            "key": api_key,
+            "part": "snippet",
+            "videoId": video_id,
+            "order": "relevance",
+            "textFormat": "plainText",
+            "maxResults": min(limit, _MAX_COMMENTS),
+        },
+        timeout=30,
+    )
+    if response.status_code == 403 and "commentsDisabled" in response.text:
+        return []
+    if response.status_code != 200:
+        raise requests.HTTPError(
+            f"YouTube commentThreads.list failed with status {response.status_code}: "
+            f"{response.text}"
+        )
+    items: list[Evidence] = []
+    for thread in response.json().get("items", []):
+        evidence = _comment_to_evidence(thread, video)
+        if evidence is not None:
+            items.append(evidence)
+    return items[:limit]
+
+
+def search_youtube_with_comments(
+    query: str, *, api_key: str, limit: int = 10, comments: int = 20
+) -> list[Evidence]:
+    """Search videos, then add the top ``comments`` comments of each as rows.
+
+    Quota: two units for the search plus one per video for its comments.
+    """
+    videos = search_youtube(query, api_key=api_key, limit=limit)
+    items: list[Evidence] = []
+    for video in videos:
+        items.append(video)
+        items.extend(fetch_video_comments(video, api_key=api_key, limit=comments))
+    return items
