@@ -9,6 +9,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Brief = lazy(() => import('./pages/Brief'));
 const Personas = lazy(() => import('./pages/Personas'));
 const PersonaChat = lazy(() => import('./pages/PersonaChat'));
+const Panel = lazy(() => import('./pages/Panel'));
 const Studies = lazy(() => import('./pages/Studies'));
 const StudyDetail = lazy(() => import('./pages/StudyDetail'));
 const Deliverables = lazy(() => import('./pages/Deliverables'));
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/brief" element={<Brief />} />
         <Route path="/personas" element={<Personas />} />
         <Route path="/personas/:id" element={<PersonaChat />} />
+        <Route path="/panel" element={<Panel />} />
         <Route path="/studies" element={<Studies />} />
         <Route path="/studies/:id" element={<StudyDetail />} />
         <Route path="/deliverables" element={<Deliverables />} />

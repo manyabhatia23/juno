@@ -19,6 +19,9 @@ import {
   type Deliverable,
   type DeliverableSummary,
   type Job,
+  type Panel,
+  type PanelTableRequest,
+  type PanelWallRequest,
   type Persona,
   type PersonaStatus,
   type PersonaSummary,
@@ -27,6 +30,7 @@ import {
   type Pulse,
   type PulseSummary,
   type Report,
+  type SavedChat,
   type Status,
   type StudyDetail,
   type StudySummary,
@@ -57,6 +61,8 @@ export const keys = {
   pulse: (id: string) => ['pulses', id] as const,
   validations: ['validations'] as const,
   validation: (id: string) => ['validations', id] as const,
+  savedChat: (id: string) => ['personas', id, 'chat'] as const,
+  panels: ['panels'] as const,
   jobs: ['jobs'] as const,
   job: (id: string) => ['jobs', id] as const,
 };
@@ -215,6 +221,47 @@ export function useJob(id: string): UseQueryResult<Job> {
 export function useChat(personaId: string): UseMutationResult<ChatResponse, Error, ChatRequest> {
   return useMutation({
     mutationFn: (req: ChatRequest) => api.chat(personaId, req),
+  });
+}
+
+// The persona's latest saved conversation, read once when the chat opens so a
+// conversation resumes where it left off. Never refetched in the background:
+// the chat page owns the live turns after that.
+export function useSavedChat(personaId: string): UseQueryResult<SavedChat> {
+  return useQuery({
+    queryKey: keys.savedChat(personaId),
+    queryFn: () => api.getSavedChat(personaId),
+    enabled: Boolean(personaId),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function usePanels(): UseQueryResult<Panel[]> {
+  return useQuery({
+    queryKey: keys.panels,
+    queryFn: api.listPanels,
+    staleTime: STALE_SHORT,
+  });
+}
+
+export function usePanelTable(): UseMutationResult<Panel, Error, PanelTableRequest> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (req: PanelTableRequest) => api.runPanelTable(req),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.panels });
+    },
+  });
+}
+
+export function usePanelWall(): UseMutationResult<Panel, Error, PanelWallRequest> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (req: PanelWallRequest) => api.runPanelWall(req),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.panels });
+    },
   });
 }
 

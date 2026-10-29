@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import {
+  Badge,
   CalibrationBadges,
   Card,
   ErrorState,
@@ -11,8 +12,46 @@ import {
   Skeleton,
   TextInput,
 } from '../components/ui';
-import { usePersona, useChat } from '../lib/queries';
-import type { ChatTurn, Persona } from '../lib/api';
+import { usePersona, useChat, useSavedChat } from '../lib/queries';
+import type { ChatResponse, ChatTurn, Persona } from '../lib/api';
+
+// How many evidence chips to show under a reply before collapsing to "+N".
+const MAX_EVIDENCE_CHIPS = 6;
+
+// The server returns plain {role, text} turns plus the evidence for the newest
+// reply only. Keep the evidence already attached to earlier turns and pin the
+// new evidence to the final persona turn.
+function mergeTurns(previous: ChatTurn[], res: ChatResponse): ChatTurn[] {
+  const merged = res.turns.map((turn, i) => ({
+    ...turn,
+    evidence_ids: previous[i]?.evidence_ids ?? turn.evidence_ids,
+  }));
+  const last = merged[merged.length - 1];
+  if (last && last.role === 'persona') {
+    merged[merged.length - 1] = { ...last, evidence_ids: res.evidence_ids };
+  }
+  return merged;
+}
+
+// "Based on" line: the evidence rows this reply rests on, as small chips.
+function EvidenceChips({ ids }: { ids: string[] }) {
+  if (ids.length === 0) return null;
+  const shown = ids.slice(0, MAX_EVIDENCE_CHIPS);
+  const extra = ids.length - shown.length;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 pl-8">
+      <span className="text-[12px] leading-none tracking-[-0.24px] text-smoke">Based on</span>
+      {shown.map((id) => (
+        <Badge key={id} variant="neutral" className="font-mono text-[11px]">
+          {id}
+        </Badge>
+      ))}
+      {extra > 0 ? (
+        <span className="text-[12px] leading-none tracking-[-0.24px] text-smoke">+{extra} more</span>
+      ) : null}
+    </div>
+  );
+}
 
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -109,13 +148,16 @@ function MessageBubble({ turn, personaName }: { turn: ChatTurn; personaName: str
     );
   }
   return (
-    <div className="flex items-end justify-start gap-2">
-      <AvatarDisc name={personaName} size="sm" />
-      <div className="max-w-[85%] rounded-[22px] bg-paper-white p-4 shadow-glow">
-        <p className="whitespace-pre-wrap text-[16px] leading-[1.35] tracking-[-0.32px] text-ink-black">
-          {turn.text}
-        </p>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-end justify-start gap-2">
+        <AvatarDisc name={personaName} size="sm" />
+        <div className="max-w-[85%] rounded-[22px] bg-paper-white p-4 shadow-glow">
+          <p className="whitespace-pre-wrap text-[16px] leading-[1.35] tracking-[-0.32px] text-ink-black">
+            {turn.text}
+          </p>
+        </div>
       </div>
+      <EvidenceChips ids={turn.evidence_ids ?? []} />
     </div>
   );
 }
@@ -144,28 +186,50 @@ function TypingBubble({ personaName }: { personaName: string }) {
 export default function PersonaChat() {
   const { id = '' } = useParams<{ id: string }>();
   const personaQuery = usePersona(id);
+  const savedChat = useSavedChat(id);
   const chat = useChat(id);
 
   // Local canonical turns: the API returns the full updated history on every
-  // exchange, so we replace state with the server's array on success.
+  // exchange, so we replace state with the server's array on success. The
+  // conversation is saved server-side; chatId continues it on the next send.
   const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [resumed, setResumed] = useState(false);
   const [draft, setDraft] = useState('');
+
+  // Resume the latest saved conversation once, when it first loads.
+  useEffect(() => {
+    if (resumed || !savedChat.data) return;
+    setResumed(true);
+    if (savedChat.data.chat_id && savedChat.data.turns.length > 0) {
+      setChatId(savedChat.data.chat_id);
+      setTurns(savedChat.data.turns);
+    }
+  }, [resumed, savedChat.data]);
+
+  function onReply(res: ChatResponse) {
+    setChatId(res.chat_id);
+    setTurns((previous) => mergeTurns(previous, res));
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const message = draft.trim();
     if (!message || chat.isPending) return;
     setDraft('');
-    chat.mutate(
-      { turns, message },
-      { onSuccess: (res) => setTurns(res.turns) },
-    );
+    chat.mutate({ turns, message, chat_id: chatId }, { onSuccess: onReply });
   }
 
   function retry() {
     const last = chat.variables;
     if (!last) return;
-    chat.mutate(last, { onSuccess: (res) => setTurns(res.turns) });
+    chat.mutate(last, { onSuccess: onReply });
+  }
+
+  function startOver() {
+    if (chat.isPending) return;
+    setChatId(null);
+    setTurns([]);
   }
 
   // While a turn is in flight, show the just-sent interviewer message
@@ -202,6 +266,16 @@ export default function PersonaChat() {
     <PageShell>
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
         <HeaderCard persona={persona} />
+        {turns.length > 0 ? (
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[13px] leading-none tracking-[-0.26px] text-smoke">
+              Saved conversation. It resumes when you come back.
+            </span>
+            <PillButton variant="ghost" onClick={startOver} disabled={chat.isPending}>
+              New conversation
+            </PillButton>
+          </div>
+        ) : null}
         {visible.length === 0 ? (
           <IntroCard name={persona.name} onPick={setDraft} />
         ) : (
