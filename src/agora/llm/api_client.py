@@ -49,7 +49,14 @@ _MISSING_PACKAGE_MSG = (
     "AnthropicClient requires the 'anthropic' package and ANTHROPIC_API_KEY. "
     'Install it with pip install "agora[api]" and set ANTHROPIC_API_KEY.'
 )
-_MAX_TOKENS = 8192
+# Current models think before answering by default, and thinking tokens count
+# against max_tokens, so long JSON deliverables need headroom. 16000 is the
+# documented ceiling for non-streaming requests before SDK timeouts bite.
+_MAX_TOKENS = 16000
+
+
+class LLMTruncatedError(LLMError):
+    """Raised when a response stopped at ``max_tokens``; retrying will not help."""
 
 
 class AnthropicClient:
@@ -131,6 +138,8 @@ class AnthropicClient:
 
         Raises
         ------
+        LLMTruncatedError
+            If the response stopped at ``max_tokens`` (cut off mid-answer).
         LLMError
             If the API call raises, or the response has no text content.
         """
@@ -148,6 +157,11 @@ class AnthropicClient:
         except Exception as exc:
             raise LLMError(f"anthropic API call failed: {exc}") from exc
 
+        if getattr(response, "stop_reason", None) == "max_tokens":
+            raise LLMTruncatedError(
+                f"the model's answer was cut off at the {_MAX_TOKENS}-token output limit; "
+                "the request was too large for one call"
+            )
         parts = [
             block.text
             for block in getattr(response, "content", [])
@@ -191,6 +205,8 @@ class AnthropicClient:
         for attempt in range(attempts):
             try:
                 result = self._invoke(prompt, system, model)
+            except LLMTruncatedError:
+                raise  # the same request would be cut off again; never cached
             except LLMError as exc:
                 last_error = exc
                 if attempt < len(_RETRY_DELAYS_S):
