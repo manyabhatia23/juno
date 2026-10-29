@@ -72,6 +72,12 @@ def make_profile(name: str = "Alex", **overrides: object) -> dict:
         "media_diet": ["design newsletters", "a podcast"],
         "buying_behavior": "Researches thoroughly and hates subscriptions.",
         "quote": "I will not pay for something I cannot control.",
+        "context": "Buys tools between client projects, usually late at night.",
+        "motivation": "Wants to look professional to bigger clients.",
+        "behavior": "Trials three tools a year and keeps one.",
+        "barrier": "Distrusts annual contracts.",
+        "decision_style": "Deliberate; trusts peer reviews over ads.",
+        "opportunity": "A month-to-month plan with export-anywhere data.",
     }
     profile.update(overrides)
     return profile
