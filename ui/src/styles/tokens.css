@@ -2,36 +2,40 @@
 
 @theme {
   /*
-   * The world palette. Token names are kept from the first design so every
-   * page re-skins at once: "signal-blue" is now the single gold accent.
+   * Product palette: calm warm neutrals with one sober accent. Token names are
+   * kept from the first design so every page re-skins at once; "signal-blue"
+   * is the single accent and may be overridden at runtime (per-company brand
+   * theming sets --color-signal-blue on :root).
    */
-  --color-signal-blue: #8c5a12;   /* antique gold: CTAs, active states, links */
-  --color-ink-black: #2a1c10;     /* walnut ink: headings, primary borders */
-  --color-graphite: #47372a;      /* body text */
-  --color-smoke: #7b6a57;         /* muted text, metadata */
-  --color-paper-white: #fffaf0;   /* card surface: cream vellum */
-  --color-ash-mist: #f2e7d2;      /* page canvas: parchment */
-  --color-gilt: #c9a25c;          /* gilding: rules, rings, emblems */
-  --color-gilt-soft: #e8d3a4;
-  --color-walnut: #3b2616;        /* library wood */
-  --color-night: #1d2140;         /* observatory sky */
+  --color-signal-blue: #23466b;   /* ink navy accent: CTAs, active states, links (9.6:1 on white) */
+  --color-ink-black: #1c1a17;     /* headings, primary buttons */
+  --color-graphite: #3b3832;      /* body text */
+  --color-smoke: #6b665d;         /* muted text, metadata (5.7:1 on white) */
+  --color-paper-white: #ffffff;   /* card surface */
+  --color-ash-mist: #f6f4ef;      /* page canvas and quiet fills */
+  --color-gilt: #d9d1c2;          /* hairlines, rules (a whisper of brass) */
+  --color-gilt-soft: #ece7dd;     /* hover fills, soft rules */
+  --color-brass: #a07c3b;         /* the one classical detail: tiny marks only */
+  --color-walnut: #3b2616;
+  --color-night: #1d2140;
 
-  --font-display: 'Cinzel', 'Trajan Pro', Georgia, serif;
-  --font-sans: 'Cormorant Garamond', 'EB Garamond', Georgia, serif;
+  --font-display: 'Newsreader', 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Inter', -apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  --font-wordmark: 'Cinzel', 'Trajan Pro', Georgia, serif;
 
-  --text-caption: 12px;    --leading-caption: 1.2;    --tracking-caption: 0.12em;
-  --text-body-sm: 14px;    --leading-body-sm: 1.35;   --tracking-body-sm: 0;
-  --text-body: 16px;       --leading-body: 1.45;      --tracking-body: 0;
-  --text-heading-sm: 18px; --leading-heading-sm: 1.35;--tracking-heading-sm: 0;
-  --text-heading: 34px;    --leading-heading: 1.1;    --tracking-heading: 0.02em;
-  --text-display: 46px;    --leading-display: 1.05;   --tracking-display: 0.03em;
+  --text-caption: 12px;    --leading-caption: 1.3;    --tracking-caption: 0.02em;
+  --text-body-sm: 14px;    --leading-body-sm: 1.45;   --tracking-body-sm: -0.005em;
+  --text-body: 15px;       --leading-body: 1.55;      --tracking-body: -0.006em;
+  --text-heading-sm: 18px; --leading-heading-sm: 1.35;--tracking-heading-sm: -0.01em;
+  --text-heading: 32px;    --leading-heading: 1.15;   --tracking-heading: -0.015em;
+  --text-display: 44px;    --leading-display: 1.08;   --tracking-display: -0.02em;
 
-  --radius-md: 7px;   --radius-2xl: 16px; --radius-2xl-2: 22px;
-  --radius-3xl: 26px; --radius-3xl-2: 30px; --radius-full: 50px;
+  --radius-md: 7px;   --radius-2xl: 12px; --radius-2xl-2: 14px;
+  --radius-3xl: 16px; --radius-3xl-2: 18px; --radius-full: 999px;
 
-  --shadow-glow: rgba(201, 162, 92, 0.45) 0px 0px 0px 1px, rgba(90, 60, 25, 0.16) 0px 14px 32px -18px;
-  --shadow-hairline: rgba(201, 162, 92, 0.35) 0px 0px 0px 1px;
-  --shadow-button: rgba(255, 244, 214, 0.6) 0px 1px 0px 0px inset, rgba(90, 55, 15, 0.35) 0px 0px 0px 1px, rgba(60, 35, 10, 0.18) 0px 4px 10px -4px;
+  --shadow-glow: rgba(28, 26, 23, 0.07) 0px 0px 0px 1px, rgba(28, 26, 23, 0.06) 0px 1px 2px 0px, rgba(28, 26, 23, 0.06) 0px 8px 24px -12px;
+  --shadow-hairline: rgba(28, 26, 23, 0.08) 0px 0px 0px 1px;
+  --shadow-button: rgba(28, 26, 23, 0.10) 0px 1px 2px 0px;
 }
 
 /*
@@ -40,14 +44,16 @@
  * projectors at the gradient's bottom edge.
  */
 .bg-dusk {
-  background:
-    radial-gradient(120% 90% at 70% 0%, rgba(255, 226, 160, 0.55), transparent 60%),
-    linear-gradient(180deg, #6b4a2b 0%, #a0683a 45%, #c98a4a 75%, #d9a35e 100%);
+  background: var(--color-ink-black);
 }
 
 /* Brand mark: gradient circle */
 .bg-dusk-mark {
-  background: radial-gradient(circle at 35% 30%, #fff1c9 0%, #e1b866 40%, #9a6a22 100%);
+  background: var(--color-ink-black);
+}
+
+.font-wordmark {
+  font-family: var(--font-wordmark);
 }
 
 /*
@@ -83,20 +89,10 @@ textarea:focus-visible,
     background-color: var(--color-ash-mist);
   }
 
-  html,
-  body {
-    background-image:
-      radial-gradient(1200px 600px at 10% -10%, rgba(255, 236, 190, 0.7), transparent 60%),
-      radial-gradient(900px 500px at 110% 10%, rgba(232, 200, 150, 0.35), transparent 60%);
-    background-attachment: fixed;
-  }
-
   body {
     font-family: var(--font-sans);
-    font-weight: 500;
-    /* Cormorant has a small x-height; scale it to read like a 16px text face
-       without touching every hard-coded pixel size in the pages. */
-    font-size-adjust: 0.47;
+    font-weight: 400;
+    font-feature-settings: 'cv11', 'ss01';
     font-size: var(--text-body);
     line-height: var(--leading-body);
     letter-spacing: var(--tracking-body);
@@ -115,8 +111,8 @@ textarea:focus-visible,
   }
 
   .font-display {
-    font-size-adjust: none;
     font-weight: 500;
+    letter-spacing: -0.015em;
   }
 
   #root {
@@ -188,14 +184,26 @@ textarea:focus-visible,
 
 /* Thin gilded double rule used under room titles. */
 .gilt-rule {
-  height: 6px;
-  border-top: 1px solid var(--color-gilt);
-  border-bottom: 1px solid var(--color-gilt);
-  opacity: 0.8;
+  height: 2px;
+  background: var(--color-signal-blue);
+  opacity: 0.85;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .room-enter, .door-through, .veil, .cloud-drift, .agent-float, .reveal-glow {
     animation: none !important;
   }
+}
+
+/* Italic text is set in the serif: quotes, greetings and asides read as
+   editorial voice rather than a slanted UI face. */
+.italic {
+  font-family: var(--font-display);
+}
+
+/* Company look (set by BrandTheme): headings take the brand's lookalike font. */
+html[data-brand-font] .font-display,
+html[data-brand-font] h1,
+html[data-brand-font] h2 {
+  font-family: var(--font-brand), var(--font-display);
 }

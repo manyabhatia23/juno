@@ -57,7 +57,7 @@ function TurnRow({ turn, highlighted }: { turn: ChatTurn; highlighted?: boolean 
     );
   if (!highlighted) return content;
   return (
-    <div className="-mx-3 rounded-[12px] bg-[rgba(201,162,92,0.08)] px-3 py-2 ring-1 ring-signal-blue">
+    <div className="-mx-3 rounded-[12px] bg-signal-blue/[0.07] px-3 py-2 ring-1 ring-signal-blue">
       {content}
     </div>
   );
@@ -229,7 +229,7 @@ function ThemeCard({
                 type="button"
                 key={index}
                 onClick={() => onQuoteClick(quote)}
-                className="group rounded-[22px] bg-ash-mist p-4 text-left transition-colors hover:bg-[rgba(201,162,92,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-blue"
+                className="group rounded-[14px] bg-ash-mist p-4 text-left transition-colors hover:bg-signal-blue/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-blue"
               >
                 <p className="text-[16px] italic leading-[1.5] tracking-[-0.32px] text-graphite">
                   {quote.text}

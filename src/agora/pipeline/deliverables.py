@@ -60,6 +60,7 @@ KINDS: tuple[str, ...] = (
     "perceptual_map",
     "ansoff",
     "brand_audit",
+    "porter",
 )
 
 # Strategy frameworks drafted from desk research alone (brief plus evidence),
@@ -72,6 +73,7 @@ FRAMEWORK_KINDS: tuple[str, ...] = (
     "perceptual_map",
     "ansoff",
     "brand_audit",
+    "porter",
 )
 
 FRAMEWORK_LIMITATIONS_MD = """## Limitations
@@ -119,9 +121,11 @@ _REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
     "perceptual_map": ("markdown", "perceptual_map"),
     "ansoff": ("markdown",),
     "brand_audit": ("markdown",),
+    "porter": ("markdown",),
 }
 
 _MAX_QUOTES_PER_THEME = 3
+_CHART_KEYS = ("positioning_map", "perceptual_map", "bcg")
 
 
 class MissingContextError(ValueError):
@@ -603,6 +607,13 @@ def generate_deliverable(
             "product_name": resolved_name,
             "citation_warnings": citation_warnings,
             "assumptions": writer_assumptions,
+            # The structured data behind code-rendered tables, kept so the deck
+            # can chart it (positioning and perceptual maps, BCG units).
+            "chart_data": {
+                key: written[key]
+                for key in _CHART_KEYS
+                if isinstance(written, dict) and isinstance(written.get(key), dict)
+            },
         },
     )
 

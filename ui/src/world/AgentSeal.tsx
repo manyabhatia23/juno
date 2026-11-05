@@ -5,24 +5,27 @@ interface AgentSealProps {
   room: Room;
   size?: number;
   className?: string;
+  /** Light mark for dark backgrounds (banners, the atrium hero). */
+  inverse?: boolean;
 }
 
-/** The agent's gilded medallion: their emblem struck in gold on a dark coin. */
-export function AgentSeal({ room, size = 56, className }: AgentSealProps) {
+/** The agent's mark: their emblem in the accent colour inside a thin ring. */
+export function AgentSeal({ room, size = 56, className, inverse = false }: AgentSealProps) {
   const Emblem = room.emblem;
   return (
     <span
       className={cn(
         'relative inline-flex shrink-0 items-center justify-center rounded-full',
-        'bg-[radial-gradient(circle_at_35%_30%,#5a3c22,#24150b_70%)]',
-        'shadow-[0_0_0_2px_#c9a25c,0_0_0_5px_rgba(201,162,92,0.25),0_8px_18px_-8px_rgba(0,0,0,0.6)]',
-        !room.awake && 'grayscale-[0.6]',
+        inverse
+          ? 'bg-paper-white/95 text-ink-black shadow-[0_0_0_1px_rgba(255,255,255,0.5)]'
+          : 'bg-paper-white text-signal-blue shadow-[0_0_0_1px_var(--color-gilt),0_1px_2px_rgba(28,26,23,0.08)]',
+        !room.awake && 'opacity-60',
         className,
       )}
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      <Emblem size={size * 0.46} strokeWidth={1.4} color="#e8c77e" />
+      <Emblem size={Math.round(size * 0.44)} strokeWidth={1.5} />
     </span>
   );
 }

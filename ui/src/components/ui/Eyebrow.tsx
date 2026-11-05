@@ -15,7 +15,7 @@ export function Eyebrow({ className, children }: EyebrowProps) {
   return (
     <span
       className={cn(
-        'text-caption leading-caption tracking-caption font-medium uppercase text-smoke',
+        'text-[11.5px] leading-caption tracking-[0.06em] font-medium uppercase text-smoke',
         className,
       )}
     >

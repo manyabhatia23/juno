@@ -34,9 +34,11 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from agora.brand import BrandFetchError, candidate_sites, fetch_brand
 from agora.config import Config
 from agora.llm.base import LLM
 from agora.pipeline.ab_test import ab_test, render_ab_report
+from agora.pipeline.ask import ask_juno
 from agora.pipeline.deck import build_deck, render_docx, render_pptx
 from agora.pipeline.interview import chat_reply
 from agora.pipeline.panel import reaction_wall, round_table
@@ -57,6 +59,7 @@ from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.store.validations import ValidationStore
 from agora.types import Persona, new_id, utcnow
+from agora.voice_api import register_voice_routes
 
 logger = logging.getLogger(__name__)
 
@@ -763,6 +766,11 @@ DEFAULT_RESEARCH_GOAL = (
 _META_FILE = "project.json"
 
 
+def display_name(name: str) -> str:
+    """A company name as typed, title-cased only when it was typed all in lowercase."""
+    return name.title() if name == name.lower() else name
+
+
 def _is_project(path: Path) -> bool:
     """True when ``path`` is an Agora project directory."""
     return path.is_dir() and ((path / "agora.json").is_file() or (path / "agora.db").is_file())
@@ -790,6 +798,48 @@ def _write_project_meta(path: Path, meta: dict[str, Any]) -> None:
     import json
 
     (path / _META_FILE).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+
+def _quiet_brand(path: Path, company: str) -> None:
+    """Background brand read for a new project; any failure is recorded, not raised."""
+    with contextlib.suppress(Exception):
+        _learn_brand(path, company)
+
+
+def _update_project_meta(path: Path, **changes: Any) -> dict[str, Any]:
+    """Merge ``changes`` into the project's UI notes and save them."""
+    meta = {**_project_meta(path), **changes}
+    _write_project_meta(path, meta)
+    return meta
+
+
+def _learn_brand(path: Path, company: str, website: str | None = None) -> dict[str, Any]:
+    """Read the company's look from its website and remember it on the project."""
+    conn = connect(path / "agora.db")
+    try:
+        urls = [e.url for e in EvidenceStore(conn).recent(200) if e.url]
+    finally:
+        conn.close()
+    sites = [website] if website else candidate_sites(company, urls)
+    try:
+        brand = fetch_brand(sites)
+    except BrandFetchError as error:
+        _update_project_meta(path, brand={"error": str(error), "website": website})
+        raise
+    _update_project_meta(path, brand=brand)
+    return brand
+
+
+class AskRequest(BaseModel):
+    """Body for ``POST /api/ask``: one question for Juno."""
+
+    question: str
+
+
+class BrandRequest(BaseModel):
+    """Body for ``POST /api/brand``: an optional website to read instead of guessing."""
+
+    website: str | None = None
 
 
 class ProjectRequest(BaseModel):
@@ -866,7 +916,7 @@ def create_app(
             "validation_count": ValidationStore(conn).count(),
             "project": str(app.state.config.project_dir),
             "project_id": app.state.config.project_dir.name,
-            "company": brief.company
+            "company": display_name(brief.company)
             if brief is not None
             else _project_meta(app.state.config.project_dir).get("company"),
             "auto_prime": auto_prime,
@@ -1417,9 +1467,9 @@ def create_app(
         job = JOBS.get(meta["job_id"]) if meta.get("job_id") else None
         return {
             "id": path.name,
-            "company": (brief.company if brief is not None else None)
-            or meta.get("company")
-            or path.name,
+            "company": display_name(
+                (brief.company if brief is not None else None) or meta.get("company") or path.name
+            ),
             "active": active,
             "evidence": evidence,
             "personas": personas,
@@ -1448,7 +1498,7 @@ def create_app(
         research runs as a background job (web search, brief, frameworks).
         Starting a name that already exists switches to it instead.
         """
-        company = " ".join(body.company.split())
+        company = display_name(" ".join(body.company.split()))
         if not company or len(company) > 120:
             raise HTTPException(status_code=400, detail="company must be 1 to 120 characters")
         slug = _slugify(company)
@@ -1472,7 +1522,43 @@ def create_app(
         )
         app.state.projects.add(path)
         app.state.config = new_config
+        # The look can be read while the research runs; failures just leave the default.
+        threading.Thread(
+            target=_quiet_brand, args=(path, company), daemon=True, name="agora-brand"
+        ).start()
         return _project_row(path)
+
+    @app.post("/api/ask")
+    def ask(body: AskRequest, conn: ConnDep) -> dict[str, Any]:
+        """Juno answers a question about the active company's research, with sources."""
+        question = body.question.strip()
+        if not question:
+            raise HTTPException(status_code=400, detail="ask a question")
+        try:
+            return ask_juno(build_llm(app.state.config, conn), conn, question)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/brand")
+    def brand(conn: ConnDep) -> dict[str, Any]:
+        """The active company's look (accent colour, fonts, logo), or {} if not read yet."""
+        return _project_meta(app.state.config.project_dir).get("brand") or {}
+
+    @app.post("/api/brand")
+    def brand_refresh(body: BrandRequest, conn: ConnDep) -> dict[str, Any]:
+        """Read the company's website now (or the one given) and adopt its look."""
+        project = app.state.config.project_dir
+        latest = BriefStore(conn).latest()
+        company = (
+            latest.company if latest else _project_meta(project).get("company") or project.name
+        )
+        website = (body.website or "").strip() or None
+        if website and not website.startswith(("http://", "https://")):
+            website = f"https://{website}"
+        try:
+            return _learn_brand(project, company.split(":")[0].strip(), website)
+        except BrandFetchError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
     @app.post("/api/projects/{project_id}/activate")
     def project_activate(project_id: str) -> dict[str, Any]:
@@ -1504,6 +1590,8 @@ def create_app(
         if record is None:
             raise HTTPException(status_code=404, detail=f"job not found: {job_id}")
         return record
+
+    register_voice_routes(app)
 
     # ---------------------------------------------------------- static / SPA
     dist_dir = _resolve_dist_dir()

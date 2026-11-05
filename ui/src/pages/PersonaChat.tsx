@@ -144,7 +144,7 @@ function MessageBubble({ turn, personaName }: { turn: ChatTurn; personaName: str
   if (!isPersona) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-[22px] bg-[rgba(201,162,92,0.08)] p-4">
+        <div className="max-w-[85%] rounded-[14px] bg-signal-blue/[0.07] p-4">
           <p className="whitespace-pre-wrap text-[16px] leading-[1.35] tracking-[-0.32px] text-ink-black">
             {turn.text}
           </p>
@@ -156,7 +156,7 @@ function MessageBubble({ turn, personaName }: { turn: ChatTurn; personaName: str
     <div className="flex flex-col gap-1.5">
       <div className="flex items-end justify-start gap-2">
         <AvatarDisc name={personaName} size="sm" />
-        <div className="max-w-[85%] rounded-[22px] bg-paper-white p-4 shadow-glow">
+        <div className="max-w-[85%] rounded-[14px] bg-paper-white p-4 shadow-glow">
           <p className="whitespace-pre-wrap text-[16px] leading-[1.35] tracking-[-0.32px] text-ink-black">
             {turn.text}
           </p>
@@ -174,7 +174,7 @@ function TypingBubble({ personaName }: { personaName: string }) {
     <div className="flex items-end justify-start gap-2">
       <AvatarDisc name={personaName} size="sm" />
       <div
-        className="rounded-[22px] bg-paper-white px-4 py-3 shadow-glow"
+        className="rounded-[14px] bg-paper-white px-4 py-3 shadow-glow"
         role="status"
         aria-label={`${personaName} is thinking`}
       >

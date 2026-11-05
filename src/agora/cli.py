@@ -2233,6 +2233,10 @@ FOUNDATION_FRAMEWORKS: tuple[tuple[str, str], ...] = (
     ("pestle", "PESTLE analysis"),
     ("brand_audit", "Brand audit"),
     ("competitive_landscape", "Competitive landscape"),
+    ("porter", "Five forces"),
+    ("perceptual_map", "Perceptual map"),
+    ("ansoff", "Ansoff growth matrix"),
+    ("bcg", "BCG matrix"),
 )
 FOUNDATION_FILENAME = "Campaign_Foundation.md"
 _SOURCE_ID_RE = re.compile(r"\(id: ([A-Za-z0-9_]+)\)")

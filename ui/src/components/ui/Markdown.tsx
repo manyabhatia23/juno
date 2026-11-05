@@ -70,12 +70,12 @@ const remarkSanitizeStale: Plugin<[], Root> = () => (tree) => {
 // hairline tables, and blockquotes styled as white cards.
 const COMPONENTS: Components = {
   h1: ({ children }) => (
-    <h1 className="mt-10 mb-4 font-display text-[32px] leading-[1.15] tracking-[0.02em] text-ink-black first:mt-0">
+    <h1 className="mt-10 mb-4 font-display text-[30px] leading-[1.15] text-ink-black first:mt-0">
       {children}
     </h1>
   ),
   h2: ({ children }) => (
-    <h2 className="mt-10 mb-4 font-display text-[32px] leading-[1.15] tracking-[0.02em] text-ink-black">
+    <h2 className="mt-10 mb-4 font-display text-[26px] leading-[1.2] text-ink-black">
       {children}
     </h2>
   ),
@@ -104,7 +104,7 @@ const COMPONENTS: Components = {
   ),
   li: ({ children }) => <li className="tracking-[-0.32px]">{children}</li>,
   blockquote: ({ children }) => (
-    <blockquote className="my-6 rounded-[22px] bg-paper-white p-5 shadow-glow text-graphite">
+    <blockquote className="my-6 border-l-2 border-signal-blue pl-5 font-display text-[18px] italic text-graphite">
       {children}
     </blockquote>
   ),

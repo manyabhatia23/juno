@@ -24,7 +24,7 @@ import {
   usePersonas,
   useStatus,
 } from '../lib/queries';
-import { ConceptMockup } from '../world/ConceptMockup';
+import { PostGrid } from '../world/NoraPosts';
 
 function capitalize(text: string): string {
   return text ? text[0].toUpperCase() + text.slice(1) : text;
@@ -124,6 +124,7 @@ export default function Scriptorium() {
   const languageQ = useLanguage();
   const conceptsQ = useConcepts();
   const [sentiment, setSentiment] = useState<string>('all');
+  const [allPhrases, setAllPhrases] = useState(false);
 
   const phrases = useMemo(() => languageQ.data ?? [], [languageQ.data]);
   const byId = useMemo(() => new Map(phrases.map((p) => [p.id, p])), [phrases]);
@@ -171,13 +172,22 @@ export default function Scriptorium() {
           </p>
         ) : (
           <div className="columns-1 gap-5 md:columns-2 lg:columns-3 [&>*]:mb-5 [&>*]:break-inside-avoid">
-            {shown.map((phrase, i) => (
+            {(allPhrases ? shown : shown.slice(0, 9)).map((phrase, i) => (
               <div key={phrase.id} style={{ ['--tilt' as string]: `${((i % 5) - 2) * 0.35}deg` }}>
                 <PhraseSlip phrase={phrase} />
               </div>
             ))}
           </div>
         )}
+        {shown.length > 9 ? (
+          <button
+            type="button"
+            onClick={() => setAllPhrases((v) => !v)}
+            className="self-start text-[16px] italic text-signal-blue hover:underline"
+          >
+            {allPhrases ? 'Show fewer' : `Show all ${shown.length} phrases`}
+          </button>
+        ) : null}
       </section>
 
       <section className="flex flex-col gap-6">
@@ -185,8 +195,8 @@ export default function Scriptorium() {
           <Eyebrow>Concepts</Eyebrow>
           <PageTitle as="h2">Ideas for the feed</PageTitle>
           <p className="max-w-[640px] text-[17px] text-graphite">
-            Instagram ideas aimed at one persona each. Test the hooks in Vera’s Observatory before
-            you shoot anything.
+            Instagram ideas aimed at one persona each. Open one to play it, swipe it, or send its
+            hook to Vera’s Observatory to test.
           </p>
         </div>
         {conceptsQ.isLoading ? (
@@ -196,28 +206,7 @@ export default function Scriptorium() {
         ) : concepts.length === 0 ? (
           <p className="text-[17px] italic text-smoke">No concepts yet. Pick a persona above and ask Nora.</p>
         ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {concepts.map((concept) => (
-              <ConceptMockup
-                key={concept.id}
-                concept={concept}
-                brand={brand}
-                phrases={byId}
-                personaLink={
-                  concept.persona_name ? (
-                    <Link
-                      to={`/personas/${concept.persona_id}`}
-                      className="text-signal-blue hover:underline"
-                    >
-                      Made for {concept.persona_name}
-                    </Link>
-                  ) : (
-                    'Made for the panel'
-                  )
-                }
-              />
-            ))}
-          </div>
+          <PostGrid concepts={concepts} brand={brand} phrases={byId} />
         )}
         {concepts.length > 0 ? (
           <div>

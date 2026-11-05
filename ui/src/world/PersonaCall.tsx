@@ -1,14 +1,17 @@
 // A voice call with a persona, in the browser: you speak, the browser turns
-// your words into text, the persona answers through the same chat endpoint
-// as the written interview (so the call is saved with that conversation), and
-// the reply is read aloud in a voice picked to suit them. No extra services.
+// your words into text, the persona answers through the call endpoint (the
+// chat tuned for speech: short, natural, saved with the written conversation),
+// and the reply is read aloud. With an ElevenLabs key on the server the voice
+// is a studio voice; otherwise the most natural voice installed is used.
+// Suggested questions sit under the captions and follow the conversation.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Keyboard, Mic, MicOff, PhoneOff } from 'lucide-react';
+import { Keyboard, Lightbulb, Mic, MicOff, PhoneOff, X } from 'lucide-react';
 import { cn } from '../lib/cn';
 import type { ChatResponse, ChatTurn, Persona } from '../lib/api';
-import { useChat } from '../lib/queries';
+import { useStatus } from '../lib/queries';
+import { brandName, nextSuggestions } from './callQuestions';
 
 // ---------------------------------------------------------------- speech types
 // The DOM library does not ship the Web Speech recognition types everywhere,
@@ -106,14 +109,70 @@ function pickVoice(voices: SpeechSynthesisVoice[], persona: Persona): SpeechSynt
   if (candidates.length === 0) return voices[0] ?? null;
   // Better-sounding voices first, then a stable choice per persona so two
   // people of the same accent and gender do not share a voice when avoidable.
-  const ranked = [...candidates].sort(
-    (a, b) =>
-      Number(/premium|enhanced|natural|neural|google/i.test(b.name)) -
-      Number(/premium|enhanced|natural|neural|google/i.test(a.name)),
-  );
-  const best = ranked.filter((v) => /premium|enhanced|natural|neural|google/i.test(v.name));
-  const list = best.length > 0 ? best : ranked;
-  return list[hash(persona.id) % list.length];
+  const ranked = [...candidates].sort((a, b) => naturalness(b) - naturalness(a));
+  const top = naturalness(ranked[0]);
+  const best = ranked.filter((v) => naturalness(v) === top);
+  return best[hash(persona.id) % best.length];
+}
+
+/** How human a browser voice tends to sound: premium/neural voices beat the defaults. */
+function naturalness(voice: SpeechSynthesisVoice): number {
+  const name = voice.name;
+  if (/premium|neural|natural/i.test(name)) return 3;
+  if (/enhanced|siri/i.test(name)) return 2;
+  if (/google (uk|us)|google english/i.test(name) || !voice.localService) return 1;
+  return 0;
+}
+
+/** The ElevenLabs voice slot for the persona: accent, gender, age band. */
+function voiceSlot(persona: Persona): string {
+  const lang = personaLang(persona);
+  let gender = personaGender(persona);
+  if (gender === 'unknown') gender = hash(persona.id) % 2 ? 'female' : 'male';
+  const age = typeof persona.age === 'number' ? persona.age : 35;
+  const band = age >= 45 ? 'older' : 'younger';
+  if (lang === 'en-AU' && gender === 'male') return 'au_male_younger';
+  const accent = lang === 'en-GB' || lang === 'en-IE' || lang === 'en-AU' ? 'uk' : 'us';
+  return `${accent}_${gender}_${band}`;
+}
+
+const GREETINGS = [
+  (name: string) => `Hi, it's ${name}.`,
+  (name: string) => `Hello? Oh, hi! ${name} here.`,
+  (name: string) => `Hey, it's ${name}. How's it going?`,
+  (name: string) => `Hiya, ${name} speaking.`,
+];
+
+const TIP_KEY = 'agora.voiceTip.v1';
+
+function tipSeen(): boolean {
+  try {
+    return window.localStorage.getItem(TIP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markTipSeen(): void {
+  try {
+    window.localStorage.setItem(TIP_KEY, '1');
+  } catch {
+    // Not remembered; the tip may show again next call.
+  }
+}
+
+interface CallResponse extends ChatResponse {
+  spoken?: string;
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`request failed: ${res.status}`);
+  return (await res.json()) as T;
 }
 
 function voiceTuning(persona: Persona): { pitch: number; rate: number } {
@@ -130,7 +189,8 @@ function voiceTuning(persona: Persona): { pitch: number; rate: number } {
   return { pitch, rate };
 }
 
-/** Split a reply into sentence-sized chunks; long single utterances get cut off in Chrome. */
+/** Split a reply into sentence-sized chunks; long single utterances get cut off in Chrome,
+ * and a short pause between sentences sounds far less like a machine reading. */
 function chunks(text: string): string[] {
   const parts = text.match(/[^.!?]+[.!?]+["”’)]*|\S[^.!?]*$/g) ?? [text];
   return parts.map((p) => p.trim()).filter(Boolean);
@@ -269,9 +329,9 @@ interface PersonaCallProps {
 type Phase = 'ringing' | 'connected';
 
 export function PersonaCall({ persona, turns, chatId, onReply, onClose }: PersonaCallProps) {
-  const chat = useChat(persona.id);
   const firstName = persona.name.split(/\s+/)[0] ?? persona.name;
   const Ctor = recognitionCtor();
+  const brand = brandName(useStatus().data?.company);
 
   const [phase, setPhase] = useState<Phase>('ringing');
   const [activity, setActivity] = useState<Activity>('idle');
@@ -284,6 +344,12 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
   );
   const [typing, setTyping] = useState(!Ctor);
   const [draft, setDraft] = useState('');
+  const asked = useRef(new Set<string>());
+  const [suggestions, setSuggestions] = useState<string[]>(() =>
+    nextSuggestions(persona, brandName(null), '', new Set()),
+  );
+  const [studio, setStudio] = useState(false);
+  const [tip, setTip] = useState(false);
 
   // Live values the speech callbacks read without re-binding.
   const turnsRef = useRef(turns);
@@ -295,6 +361,33 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
   const silence = useRef(0);
   const finalText = useRef('');
   const voice = useRef<SpeechSynthesisVoice | null>(null);
+  const studioRef = useRef(false);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const gap = useRef(0);
+  // Bumped whenever speech starts or is cut off, so callbacks from an older
+  // utterance (Chrome fires them after cancel) are ignored.
+  const speechId = useRef(0);
+
+  // Suggestions name the brand once the project status has loaded.
+  useEffect(() => {
+    setSuggestions(nextSuggestions(persona, brand, '', asked.current));
+  }, [brand, persona]);
+
+  // Studio voices when the server has an ElevenLabs key.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/tts/status')
+      .then((res) => (res.ok ? res.json() : { available: false }))
+      .then((data: { available?: boolean }) => {
+        if (cancelled) return;
+        studioRef.current = Boolean(data.available);
+        setStudio(Boolean(data.available));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Voices load asynchronously in most browsers.
   useEffect(() => {
@@ -317,20 +410,34 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
     }
   }, []);
 
-  const speak = useCallback(
-    (text: string, then?: () => void) => {
+  const finish = useCallback((id: number, then?: () => void) => {
+    if (id !== speechId.current) return;
+    busy.current = false;
+    if (!live.current) return;
+    setActivity('idle');
+    then?.();
+  }, []);
+
+  // The browser's own voice: sentence by sentence, with short breaths between
+  // them and a little movement in pitch and pace so it does not drone.
+  const speakBrowser = useCallback(
+    (text: string, id: number, then?: () => void) => {
       if (!('speechSynthesis' in window)) {
-        then?.();
+        finish(id, then);
         return;
       }
       const synth = window.speechSynthesis;
       synth.cancel();
-      busy.current = true;
-      setActivity('speaking');
-      setSaid(text);
+      if (!tipSeen() && (!voice.current || naturalness(voice.current) < 2)) setTip(true);
       const { pitch, rate } = voiceTuning(persona);
       const parts = chunks(text);
-      parts.forEach((part, index) => {
+      const sayPart = (index: number) => {
+        if (!live.current || id !== speechId.current) return;
+        if (index >= parts.length) {
+          finish(id, then);
+          return;
+        }
+        const part = parts[index];
         const utterance = new SpeechSynthesisUtterance(part);
         if (voice.current) {
           utterance.voice = voice.current;
@@ -338,22 +445,69 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
         } else {
           utterance.lang = personaLang(persona);
         }
-        utterance.pitch = pitch;
-        utterance.rate = rate;
-        if (index === parts.length - 1) {
-          utterance.onend = () => {
-            busy.current = false;
-            if (!live.current) return;
-            setActivity('idle');
-            then?.();
-          };
-          utterance.onerror = utterance.onend;
-        }
+        utterance.pitch = pitch + ((index % 3) - 1) * 0.03;
+        utterance.rate = rate + (index % 2 ? 0.03 : -0.02) - (part.endsWith('?') ? 0.02 : 0);
+        utterance.onend = () => {
+          const pause = part.endsWith('?') ? 320 : part.endsWith('!') ? 220 : 180 + (part.length % 5) * 30;
+          gap.current = window.setTimeout(() => sayPart(index + 1), pause);
+        };
+        utterance.onerror = () => finish(id, then);
         synth.speak(utterance);
-      });
+      };
+      sayPart(0);
     },
-    [persona],
+    [finish, persona],
   );
+
+  const speak = useCallback(
+    (text: string, then?: () => void) => {
+      speechId.current += 1;
+      const id = speechId.current;
+      busy.current = true;
+      setActivity('speaking');
+      setSaid(text);
+      if (!studioRef.current) {
+        speakBrowser(text, id, then);
+        return;
+      }
+      // Studio voice from the server; fall back to the browser on any failure.
+      fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice: voiceSlot(persona) }),
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error(String(res.status));
+          return res.blob();
+        })
+        .then((blob) => {
+          if (!live.current || id !== speechId.current) return;
+          const url = URL.createObjectURL(blob);
+          const player = new Audio(url);
+          audio.current = player;
+          const done = () => {
+            URL.revokeObjectURL(url);
+            audio.current = null;
+            finish(id, then);
+          };
+          player.onended = done;
+          player.onerror = done;
+          return player.play();
+        })
+        .catch(() => {
+          if (live.current && id === speechId.current) speakBrowser(text, id, then);
+        });
+    },
+    [finish, persona, speakBrowser],
+  );
+
+  const stopSpeaking = useCallback(() => {
+    speechId.current += 1;
+    window.clearTimeout(gap.current);
+    audio.current?.pause();
+    audio.current = null;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  }, []);
 
   const send = useCallback(
     async (message: string) => {
@@ -361,21 +515,24 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       if (!text || !live.current) return;
       window.clearTimeout(silence.current);
       finalText.current = '';
+      stopSpeaking();
       busy.current = true;
       recognition.current?.abort();
       setHeard(text);
       setActivity('thinking');
+      asked.current.add(text.toLowerCase());
       try {
-        const res = await chat.mutateAsync({
-          turns: turnsRef.current,
-          message: text,
-          chat_id: chatIdRef.current,
-        });
+        const res = await postJson<CallResponse>(
+          `/api/personas/${encodeURIComponent(persona.id)}/call`,
+          { turns: turnsRef.current, message: text, chat_id: chatIdRef.current },
+        );
         if (!live.current) return;
         turnsRef.current = res.turns;
         chatIdRef.current = res.chat_id;
         onReply(res);
-        speak(res.reply, listen);
+        const spoken = res.spoken || res.reply;
+        setSuggestions(nextSuggestions(persona, brand, spoken, asked.current));
+        speak(spoken, listen);
       } catch {
         busy.current = false;
         if (!live.current) return;
@@ -384,7 +541,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
         listen();
       }
     },
-    [chat, listen, onReply, speak],
+    [brand, listen, onReply, persona, speak, stopSpeaking],
   );
 
   // The recognizer is set up once; it reaches the latest send through a ref.
@@ -449,7 +606,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       stopTone();
       if (!live.current) return;
       setPhase('connected');
-      speak(`Hi, it's ${firstName}.`, listen);
+      speak(GREETINGS[hash(persona.id) % GREETINGS.length](firstName), listen);
     }, 1600);
     return () => {
       window.clearTimeout(timer);
@@ -468,9 +625,9 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
     live.current = false;
     window.clearTimeout(silence.current);
     recognition.current?.abort();
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    stopSpeaking();
     onClose();
-  }, [onClose]);
+  }, [onClose, stopSpeaking]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -485,6 +642,8 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
     () => () => {
       live.current = false;
       recognition.current?.abort();
+      window.clearTimeout(gap.current);
+      audio.current?.pause();
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     },
     [],
@@ -579,6 +738,48 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
           <p className="text-[21px] italic leading-[1.4] text-paper-white">“{said}”</p>
         ) : null}
         {notice ? <p className="text-[15px] text-[#f0c987]">{notice}</p> : null}
+        {phase === 'connected' && suggestions.length > 0 ? (
+          <div className="flex flex-col items-center gap-2 pt-1">
+            <span className="font-display text-[10px] tracking-[0.22em] text-gilt-soft uppercase">
+              Try asking
+            </span>
+            <div className="flex flex-wrap justify-center gap-2">
+              {suggestions.map((question) => (
+                <button
+                  key={question}
+                  type="button"
+                  disabled={activity === 'thinking'}
+                  onClick={() => void send(question)}
+                  className="rounded-[18px] border border-gilt/40 bg-[rgba(255,250,240,0.07)] px-4 py-2 text-left text-[16px] leading-[1.25] text-paper-white/90 transition-colors hover:border-gilt hover:bg-[rgba(201,162,92,0.18)] disabled:opacity-40"
+                >
+                  {question}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {tip && !studio ? (
+          <div className="mx-auto flex max-w-[560px] items-start gap-3 rounded-[16px] border border-gilt/40 bg-[rgba(255,250,240,0.06)] p-3 text-left text-[14px] leading-[1.4] text-paper-white/80">
+            <Lightbulb size={18} className="mt-0.5 shrink-0 text-gilt" aria-hidden="true" />
+            <p className="flex-1">
+              For a more human voice on a Mac, open System Settings → Accessibility → Spoken
+              Content → System voice → Manage Voices and download a Premium or Enhanced English
+              voice, then reload. For studio-quality voices, add an <code>ELEVENLABS_API_KEY</code>{' '}
+              to the <code>.env</code> file and restart Agora.
+            </p>
+            <button
+              type="button"
+              aria-label="Dismiss tip"
+              onClick={() => {
+                markTipSeen();
+                setTip(false);
+              }}
+              className="shrink-0 text-paper-white/60 hover:text-paper-white"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        ) : null}
         {typing ? (
           <form onSubmit={submitTyped} className="mx-auto flex w-full max-w-[520px] gap-2 pt-1">
             <input

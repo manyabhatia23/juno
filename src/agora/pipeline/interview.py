@@ -285,6 +285,8 @@ def chat_turn(
     persona: Persona,
     turns: list[dict],
     user_message: str,
+    *,
+    style: str | None = None,
 ) -> tuple[str, list[dict]]:
     """Advance a free-form chat with a persona by one exchange.
 
@@ -301,6 +303,10 @@ def chat_turn(
         The running conversation, mutated in place with the two new turns.
     user_message : str
         The moderator's message to the persona.
+    style : str or None, optional
+        Extra delivery instructions appended to the persona's system prompt
+        (e.g. "this is a phone call, speak naturally"); None keeps the
+        written-interview behaviour.
 
     Returns
     -------
@@ -308,6 +314,8 @@ def chat_turn(
         The persona's reply text and the updated ``turns`` list.
     """
     system = _respondent_system(persona)
+    if style:
+        system = f"{system}\n\n{style}"
     turns.append({"role": "moderator", "text": user_message})
     reply = llm.complete(
         _respondent_prompt(turns),
@@ -359,6 +367,8 @@ def chat_reply(
     persona: Persona,
     turns: list[dict],
     user_message: str,
+    *,
+    style: str | None = None,
 ) -> tuple[str, list[dict], dict[str, list[str]]]:
     """Advance a chat by one exchange and report what the reply is based on.
 
@@ -378,13 +388,15 @@ def chat_reply(
         The running conversation, mutated in place.
     user_message : str
         The message to the persona.
+    style : str or None, optional
+        Delivery instructions passed to :func:`chat_turn`.
 
     Returns
     -------
     tuple of (str, list of dict, dict)
         The reply, the updated turns, and ``{"grounding": [...], "cited": [...]}``.
     """
-    reply, turns = chat_turn(llm, persona, turns, user_message)
+    reply, turns = chat_turn(llm, persona, turns, user_message, style=style)
     return reply, turns, {
         "grounding": persona_evidence_ids(persona),
         "cited": cited_evidence_ids(reply),

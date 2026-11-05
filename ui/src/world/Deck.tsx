@@ -5,9 +5,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Download, Maximize2 } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { FrameworkSlide } from './DeckFrameworks';
 import { exportUrls, type ChartSpec, type Deck, type DeckSlide } from '../lib/api';
 
-// Categorical order, validated for colour-vision deficiency on the paper surface.
+// Categorical order for multi-series parts of a whole, validated for colour-vision
+// deficiency on white. Single-series bars use the (brandable) accent instead.
 const SERIES = ['#9a5a14', '#1f6fa0', '#4f8a2e'];
 
 /** Horizontal bars, one series: gold marks, values labelled at the bar end. */
@@ -15,7 +17,7 @@ export function BarChart({ spec, max }: { spec: ChartSpec; max?: number }) {
   const top = max ?? Math.max(1, ...spec.data.map((d) => d.value));
   return (
     <figure className="flex flex-col gap-3">
-      <figcaption className="font-display text-[11px] tracking-[0.18em] text-smoke uppercase">
+      <figcaption className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
         {spec.title}
       </figcaption>
       <ul className="flex flex-col gap-2.5">
@@ -24,7 +26,7 @@ export function BarChart({ spec, max }: { spec: ChartSpec; max?: number }) {
             <span className="truncate text-right text-[15px] text-graphite">{d.label}</span>
             <span className="flex items-center gap-2">
               <span
-                className="h-[18px] rounded-r-[4px] bg-[#9a5a14] transition-[filter] group-hover:brightness-125"
+                className="h-[16px] rounded-r-[4px] bg-signal-blue transition-opacity group-hover:opacity-80"
                 style={{ width: `${Math.max(2, (d.value / top) * 100)}%` }}
               />
               <span className="text-[15px] font-semibold text-ink-black tabular-nums">{d.value}</span>
@@ -41,7 +43,7 @@ export function ShareBar({ spec }: { spec: ChartSpec }) {
   const total = spec.data.reduce((sum, d) => sum + d.value, 0) || 1;
   return (
     <figure className="flex flex-col gap-3">
-      <figcaption className="font-display text-[11px] tracking-[0.18em] text-smoke uppercase">
+      <figcaption className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
         {spec.title}
       </figcaption>
       <div className="flex h-10 w-full gap-[2px] overflow-hidden rounded-[6px]">
@@ -74,8 +76,8 @@ function Bullets({ items }: { items: string[] }) {
     <ol className="flex flex-col gap-5">
       {items.map((item, i) => (
         <li key={item} className="grid grid-cols-[48px_1fr] items-baseline gap-4">
-          <span className="font-display text-[26px] text-signal-blue">{String(i + 1).padStart(2, '0')}</span>
-          <span className="text-[24px] leading-[1.3] text-ink-black md:text-[27px]">{item}</span>
+          <span className="text-[15px] font-semibold text-signal-blue tabular-nums">{String(i + 1).padStart(2, '0')}</span>
+          <span className="text-[20px] leading-[1.4] tracking-[-0.01em] text-ink-black md:text-[22px]">{item}</span>
         </li>
       ))}
     </ol>
@@ -116,11 +118,11 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
       return (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
           {items.map((s) => (
-            <div key={s.name} className="flex flex-col gap-3 rounded-[18px] border border-gilt/50 bg-paper-white/60 p-5">
-              <span className="font-display text-[34px] text-signal-blue tabular-nums">{s.personas}</span>
-              <span className="text-[13px] tracking-[0.12em] text-smoke uppercase">personas</span>
-              <h3 className="text-[21px] leading-[1.2] font-semibold text-ink-black">{s.name}</h3>
-              <p className="text-[16px] leading-[1.4] text-graphite">{s.description}</p>
+            <div key={s.name} className="flex flex-col gap-3 rounded-[12px] bg-ash-mist p-5">
+              <span className="text-[32px] leading-none font-semibold tracking-[-0.02em] text-signal-blue tabular-nums">{s.personas}</span>
+              <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">personas</span>
+              <h3 className="font-display text-[20px] leading-[1.2] text-ink-black">{s.name}</h3>
+              <p className="text-[14px] leading-[1.5] text-graphite">{s.description}</p>
               <p className="mt-auto text-[15px] italic text-smoke">{s.need}</p>
             </div>
           ))}
@@ -130,11 +132,11 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
     case 'swot': {
       const q = slide.quadrants ?? {};
       return (
-        <div className="grid grid-cols-1 gap-[2px] overflow-hidden rounded-[18px] bg-gilt/50 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[12px] bg-gilt md:grid-cols-2">
           {['strengths', 'weaknesses', 'opportunities', 'threats'].map((name) => (
             <div key={name} className="flex flex-col gap-3 bg-paper-white p-5">
-              <h3 className="font-display text-[15px] tracking-[0.16em] text-signal-blue uppercase">{name}</h3>
-              <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[15px] leading-[1.3] text-graphite marker:text-gilt">
+              <h3 className="text-[12px] font-semibold tracking-[0.06em] text-signal-blue uppercase">{name}</h3>
+              <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[14px] leading-[1.45] text-graphite marker:text-smoke">
                 {(q[name] ?? []).slice(0, 3).map((item) => (
                   <li key={item} className="line-clamp-2">
                     {item}
@@ -150,11 +152,11 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
       return (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {(slide.factors ?? []).map((f) => (
-            <div key={f.name} className="flex flex-col gap-2 rounded-[18px] border border-gilt/50 bg-paper-white/60 p-5">
-              <h3 className="font-display text-[15px] tracking-[0.16em] text-signal-blue uppercase">{f.name}</h3>
+            <div key={f.name} className="flex flex-col gap-2 rounded-[12px] bg-ash-mist p-5">
+              <h3 className="text-[12px] font-semibold tracking-[0.06em] text-signal-blue uppercase">{f.name}</h3>
               {f.items.length ? (
                 f.items.map((item) => (
-                  <p key={item} className="text-[16px] leading-[1.35] text-graphite">{item}</p>
+                  <p key={item} className="text-[14px] leading-[1.5] text-graphite">{item}</p>
                 ))
               ) : (
                 <p className="text-[16px] italic text-smoke">Nothing found in the sources.</p>
@@ -169,7 +171,7 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
           {slide.chart ? <ShareBar spec={slide.chart} /> : <span />}
           <div className="flex flex-col gap-5">
             {(slide.quotes ?? []).map((quote) => (
-              <blockquote key={quote} className="border-l-2 border-gilt pl-5 text-[24px] italic leading-[1.3] text-ink-black">
+              <blockquote key={quote} className="border-l-2 border-signal-blue pl-5 text-[22px] italic leading-[1.35] text-ink-black">
                 “{quote}”
               </blockquote>
             ))}
@@ -188,13 +190,13 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
       return (
         <ul className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
           {items.map((s) => (
-            <li key={`${s.title}-${s.domain}`} className="flex flex-col border-b border-gilt/30 pb-2">
+            <li key={`${s.title}-${s.domain}`} className="flex flex-col border-b border-gilt pb-2">
               {s.url ? (
-                <a href={s.url} target="_blank" rel="noreferrer" className="text-[16px] text-ink-black hover:text-signal-blue">
+                <a href={s.url} target="_blank" rel="noreferrer" className="text-[14px] font-medium text-ink-black hover:text-signal-blue">
                   {s.title}
                 </a>
               ) : (
-                <span className="text-[16px] text-ink-black">{s.title}</span>
+                <span className="text-[14px] font-medium text-ink-black">{s.title}</span>
               )}
               <span className="text-[13px] text-smoke">
                 {s.domain} · {s.tier}
@@ -205,23 +207,23 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
       );
     }
     default:
-      return null;
+      return <FrameworkSlide slide={slide} />;
   }
 }
 
 function TitleSlide({ slide }: { slide: DeckSlide }) {
   return (
-    <div className="flex h-full flex-col justify-between bg-[radial-gradient(120%_90%_at_80%_0%,#4a3018,#2a1c10_60%)] p-8 text-paper-white md:p-14">
-      <span className="font-display text-[12px] tracking-[0.3em] text-gilt-soft uppercase">Athena · Research</span>
+    <div className="flex h-full flex-col justify-between bg-ink-black p-8 text-paper-white md:p-14">
+      <span className="text-[12px] font-medium tracking-[0.06em] text-paper-white/60 uppercase">Market research · prepared by Athena</span>
       <div className="flex flex-col gap-3">
-        <h2 className="font-display text-[48px] leading-none tracking-[0.04em] text-paper-white md:text-[80px]">{slide.title}</h2>
-        <p className="text-[24px] italic text-gilt-soft">{slide.subtitle}</p>
+        <h2 className="font-display text-[48px] leading-none text-paper-white md:text-[76px]">{slide.title}</h2>
+        <p className="text-[22px] italic text-paper-white/70">{slide.subtitle}</p>
       </div>
       <div className="flex flex-wrap gap-10">
         {(slide.facts ?? []).map((f) => (
           <div key={f.label} className="flex flex-col">
-            <span className="font-display text-[44px] leading-none text-paper-white tabular-nums">{f.value}</span>
-            <span className="text-[15px] tracking-[0.12em] text-gilt-soft uppercase">{f.label}</span>
+            <span className="text-[40px] leading-none font-semibold tracking-[-0.02em] text-paper-white tabular-nums">{f.value}</span>
+            <span className="mt-1 text-[13px] text-paper-white/60">{f.label}</span>
           </div>
         ))}
       </div>
@@ -232,17 +234,17 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
 function Slide({ slide, company, total }: { slide: DeckSlide; company: string; total: number }) {
   if (slide.kind === 'title') return <TitleSlide slide={slide} />;
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto bg-[#fbf5e8] p-6 md:p-12">
+    <div className="flex h-full flex-col gap-5 overflow-y-auto bg-paper-white p-6 md:p-12">
       <div className="flex items-baseline justify-between gap-4">
-        <span className="font-display text-[11px] tracking-[0.3em] text-signal-blue uppercase">{company}</span>
-        <span className="text-[14px] text-smoke tabular-nums">
+        <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">{company}</span>
+        <span className="text-[13px] text-smoke tabular-nums">
           {slide.number} / {total}
         </span>
       </div>
-      <h2 className="font-display text-[30px] leading-[1.1] tracking-[0.03em] text-ink-black md:text-[42px]">
+      <h2 className="font-display text-[30px] leading-[1.15] text-ink-black md:text-[38px]">
         {slide.title}
       </h2>
-      <div className="gilt-rule w-20" aria-hidden="true" />
+      <div className="gilt-rule w-10" aria-hidden="true" />
       <div className="flex-1">
         <SlideBody slide={slide} />
       </div>
@@ -294,20 +296,20 @@ export function DeckViewer({ deck }: { deck: Deck }) {
           <button
             type="button"
             onClick={() => document.getElementById('deck-stage')?.requestFullscreen?.()}
-            className="inline-flex items-center gap-2 rounded-[50px] border-[1.5px] border-ink-black/60 px-4 py-2 font-display text-[11px] tracking-[0.12em] text-ink-black uppercase hover:bg-paper-white"
+            className="inline-flex items-center gap-2 rounded-[9px] bg-paper-white px-3.5 py-2 text-[13px] font-medium text-ink-black shadow-hairline hover:bg-ash-mist"
           >
             <Maximize2 size={13} aria-hidden="true" /> Present
           </button>
           <a
             href={exportUrls.deck}
-            className="inline-flex items-center gap-2 rounded-[50px] bg-[linear-gradient(180deg,#a8742a,#7f5010)] px-4 py-2 font-display text-[11px] tracking-[0.12em] text-paper-white uppercase shadow-button"
+            className="inline-flex items-center gap-2 rounded-[9px] bg-ink-black px-3.5 py-2 text-[13px] font-medium text-paper-white shadow-button hover:bg-signal-blue"
           >
             <Download size={13} aria-hidden="true" /> PowerPoint
           </a>
         </div>
       </div>
 
-      <div id="deck-stage" className="relative overflow-hidden rounded-[24px] bg-[#fbf5e8] shadow-glow">
+      <div id="deck-stage" className="relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
         <div key={slide.number} className="room-enter aspect-auto md:aspect-video">
           <Slide slide={slide} company={deck.company ?? ''} total={total} />
         </div>

@@ -38,6 +38,22 @@ def _competitive() -> str:
     )
 
 
+def _more_frameworks() -> list[str]:
+    """Responses for the frameworks after the competitive landscape, in order."""
+    return [
+        json.dumps({"markdown": "## Competitive rivalry\nIntensity: high\n- Many rivals."}),
+        json.dumps(
+            {
+                "markdown": "## Summary\nPremium and trend-led.",
+                "perceptual_map": {"x_axis": "Cheap to Premium", "y_axis": "Classic to Trend-led",
+                                   "points": []},
+            }
+        ),
+        json.dumps({"markdown": "## Market penetration\n- Sell more shades."}),
+        json.dumps({"markdown": "## Summary\nOne unit.", "bcg": {"units": []}}),
+    ]
+
+
 def test_foundation_without_key_writes_campaign_foundation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -50,6 +66,7 @@ def test_foundation_without_key_writes_campaign_foundation(
         json.dumps({"markdown": "## Political\n- Stable."}),
         json.dumps({"markdown": "## Brand identity\n- Playful."}),
         _competitive(),
+        *_more_frameworks(),
     ]
     llm = FakeLLM(responses)
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
@@ -75,7 +92,10 @@ def test_foundation_without_key_writes_campaign_foundation(
     assert "#### Strengths" in doc
     conn = connect(project / "agora.db")
     kinds = sorted(d.kind for d in DeliverableStore(conn).list())
-    assert kinds == ["brand_audit", "competitive_landscape", "pestle", "swot"]
+    assert kinds == [
+        "ansoff", "bcg", "brand_audit", "competitive_landscape", "perceptual_map", "pestle",
+        "porter", "swot",
+    ]
 
 
 def test_foundation_creates_missing_project_and_requires_evidence(
@@ -101,6 +121,7 @@ def test_foundation_continues_when_one_framework_fails(
         json.dumps({"markdown": "## Political\n- Stable."}),
         json.dumps({"markdown": "## Brand identity\n- Playful."}),
         _competitive(),
+        *_more_frameworks(),
     ]
     llm = FakeLLM(responses)
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
@@ -110,7 +131,7 @@ def test_foundation_continues_when_one_framework_fails(
     out = capsys.readouterr().out
     assert code == 0, out
     assert "SWOT analysis could not be generated" in out
-    assert "3 of 4 frameworks generated" in out
+    assert "7 of 8 frameworks generated" in out
     doc = (project / "deliverables" / "Campaign_Foundation.md").read_text()
     assert "_Not generated:" in doc
 
@@ -135,6 +156,7 @@ def test_foundation_runs_web_search_when_key_present(
         json.dumps({"markdown": "## Political\n- Stable."}),
         json.dumps({"markdown": "## Brand identity\n- Playful."}),
         _competitive(),
+        *_more_frameworks(),
     ]
     llm = FakeLLM(responses)
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
@@ -172,6 +194,7 @@ def test_foundation_doc_ends_with_combined_sources(
         json.dumps({"markdown": "## Political\n- Stable."}),
         json.dumps({"markdown": "## Brand identity\n- Playful."}),
         _competitive(),
+        *_more_frameworks(),
     ]
     llm = FakeLLM(responses)
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
@@ -194,6 +217,7 @@ def _foundation_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
             json.dumps({"markdown": "## Political\n- Stable."}),
             json.dumps({"markdown": "## Brand identity\n- Playful."}),
             _competitive(),
+            *_more_frameworks(),
         ]
     )
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
@@ -260,6 +284,7 @@ def test_foundation_builds_personas_when_asked(
         json.dumps({"markdown": "## Political\n- Stable."}),
         json.dumps({"markdown": "## Brand identity\n- Playful."}),
         _competitive(),
+        *_more_frameworks(),
     ]
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: FakeLLM(responses))
     calls: list[object] = []

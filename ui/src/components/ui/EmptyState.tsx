@@ -17,7 +17,7 @@ interface EmptyStateProps {
 export function EmptyState({ title, body, cta, className }: EmptyStateProps) {
   return (
     <div className={cn('flex flex-col items-start gap-4 py-12', className)}>
-      <h2 className="font-display text-[32px] leading-[1.15] tracking-[0.02em] text-ink-black">
+      <h2 className="font-display text-[30px] leading-[1.15] text-ink-black">
         {title}
       </h2>
       {body ? (

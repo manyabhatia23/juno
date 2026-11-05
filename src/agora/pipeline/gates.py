@@ -62,6 +62,7 @@ GATE_PROFILE_BY_KIND: dict[str, str] = {
     "perceptual_map": "marketing",
     "ansoff": "marketing",
     "brand_audit": "marketing",
+    "porter": "marketing",
 }
 
 _VETO_CAP = 59
