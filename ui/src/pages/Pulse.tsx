@@ -30,7 +30,7 @@ import { cn } from '../lib/cn';
 
 // Chart palette: the single chromatic accent plus grayscale neutrals only. No
 // second hue anywhere, per the Portal hard rules.
-const SIGNAL_BLUE = '#007aff';
+const SIGNAL_BLUE = '#8c5a12';
 const SMOKE = '#636363';
 const ASH = '#f7f7f7';
 

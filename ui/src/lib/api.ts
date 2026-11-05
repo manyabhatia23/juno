@@ -412,6 +412,32 @@ export interface Pulse extends PulseSummary {
   markdown: string;
 }
 
+// Nora's language bank: verbatim consumer phrases (GET /language).
+export interface LanguagePhrase {
+  id: string;
+  evidence_id: string;
+  text: string;
+  sentiment: string;
+  segment_id: string | null;
+  segment_name: string | null;
+  word_count: number;
+  created_at: string;
+}
+
+// Nora's Instagram concepts (GET /concepts).
+export interface Concept {
+  id: string;
+  persona_id: string;
+  persona_name: string | null;
+  brief_id: string;
+  hook: string;
+  caption: string;
+  visual: string;
+  format: string;
+  phrase_ids: string[];
+  created_at: string;
+}
+
 export type JobStatus = 'running' | 'completed' | 'failed';
 
 export interface Job {
@@ -522,6 +548,9 @@ export const api = {
   listValidations: (): Promise<Validation[]> => get<Validation[]>('/validations'),
   getValidation: (id: string): Promise<Validation> =>
     get<Validation>(`/validations/${encodeURIComponent(id)}`),
+
+  listLanguage: (): Promise<LanguagePhrase[]> => get<LanguagePhrase[]>('/language'),
+  listConcepts: (): Promise<Concept[]> => get<Concept[]>('/concepts'),
 
   listJobs: (): Promise<Job[]> => get<Job[]>('/jobs'),
   getJob: (id: string): Promise<Job> => get<Job>(`/jobs/${encodeURIComponent(id)}`),

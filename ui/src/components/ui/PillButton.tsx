@@ -12,7 +12,7 @@ interface PillButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const VARIANTS: Record<PillVariant, string> = {
   // Primary: signal-blue fill, white text, Inter 600, button shadow.
   primary:
-    'bg-signal-blue text-paper-white font-semibold shadow-button hover:opacity-90',
+    'bg-[linear-gradient(180deg,#a8742a,#7f5010)] text-paper-white font-semibold shadow-button hover:brightness-110',
   // Hero: white fill, black text (sits on the dusk gradient).
   hero: 'bg-paper-white text-ink-black font-semibold shadow-button hover:opacity-90',
   // Ghost: transparent, 1.5px black border, black Inter 500 text.
@@ -36,7 +36,7 @@ export function PillButton({
       type={type}
       className={cn(
         'inline-flex items-center justify-center gap-2 rounded-[50px]',
-        'px-6 py-3 text-[14px] leading-none tracking-[-0.28px]',
+        'px-6 py-3 font-display text-[12px] leading-none tracking-[0.12em] uppercase',
         'transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-blue',
         VARIANTS[variant],

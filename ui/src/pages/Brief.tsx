@@ -49,13 +49,11 @@ function ResearchTrail({ meta }: { meta: Record<string, unknown> }) {
       {gaps.length > 0 ? (
         <div className="flex flex-col gap-2">
           <Eyebrow>Evidence gaps</Eyebrow>
-          <div className="flex flex-wrap gap-2">
+          <ul className="flex list-disc flex-col gap-2 pl-5 text-[16px] leading-[1.4] text-graphite marker:text-gilt">
             {gaps.map((gap) => (
-              <Badge key={gap} variant="neutral">
-                {gap}
-              </Badge>
+              <li key={gap}>{gap}</li>
             ))}
-          </div>
+          </ul>
         </div>
       ) : null}
     </Card>

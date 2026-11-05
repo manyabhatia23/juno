@@ -120,7 +120,7 @@ export function ValidityFrame({
       role="note"
       aria-label="Synthetic simulation notice"
       className={cn(
-        'rounded-[22px] border-l-[3px] border-signal-blue bg-[rgba(0,122,255,0.06)]',
+        'rounded-[22px] border-l-[3px] border-signal-blue bg-[rgba(201,162,92,0.06)]',
         isBanner ? 'px-4 py-3' : 'p-5',
         className,
       )}

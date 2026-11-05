@@ -5,7 +5,9 @@ import { PrimeBanner } from './components/PrimeBanner';
 import { usePrimeWatcher } from './lib/queries';
 
 // Routes are code-split so each screen loads on demand.
+const Atrium = lazy(() => import('./pages/Atrium'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Scriptorium = lazy(() => import('./pages/Scriptorium'));
 const Brief = lazy(() => import('./pages/Brief'));
 const Personas = lazy(() => import('./pages/Personas'));
 const PersonaChat = lazy(() => import('./pages/PersonaChat'));
@@ -20,7 +22,7 @@ const Run = lazy(() => import('./pages/Run'));
 
 function RouteFallback() {
   return (
-    <PageShell>
+    <PageShell bare>
       <Skeleton className="h-56 w-full" radius={30} />
       <Skeleton className="h-40 w-full" radius={22} />
     </PageShell>
@@ -34,7 +36,9 @@ export default function App() {
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
-        <Route path="/" element={<Dashboard />} />
+        <Route path="/" element={<Atrium />} />
+        <Route path="/ledger" element={<Dashboard />} />
+        <Route path="/scriptorium" element={<Scriptorium />} />
         <Route path="/brief" element={<Brief />} />
         <Route path="/personas" element={<Personas />} />
         <Route path="/personas/:id" element={<PersonaChat />} />

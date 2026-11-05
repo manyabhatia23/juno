@@ -74,7 +74,7 @@ function PersonaStrip({
               'flex shrink-0 items-center gap-2 rounded-[50px] py-1.5 pl-1.5 pr-4 transition-colors',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-blue',
               on
-                ? 'bg-[rgba(0,122,255,0.12)] text-signal-blue'
+                ? 'bg-[rgba(201,162,92,0.12)] text-signal-blue'
                 : 'bg-paper-white text-smoke shadow-hairline opacity-70',
             )}
           >
@@ -100,7 +100,7 @@ function TableTranscript({ prompt, turns }: { prompt: string; turns: PanelTurn[]
   const multiRound = turns.some((turn) => turn.round > 1);
   return (
     <div className="flex flex-col gap-3">
-      <Card radius={22} glow={false} className="bg-[rgba(0,122,255,0.06)]">
+      <Card radius={22} glow={false} className="bg-[rgba(201,162,92,0.06)]">
         <Eyebrow>Moderator</Eyebrow>
         <p className="mt-1 whitespace-pre-wrap text-[16px] leading-[1.4] tracking-[-0.32px] text-ink-black">
           {prompt}

@@ -43,10 +43,12 @@ from agora.pipeline.readiness import readiness_label, readiness_tier
 from agora.sources.summary import persona_evidence_summary
 from agora.store.ab_tests import ABTest, ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
+from agora.store.concepts import ConceptStore
 from agora.store.db import connect
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
 from agora.store.insights import ReportStore, ThemeStore
+from agora.store.language import LanguageStore
 from agora.store.panels import Panel, PanelStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
@@ -81,6 +83,8 @@ _ALLOWED_JOB_PREFIXES: tuple[tuple[str, ...], ...] = (
     ("ingest", "reddit"),
     ("ingest", "github"),
     ("test", "copy"),
+    ("language", "build"),
+    ("concepts", "generate"),
 )
 
 _PATH_VALUED_FLAGS = {"--questions", "--research-questions", "--file"}
@@ -991,6 +995,22 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error)) from error
         test = ABTestStore(conn).create(result, render_ab_report(result))
         return _abtest_payload(test)
+
+    # --------------------------------------------------------------- language
+    @app.get("/api/language")
+    def language(conn: ConnDep, sentiment: str | None = None) -> list[dict[str, Any]]:
+        """List language-bank phrases (verbatim consumer words), oldest first."""
+        return LanguageStore(conn).list(sentiment=sentiment)
+
+    # --------------------------------------------------------------- concepts
+    @app.get("/api/concepts")
+    def concepts(conn: ConnDep, persona_id: str | None = None) -> list[dict[str, Any]]:
+        """List Nora's Instagram concepts newest first, with the target persona's name."""
+        names = {persona.id: persona.name for persona in PersonaStore(conn).list()}
+        return [
+            {**concept, "persona_name": names.get(concept["persona_id"])}
+            for concept in ConceptStore(conn).list(persona_id)
+        ]
 
     # ---------------------------------------------------------------- studies
     @app.get("/api/studies")
