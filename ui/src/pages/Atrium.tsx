@@ -109,8 +109,7 @@ function Door({
 function Council({ guide }: { guide: SceneKind | null }) {
   return (
     <ul className="flex flex-wrap items-end justify-center gap-4 md:gap-6">
-      {/* The agents only; the Agora is the square where the personas sit. */}
-      {ROOMS.filter((room) => room.id !== 'agora').map((room, i) => (
+      {ROOMS.map((room, i) => (
         <li key={room.id} className="flex flex-col items-center gap-1.5">
           {/* Stagger the bob so the council breathes rather than marches. */}
           <span className="agent-float" style={{ animationDelay: `${i * 0.4}s` }}>

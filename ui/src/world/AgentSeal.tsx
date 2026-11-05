@@ -14,6 +14,8 @@ export const PORTRAITS: Readonly<Record<string, string>> = {
   scriptorium: '/agents/nora.jpg',
   observatory: '/agents/vera.jpg',
   archive: '/agents/cleo.jpg',
+  // The Agora is your customers: a gathering, after Raphael.
+  agora: '/agents/agora.jpg',
 };
 
 /** Three figures, head and shoulders, the middle one in front. */
