@@ -1,19 +1,20 @@
-// The agents in person: each as a classical marble bust (see Goddess.tsx).
+// The agents in person: each a goddess or muse from a public-domain painting
+// (credits in ui/public/agents/CREDITS.md).
 // The Agora is a place, not an agent, so its mark is a quiet group of three
 // figures in silhouette on the same navy disc.
 
 import { useId } from 'react';
 import { cn } from '../lib/cn';
-import { Goddess, type GoddessId } from './Goddess';
 import type { Room } from './rooms';
 
-const GODDESSES: ReadonlySet<string> = new Set([
-  'atrium',
-  'library',
-  'scriptorium',
-  'observatory',
-  'archive',
-]);
+// Portrait crops served from ui/public/agents.
+export const PORTRAITS: Readonly<Record<string, string>> = {
+  atrium: '/agents/juno.jpg',
+  library: '/agents/athena.jpg',
+  scriptorium: '/agents/nora.jpg',
+  observatory: '/agents/vera.jpg',
+  archive: '/agents/cleo.jpg',
+};
 
 /** Three figures, head and shoulders, the middle one in front. */
 function Gathering({ size }: { size: number }) {
@@ -55,7 +56,7 @@ interface AgentSealProps {
   inverse?: boolean;
 }
 
-/** The agent's portrait: a marble bust (or, for the Agora, a gathering). */
+/** The agent's portrait (or, for the Agora, a gathering of figures). */
 export function AgentSeal({ room, size = 56, className, inverse = false }: AgentSealProps) {
   return (
     <span
@@ -70,8 +71,15 @@ export function AgentSeal({ room, size = 56, className, inverse = false }: Agent
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      {GODDESSES.has(room.id) ? (
-        <Goddess id={room.id as GoddessId} size={size} />
+      {PORTRAITS[room.id] ? (
+        <img
+          src={PORTRAITS[room.id]}
+          alt=""
+          width={size}
+          height={size}
+          loading="lazy"
+          className="h-full w-full rounded-full object-cover ring-1 ring-[#e6d9bf]/70"
+        />
       ) : (
         <Gathering size={size} />
       )}
