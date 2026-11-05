@@ -13,7 +13,9 @@ import {
   StatusBadge,
   ValidityFrame,
 } from '../components/ui';
-import { usePersonas, usePrimeStatus, useStatus } from '../lib/queries';
+import { usePersona, usePersonas, usePrimeStatus, useStatus } from '../lib/queries';
+import { AgoraSquare } from '../world/AgoraSquare';
+import { PersonaPortrait } from '../world/PersonaPortrait';
 import type { PersonaStatus, PersonaSummary } from '../lib/api';
 
 // Filter row: "All" plus the three persona lifecycle states, rendered as quiet
@@ -42,11 +44,13 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
   const navigate = useNavigate();
   const meta = metaLine(persona);
   const rejected = persona.status === 'rejected';
+  const profile = usePersona(persona.id).data?.profile;
 
   const body = (
     <>
       <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
+        <PersonaPortrait persona={{ ...persona, profile }} size={56} />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">
             {persona.name}
           </span>
@@ -142,6 +146,8 @@ export default function Personas() {
       : 'all';
   const status = filter === 'all' ? undefined : filter;
   const { data, isLoading, isError, refetch } = usePersonas(status);
+  // The square always shows everyone present, whatever the list filter.
+  const { data: allPersonas } = usePersonas();
   const statusQ = useStatus();
   const counts = statusQ.data?.personas;
   const { data: prime } = usePrimeStatus();
@@ -167,7 +173,9 @@ export default function Personas() {
 
   return (
     <PageShell>
-      <PageTitle>Personas</PageTitle>
+      {allPersonas && allPersonas.length > 0 ? <AgoraSquare personas={allPersonas} /> : null}
+
+      <PageTitle>All personas</PageTitle>
 
       <ValidityFrame
         variant="banner"

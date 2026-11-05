@@ -25,10 +25,10 @@ export function NavCapsule() {
           className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-ink-black font-wordmark text-[13px] font-semibold text-paper-white"
           aria-hidden="true"
         >
-          A
+          J
         </span>
         <span className="font-wordmark text-[15px] font-semibold tracking-[0.16em] text-ink-black">
-          AGORA
+          JUNO
         </span>
       </NavLink>
       <span className="h-5 w-px shrink-0 bg-gilt" aria-hidden="true" />

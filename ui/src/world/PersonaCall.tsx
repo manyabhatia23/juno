@@ -12,6 +12,7 @@ import { cn } from '../lib/cn';
 import type { ChatResponse, ChatTurn, Persona } from '../lib/api';
 import { useStatus } from '../lib/queries';
 import { brandName, nextSuggestions } from './callQuestions';
+import { PersonaPortrait } from './PersonaPortrait';
 
 // ---------------------------------------------------------------- speech types
 // The DOM library does not ship the Web Speech recognition types everywhere,
@@ -196,16 +197,6 @@ function chunks(text: string): string[] {
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
-function initials(name: string): string {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? '')
-      .join('') || '?'
-  );
-}
 
 function clock(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -246,9 +237,8 @@ function ringTone(): () => void {
 // ------------------------------------------------------------------ medallion
 type Activity = 'idle' | 'listening' | 'thinking' | 'speaking';
 
-/** Engraved monogram: initials in Cinzel inside milled gold rings. */
-function Monogram({ name, activity, ringing }: { name: string; activity: Activity; ringing: boolean }) {
-  const ticks = Array.from({ length: 72 }, (_, i) => i * 5);
+/** The persona on the line: their portrait inside a fine ring. */
+function Monogram({ persona, activity, ringing }: { persona: Persona; activity: Activity; ringing: boolean }) {
   return (
     <div className="relative flex h-[220px] w-[220px] items-center justify-center md:h-[260px] md:w-[260px]">
       {/* Pulsing rings while ringing; a breathing ring while they speak or listen. */}
@@ -256,62 +246,27 @@ function Monogram({ name, activity, ringing }: { name: string; activity: Activit
         ? [0, 1, 2].map((i) => (
             <span
               key={i}
-              className="call-ring absolute inset-6 rounded-[50%] border border-gilt/70"
+              className="call-ring absolute inset-6 rounded-[50%] border border-white/50"
               style={{ animationDelay: `${i * 0.5}s` }}
             />
           ))
         : null}
       {!ringing && activity === 'speaking' ? (
         <>
-          <span className="call-speak absolute inset-3 rounded-[50%] border-2 border-gilt" />
+          <span className="call-speak absolute inset-3 rounded-[50%] border-2 border-white/70" />
           <span
-            className="call-speak absolute inset-0 rounded-[50%] border border-gilt/50"
+            className="call-speak absolute inset-0 rounded-[50%] border border-white/35"
             style={{ animationDelay: '0.25s' }}
           />
         </>
       ) : null}
       {!ringing && activity === 'listening' ? (
-        <span className="call-listen absolute inset-4 rounded-[50%] border border-[#b9c79a]/80" />
+        <span className="call-listen absolute inset-4 rounded-[50%] border border-[#9fc3e8]/80" />
       ) : null}
       {!ringing && activity === 'thinking' ? (
-        <span className="call-think absolute inset-4 rounded-[50%] border-2 border-dashed border-gilt/70" />
+        <span className="call-think absolute inset-4 rounded-[50%] border-2 border-dashed border-white/50" />
       ) : null}
-      <svg viewBox="0 0 200 200" className="relative h-[78%] w-[78%]" aria-hidden="true">
-        <defs>
-          <radialGradient id="coin" cx="38%" cy="32%" r="75%">
-            <stop offset="0" stopColor="#5a3c22" />
-            <stop offset="1" stopColor="#1e1208" />
-          </radialGradient>
-        </defs>
-        <circle cx="100" cy="100" r="98" fill="url(#coin)" stroke="#c9a25c" strokeWidth="2.5" />
-        {ticks.map((deg) => (
-          <line
-            key={deg}
-            x1="100"
-            y1="6"
-            x2="100"
-            y2={deg % 30 === 0 ? 15 : 11}
-            stroke="#c9a25c"
-            strokeWidth={deg % 30 === 0 ? 1.4 : 0.7}
-            transform={`rotate(${deg} 100 100)`}
-          />
-        ))}
-        <circle cx="100" cy="100" r="80" fill="none" stroke="#c9a25c" strokeWidth="1" />
-        <circle cx="100" cy="100" r="75" fill="none" stroke="#c9a25c" strokeWidth="0.6" strokeDasharray="1.5 3" />
-        <circle cx="100" cy="100" r="68" fill="none" stroke="#c9a25c" strokeWidth="1.4" />
-        <text
-          x="100"
-          y="100"
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontFamily="Cinzel, serif"
-          fontSize="54"
-          letterSpacing="3"
-          fill="#e8c77e"
-        >
-          {initials(name)}
-        </text>
-      </svg>
+      <PersonaPortrait persona={persona} size={200} className="relative h-[78%] w-[78%]" />
     </div>
   );
 }
@@ -690,7 +645,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       role="dialog"
       aria-modal="true"
       aria-label={`Call with ${persona.name}`}
-      className="fixed inset-0 z-[70] flex min-h-[100dvh] flex-col items-center justify-between overflow-y-auto bg-[radial-gradient(120%_80%_at_50%_20%,#4a3020_0%,#24150b_55%,#140b05_100%)] px-4 py-8 text-paper-white"
+      className="fixed inset-0 z-[70] flex min-h-[100dvh] flex-col items-center justify-between overflow-y-auto bg-[radial-gradient(120%_80%_at_50%_20%,#1f3654_0%,#122238_55%,#0b1524_100%)] px-4 py-8 text-paper-white"
     >
       <style>{`
         @keyframes call-ring { 0% { transform: scale(0.85); opacity: 0.9; } 100% { transform: scale(1.35); opacity: 0; } }
@@ -706,7 +661,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       `}</style>
 
       <div className="flex flex-col items-center gap-2 text-center">
-        <span className="font-display text-[11px] tracking-[0.3em] text-gilt-soft uppercase">
+        <span className="font-display text-[11px] tracking-[0.3em] text-white/60 uppercase">
           {phase === 'ringing' ? 'Voice call' : clock(seconds)}
         </span>
         <h2 className="font-display text-[30px] leading-[1.1] tracking-[0.05em] text-paper-white md:text-[38px]">
@@ -720,8 +675,8 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       </div>
 
       <div className="flex flex-col items-center gap-5">
-        <Monogram name={persona.name} activity={activity} ringing={phase === 'ringing'} />
-        <span className="font-display text-[12px] tracking-[0.22em] text-gilt-soft uppercase" aria-live="polite">
+        <Monogram persona={persona} activity={activity} ringing={phase === 'ringing'} />
+        <span className="font-display text-[12px] tracking-[0.22em] text-white/60 uppercase" aria-live="polite">
           {status}
         </span>
       </div>
@@ -737,10 +692,10 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
         {said && phase === 'connected' ? (
           <p className="text-[21px] italic leading-[1.4] text-paper-white">“{said}”</p>
         ) : null}
-        {notice ? <p className="text-[15px] text-[#f0c987]">{notice}</p> : null}
+        {notice ? <p className="text-[15px] text-[#cfe0f5]">{notice}</p> : null}
         {phase === 'connected' && suggestions.length > 0 ? (
           <div className="flex flex-col items-center gap-2 pt-1">
-            <span className="font-display text-[10px] tracking-[0.22em] text-gilt-soft uppercase">
+            <span className="font-display text-[10px] tracking-[0.22em] text-white/60 uppercase">
               Try asking
             </span>
             <div className="flex flex-wrap justify-center gap-2">
@@ -750,7 +705,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
                   type="button"
                   disabled={activity === 'thinking'}
                   onClick={() => void send(question)}
-                  className="rounded-[18px] border border-gilt/40 bg-[rgba(255,250,240,0.07)] px-4 py-2 text-left text-[16px] leading-[1.25] text-paper-white/90 transition-colors hover:border-gilt hover:bg-[rgba(201,162,92,0.18)] disabled:opacity-40"
+                  className="rounded-[18px] border border-white/25 bg-[rgba(255,250,240,0.07)] px-4 py-2 text-left text-[16px] leading-[1.25] text-paper-white/90 transition-colors hover:border-white/70 hover:bg-[rgba(255,255,255,0.18)] disabled:opacity-40"
                 >
                   {question}
                 </button>
@@ -759,8 +714,8 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
           </div>
         ) : null}
         {tip && !studio ? (
-          <div className="mx-auto flex max-w-[560px] items-start gap-3 rounded-[16px] border border-gilt/40 bg-[rgba(255,250,240,0.06)] p-3 text-left text-[14px] leading-[1.4] text-paper-white/80">
-            <Lightbulb size={18} className="mt-0.5 shrink-0 text-gilt" aria-hidden="true" />
+          <div className="mx-auto flex max-w-[560px] items-start gap-3 rounded-[16px] border border-white/25 bg-[rgba(255,250,240,0.06)] p-3 text-left text-[14px] leading-[1.4] text-paper-white/80">
+            <Lightbulb size={18} className="mt-0.5 shrink-0 text-white/70" aria-hidden="true" />
             <p className="flex-1">
               For a more human voice on a Mac, open System Settings → Accessibility → Spoken
               Content → System voice → Manage Voices and download a Premium or Enhanced English
@@ -788,12 +743,12 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
               placeholder={`Say something to ${firstName}`}
               aria-label={`Message ${firstName}`}
               disabled={phase === 'ringing' || activity === 'thinking'}
-              className="min-w-0 flex-1 rounded-[50px] border border-gilt/50 bg-[rgba(255,250,240,0.08)] px-5 py-3 text-[17px] text-paper-white placeholder:text-paper-white/40 focus:outline-none focus-visible:border-gilt"
+              className="min-w-0 flex-1 rounded-[50px] border border-white/35 bg-[rgba(255,250,240,0.08)] px-5 py-3 text-[17px] text-paper-white placeholder:text-paper-white/40 focus:outline-none focus-visible:border-white/70"
             />
             <button
               type="submit"
               disabled={!draft.trim() || phase === 'ringing' || activity === 'thinking'}
-              className="rounded-full bg-gilt px-5 font-display text-[11px] tracking-[0.14em] text-ink-black uppercase disabled:opacity-40"
+              className="rounded-full bg-white px-5 text-[13px] font-medium text-[#15253b] disabled:opacity-40"
             >
               Say
             </button>

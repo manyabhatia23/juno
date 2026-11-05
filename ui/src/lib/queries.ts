@@ -19,6 +19,7 @@ import {
   type ChatRequest,
   type Brand,
   type ChatResponse,
+  type Collabs,
   type Concept,
   type CreateJobResponse,
   type Deck,
@@ -34,6 +35,7 @@ import {
   type PersonaStatus,
   type PersonaSummary,
   type PrimeState,
+  type PersonaReportState,
   type PrimeStatus,
   type ProjectSummary,
   type Pulse,
@@ -77,6 +79,8 @@ export const keys = {
   projects: ['projects'] as const,
   deck: ['deck'] as const,
   brand: ['brand'] as const,
+  collabs: ['collabs'] as const,
+  personaReport: ['persona-report'] as const,
   language: ['language'] as const,
   concepts: ['concepts'] as const,
   jobs: ['jobs'] as const,
@@ -283,6 +287,32 @@ export function useActivateProject(): UseMutationResult<ProjectSummary, Error, s
     onSuccess: () => {
       void client.resetQueries();
     },
+  });
+}
+
+export function usePersonaReport(): UseQueryResult<PersonaReportState> {
+  return useQuery({ queryKey: keys.personaReport, queryFn: api.getPersonaReport, staleTime: STALE_SHORT });
+}
+
+export function useDraftPersonaReport(): UseMutationResult<unknown, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.draftPersonaReport(),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.personaReport });
+    },
+  });
+}
+
+export function useCollabs(): UseQueryResult<Collabs> {
+  return useQuery({ queryKey: keys.collabs, queryFn: api.getCollabs, staleTime: STALE_MEDIUM });
+}
+
+export function useDraftCollabs(): UseMutationResult<Collabs, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.draftCollabs(),
+    onSuccess: (data) => client.setQueryData(keys.collabs, data),
   });
 }
 

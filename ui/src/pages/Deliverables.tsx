@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { FileText, Presentation } from 'lucide-react';
 import { useDeck, useDeliverables } from '../lib/queries';
 import { exportUrls, type DeliverableSummary } from '../lib/api';
+import { PersonaReportCard } from '../world/PersonaReportCard';
 import { formatDate } from '../lib/format';
 import { humanizeKind } from '../lib/labels';
 import {
@@ -146,6 +147,8 @@ export default function Deliverables() {
   return (
     <PageShell>
       <BindForClient deliverables={data ?? []} />
+
+      <PersonaReportCard />
 
       <PageTitle>Deliverables</PageTitle>
 

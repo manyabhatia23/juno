@@ -106,7 +106,7 @@ export function nextSuggestions(
   brand: string,
   lastReply: string,
   asked: Set<string>,
-  count = 4,
+  count = 3,
 ): string[] {
   const fresh = (q: string) => !asked.has(q.toLowerCase());
   const picks: string[] = [];
@@ -114,7 +114,7 @@ export function nextSuggestions(
     if (fresh(q) && !picks.includes(q) && picks.length < count) picks.push(q);
   };
   if (lastReply) {
-    followUps(lastReply).slice(0, 4).forEach((q) => picks.length < 2 && add(q));
+    followUps(lastReply).slice(0, 4).forEach((q) => picks.length < 1 && add(q));
     if (picks.length === 0) add(GENERIC[asked.size % GENERIC.length]);
   }
   openingQuestions(persona, brand).forEach(add);

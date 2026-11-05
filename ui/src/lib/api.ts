@@ -438,6 +438,53 @@ export interface Concept {
   created_at: string;
 }
 
+// Cleo's report on the persona interviews (GET/POST /persona-report).
+export interface PersonaReport {
+  company: string;
+  created_at: string;
+  summary: string;
+  personas: {
+    persona_id: string;
+    name: string;
+    headline: string;
+    cares_about: string[];
+    objections: string[];
+    stance: string;
+    quotes: string[];
+    exchanges: number;
+  }[];
+  themes: { theme: string; personas: string[]; names: string[]; detail: string }[];
+  recommendations: string[];
+  exchanges: number;
+}
+
+export interface PersonaReportState {
+  report: PersonaReport | null;
+  personas_interviewed: number;
+  exchanges: number;
+}
+
+// Nora's influencer collaboration ideas (GET/POST /collabs).
+export interface CollabIdea {
+  id: string;
+  archetype: string;
+  platform: string;
+  follower_range: string;
+  persona_ids: string[];
+  persona_names: string[];
+  why: string;
+  evidence_ids: string[];
+  formats: string[];
+  hooks: string[];
+  search: { label: string; url: string }[];
+  named_creators: { name: string; evidence_id: string }[];
+}
+
+export interface Collabs {
+  created_at: string | null;
+  ideas: CollabIdea[];
+}
+
 // Juno's answer to a question about the research (POST /ask).
 export interface JunoAnswer {
   answer: string;
@@ -593,6 +640,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 export const exportUrls = {
   deck: `${BASE}/export/deck.pptx`,
   brief: `${BASE}/export/brief.docx`,
+  personaReport: `${BASE}/export/persona-report.docx`,
   deliverable: (id: string) => `${BASE}/export/deliverables/${encodeURIComponent(id)}.docx`,
 };
 
@@ -654,6 +702,10 @@ export const api = {
   getDeck: (): Promise<Deck> => get<Deck>('/deck'),
   getBrand: (): Promise<Brand> => get<Brand>('/brand'),
   ask: (question: string): Promise<JunoAnswer> => post<JunoAnswer>('/ask', { question }),
+  getCollabs: (): Promise<Collabs> => get<Collabs>('/collabs'),
+  getPersonaReport: (): Promise<PersonaReportState> => get<PersonaReportState>('/persona-report'),
+  draftPersonaReport: (): Promise<PersonaReport> => post<PersonaReport>('/persona-report', {}),
+  draftCollabs: (): Promise<Collabs> => post<Collabs>('/collabs', {}),
   learnBrand: (website?: string): Promise<Brand> => post<Brand>('/brand', { website: website ?? null }),
 
   listJobs: (): Promise<Job[]> => get<Job[]>('/jobs'),

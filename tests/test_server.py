@@ -1394,3 +1394,93 @@ def test_display_name_title_cases_lowercase_only() -> None:
     assert server.display_name("coca cola") == "Coca Cola"
     assert server.display_name("eBay") == "eBay"
     assert server.display_name("L'Oréal") == "L'Oréal"
+
+
+def test_collabs_checked_and_saved(
+    seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Creator ideas keep only real personas, real citations and evidenced names."""
+    import json as _json
+
+    assert seeded_client.get("/api/collabs").json() == {"created_at": None, "ideas": []}
+    reply = {
+        "ideas": [
+            {
+                "archetype": "Honest pricing explainers",
+                "platform": "tiktok",
+                "follower_range": "10k to 50k",
+                "persona_ids": ["per_active", "per_ghost"],
+                "why": "Buyers feel pricing pressure [E:evi_1][E:ev_made_up].",
+                "formats": ["Short video"],
+                "hooks": ["What you really pay"],
+                "search_terms": ["#pricing tips"],
+                "named_creators": [
+                    {"name": "Pricing", "evidence_id": "evi_1"},
+                    {"name": "Invented Star", "evidence_id": "evi_1"},
+                ],
+            },
+            {"archetype": ""},
+        ]
+    }
+    monkeypatch.setattr(server, "build_llm", lambda config, conn: FakeLLM([_json.dumps(reply)]))
+    body = seeded_client.post("/api/collabs").json()
+    assert len(body["ideas"]) == 1
+    idea = body["ideas"][0]
+    assert idea["platform"] == "TikTok"
+    assert idea["persona_ids"] == ["per_active"] and idea["persona_names"] == ["Dana Reyes"]
+    assert idea["evidence_ids"] == ["evi_1"] and "ev_made_up" not in idea["why"]
+    assert [c["name"] for c in idea["named_creators"]] == ["Pricing"]
+    assert any("tiktok.com/search?q=pricing+tips" in s["url"] for s in idea["search"])
+    assert any(s["url"].endswith("/tags/pricingtips/") for s in idea["search"])
+    assert seeded_client.get("/api/collabs").json()["ideas"][0]["archetype"] == idea["archetype"]
+
+
+def test_collabs_need_personas(empty_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "build_llm", lambda config, conn: FakeLLM([]))
+    assert empty_client.post("/api/collabs").status_code == 400
+
+
+def test_persona_report_keeps_only_real_quotes(
+    seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Cleo's report quotes only words the persona actually said; Word export works."""
+    import json as _json
+
+    empty = seeded_client.get("/api/persona-report").json()
+    assert empty["report"] is None and empty["exchanges"] == 0
+    assert seeded_client.post("/api/persona-report").status_code == 400
+
+    monkeypatch.setattr(
+        server, "build_llm", lambda config, conn: FakeLLM(["Honestly, the price worries me."])
+    )
+    seeded_client.post(
+        "/api/personas/per_active/chat", json={"turns": [], "message": "How do you feel?"}
+    )
+    reply = {
+        "summary": "Price is the worry.",
+        "personas": [
+            {
+                "persona_id": "per_active",
+                "headline": "Price-wary",
+                "cares_about": ["value"],
+                "objections": ["cost"],
+                "stance": "unsure",
+                "quotes": ["the price worries me", "I would buy ten today"],
+            },
+            {"persona_id": "per_ghost", "quotes": []},
+        ],
+        "themes": [{"theme": "Price", "personas": ["per_active"], "detail": "Cost first."}],
+        "recommendations": ["Show the price early."],
+    }
+    monkeypatch.setattr(server, "build_llm", lambda config, conn: FakeLLM([_json.dumps(reply)]))
+    report = seeded_client.post("/api/persona-report").json()
+    assert [p["name"] for p in report["personas"]] == ["Dana Reyes"]
+    assert report["personas"][0]["quotes"] == ["the price worries me"]
+    assert report["themes"][0]["names"] == ["Dana Reyes"]
+    assert "# Persona interview report: Acme" in report["markdown"]
+    assert (
+        seeded_client.get("/api/persona-report").json()["report"]["summary"]
+        == "Price is the worry."
+    )
+    docx = seeded_client.get("/api/export/persona-report.docx")
+    assert docx.status_code == 200 and docx.content[:2] == b"PK"

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Feather } from 'lucide-react';
+import { Feather, X } from 'lucide-react';
 import {
   Badge,
   Card,
@@ -24,7 +24,9 @@ import {
   usePersonas,
   useStatus,
 } from '../lib/queries';
+import { Collabs } from '../world/Collabs';
 import { PostGrid } from '../world/NoraPosts';
+import { cloudTerms, WordCloud } from '../world/WordCloud';
 
 function capitalize(text: string): string {
   return text ? text[0].toUpperCase() + text.slice(1) : text;
@@ -132,10 +134,18 @@ export default function Scriptorium() {
     () => [...new Set(phrases.map((p) => p.sentiment))].sort(),
     [phrases],
   );
-  const shown = sentiment === 'all' ? phrases : phrases.filter((p) => p.sentiment === sentiment);
   const concepts = conceptsQ.data ?? [];
   const company = useStatus().data?.company ?? '';
   const brand = company.split(':')[0].trim() || 'yourbrand';
+  const [term, setTerm] = useState<string | null>(null);
+  const terms = useMemo(() => cloudTerms(phrases, brand), [phrases, brand]);
+  const termIds = useMemo(
+    () => new Set(terms.find((t) => t.term === term)?.phraseIds ?? []),
+    [terms, term],
+  );
+  const shown = phrases.filter(
+    (p) => (sentiment === 'all' || p.sentiment === sentiment) && (!term || termIds.has(p.id)),
+  );
 
   return (
     <PageShell>
@@ -150,8 +160,9 @@ export default function Scriptorium() {
             only with these.
           </p>
         </div>
-        {sentiments.length > 1 ? (
-          <div className="flex flex-wrap gap-2">
+        {terms.length ? <WordCloud terms={terms} active={term} onPick={setTerm} /> : null}
+        {sentiments.length > 1 || term ? (
+          <div className="flex flex-wrap items-center gap-2">
             <FilterPill selected={sentiment === 'all'} onClick={() => setSentiment('all')}>
               All {phrases.length}
             </FilterPill>
@@ -160,6 +171,16 @@ export default function Scriptorium() {
                 {capitalize(s)} {phrases.filter((p) => p.sentiment === s).length}
               </FilterPill>
             ))}
+            {term ? (
+              <button
+                type="button"
+                onClick={() => setTerm(null)}
+                className="inline-flex items-center gap-1.5 rounded-[9px] bg-ink-black px-3 py-1.5 text-[13px] font-medium text-paper-white"
+                aria-label={`Clear the word filter "${term}"`}
+              >
+                Containing “{term}” <X size={13} aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
         ) : null}
         {languageQ.isLoading ? (
@@ -168,7 +189,9 @@ export default function Scriptorium() {
           <ErrorState message="The language bank could not be loaded." onRetry={() => void languageQ.refetch()} />
         ) : shown.length === 0 ? (
           <p className="text-[17px] italic text-smoke">
-            No phrases yet. Ask Nora to gather them from your evidence.
+            {phrases.length
+              ? 'No phrases match these filters.'
+              : 'No phrases yet. Ask Nora to gather them from your evidence.'}
           </p>
         ) : (
           <div className="columns-1 gap-5 md:columns-2 lg:columns-3 [&>*]:mb-5 [&>*]:break-inside-avoid">
@@ -215,6 +238,17 @@ export default function Scriptorium() {
             </Link>
           </div>
         ) : null}
+      </section>
+
+      <section className="flex flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <Eyebrow>Influencer collabs</Eyebrow>
+          <PageTitle as="h2">Creators to work with</PageTitle>
+          <p className="max-w-[640px] text-[17px] text-graphite">
+            The kinds of creators who already reach your personas, and what they could make together.
+          </p>
+        </div>
+        <Collabs />
       </section>
     </PageShell>
   );

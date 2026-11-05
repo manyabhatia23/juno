@@ -201,9 +201,8 @@ textarea:focus-visible,
   font-family: var(--font-display);
 }
 
-/* Company look (set by BrandTheme): headings take the brand's lookalike font. */
-html[data-brand-font] .font-display,
-html[data-brand-font] h1,
-html[data-brand-font] h2 {
+/* Company look (set by BrandTheme): only work made for the company uses it. */
+html[data-brand-font] .brand-scope .font-display,
+html[data-brand-font] .brand-scope h2 {
   font-family: var(--font-brand), var(--font-display);
 }

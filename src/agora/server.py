@@ -39,9 +39,11 @@ from agora.config import Config
 from agora.llm.base import LLM
 from agora.pipeline.ab_test import ab_test, render_ab_report
 from agora.pipeline.ask import ask_juno
+from agora.pipeline.collabs import draft_collabs, load_collabs
 from agora.pipeline.deck import build_deck, render_docx, render_pptx
 from agora.pipeline.interview import chat_reply
 from agora.pipeline.panel import reaction_wall, round_table
+from agora.pipeline.persona_report import draft_report, load_report, persona_transcripts
 from agora.pipeline.readiness import readiness_label, readiness_tier
 from agora.sources.summary import persona_evidence_summary
 from agora.store.ab_tests import ABTest, ABTestStore
@@ -1538,6 +1540,56 @@ def create_app(
             return ask_juno(build_llm(app.state.config, conn), conn, question)
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/collabs")
+    def collabs() -> dict[str, Any]:
+        """Nora's saved creator-collaboration ideas for the active company."""
+        return load_collabs(app.state.config.project_dir)
+
+    @app.post("/api/collabs")
+    def collabs_draft(conn: ConnDep) -> dict[str, Any]:
+        """Draft new creator ideas with Nora (uses the model) and save them."""
+        try:
+            return draft_collabs(
+                build_llm(app.state.config, conn), conn, app.state.config.project_dir
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/persona-report")
+    def persona_report(conn: ConnDep) -> dict[str, Any]:
+        """Cleo's saved report on the persona interviews, plus how many have happened."""
+        talked = persona_transcripts(conn)
+        return {
+            "report": load_report(app.state.config.project_dir),
+            "personas_interviewed": len(talked),
+            "exchanges": sum(
+                1 for turns in talked.values() for t in turns if t["role"] == "persona"
+            ),
+        }
+
+    @app.post("/api/persona-report")
+    def persona_report_draft(conn: ConnDep) -> dict[str, Any]:
+        """Write the report from every chat and call so far (uses the model)."""
+        try:
+            return draft_report(
+                build_llm(app.state.config, conn), conn, app.state.config.project_dir
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/export/persona-report.docx")
+    def persona_report_docx() -> Response:
+        """Cleo's Word copy of the persona report."""
+        report = load_report(app.state.config.project_dir)
+        if report is None:
+            raise HTTPException(status_code=404, detail="no persona report yet")
+        title = f"Persona interview report: {report['company']}"
+        return Response(
+            render_docx(title, report["markdown"]),
+            media_type=DOCX_MEDIA_TYPE,
+            headers={"Content-Disposition": 'attachment; filename="persona-report.docx"'},
+        )
 
     @app.get("/api/brand")
     def brand(conn: ConnDep) -> dict[str, Any]:

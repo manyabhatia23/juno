@@ -1,7 +1,8 @@
-// Dress the site in the active company's look: its accent colour (darkened
-// for readable text) and a free lookalike of its typeface for headings. The
-// look is read from the company's own website the first time it is needed.
-// Each viewer can switch it off; that choice stays in this browser.
+// Make the active company's look available to the work made for it: its
+// accent colour as --color-brand and a free lookalike of its typeface as
+// --font-brand. Only elements inside `.brand-scope` (the deck) use them; the
+// app itself keeps its own navy. The look is read from the company's website
+// the first time it is needed.
 
 import { useEffect, useRef, useState } from 'react';
 import { useBrand, useLearnBrand, useStatus } from '../lib/queries';
@@ -58,10 +59,10 @@ export function BrandTheme() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (accent) root.style.setProperty('--color-signal-blue', accent);
-    else root.style.removeProperty('--color-signal-blue');
+    if (accent) root.style.setProperty('--color-brand', accent);
+    else root.style.removeProperty('--color-brand');
     return () => {
-      root.style.removeProperty('--color-signal-blue');
+      root.style.removeProperty('--color-brand');
     };
   }, [accent]);
 
