@@ -13,7 +13,7 @@ export function StatCapsule({ label, value, className }: StatCapsuleProps) {
   return (
     <div className={cn('flex flex-col gap-1', className)}>
       <Eyebrow>{label}</Eyebrow>
-      <span className="font-display text-heading leading-heading tracking-heading text-ink-black">
+      <span className="text-[30px] leading-[1.1] font-semibold tracking-[-0.02em] text-ink-black tabular-nums">
         {value}
       </span>
     </div>

@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { PageShell, Skeleton } from './components/ui';
 import { PrimeBanner } from './components/PrimeBanner';
 import { usePrimeWatcher } from './lib/queries';
+import { BrandTheme } from './world/BrandTheme';
 import { useSmoothScroll } from './world/motion';
 
 // Routes are code-split so each screen loads on demand.
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="/run" element={<Run />} />
       </Routes>
       <PrimeBanner status={primeStatus} />
+      <BrandTheme />
     </Suspense>
   );
 }

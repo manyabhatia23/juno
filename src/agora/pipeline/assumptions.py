@@ -921,6 +921,11 @@ def uncited_quantities(markdown: str, *, ledger_values: Sequence[str] = ()) -> l
     ]
 
 
+_ISO_DATE_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?\b"
+)
+
+
 def _credit_quantities(
     markdown: str, ledger_values: Sequence[str]
 ) -> dict[str, tuple[bool, str]]:
@@ -934,7 +939,9 @@ def _credit_quantities(
         tags = parse_citation_tags(unit)
         has_tag = _has_grounding_tag(tags)
         spans = [tag["span"] for tag in tags]
-        for match in _NUMBER_RE.finditer(unit):
+        # Dates (e.g. "accessed 2026-11-05" in a Sources line) are not figures.
+        scan = _ISO_DATE_RE.sub(lambda m: " " * len(m.group(0)), unit)
+        for match in _NUMBER_RE.finditer(scan):
             start, end = match.start(), match.end()
             if any(s <= start and end <= e for s, e in spans):
                 continue

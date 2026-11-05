@@ -10,6 +10,7 @@ import type { ProjectSummary } from '../lib/api';
 import {
   useABTests,
   useActivateProject,
+  useAskJuno,
   useConcepts,
   useDeck,
   useJob,
@@ -19,6 +20,7 @@ import {
 } from '../lib/queries';
 import { AgentSeal } from './AgentSeal';
 import { roomById, type Room } from './rooms';
+import { ArrowUpRight } from 'lucide-react';
 
 /** The search box: a company name is all it takes. */
 export function CompanySearch({ dark = false }: { dark?: boolean }) {
@@ -52,7 +54,7 @@ export function CompanySearch({ dark = false }: { dark?: boolean }) {
         <button
           type="submit"
           disabled={!name.trim() || start.isPending}
-          className="inline-flex items-center gap-2 rounded-[50px] bg-[linear-gradient(180deg,#a8742a,#7f5010)] px-5 py-3 font-display text-[12px] tracking-[0.12em] text-paper-white uppercase shadow-button disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-[10px] bg-ink-black px-5 py-2.5 text-[14px] font-medium text-paper-white shadow-button hover:bg-signal-blue disabled:opacity-50"
         >
           {start.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
           Begin
@@ -78,7 +80,7 @@ export function CompanyChips({ projects }: { projects: ProjectSummary[] }) {
   if (projects.length < 2) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="font-display text-[10px] tracking-[0.22em] text-ink-black/60 uppercase">
+      <span className="text-[12px] font-medium tracking-[0.04em] text-ink-black/60 uppercase">
         Your companies
       </span>
       {projects.map((project) => (
@@ -133,10 +135,11 @@ export function ResearchProgress({ project }: { project: ProjectSummary }) {
     if (status === 'completed' || status === 'failed') void client.invalidateQueries();
   }, [status, client]);
 
-  if (!project.job_id || status === 'completed') return null;
+  // Only while research is under way (or just failed); a restart forgets old jobs.
+  if (status !== 'running' && status !== 'failed') return null;
   return (
-    <section className="flex flex-col gap-4 rounded-[26px] bg-paper-white p-6 shadow-glow">
-      <span className="font-display text-[11px] tracking-[0.24em] text-smoke uppercase">
+    <section className="flex flex-col gap-4 rounded-[16px] bg-paper-white p-6 shadow-glow">
+      <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
         {status === 'failed' ? 'The research stopped' : `The council is researching ${project.company}`}
       </span>
       <ol className="flex flex-col gap-3">
@@ -234,11 +237,8 @@ export function NeedsPanel({ onGo }: { onGo: (room: Room) => void }) {
   return (
     <section className="flex flex-col gap-6">
       <div className="flex flex-col items-center gap-2 text-center">
-        <span className="font-display text-[12px] tracking-[0.3em] text-smoke uppercase">
-          Juno asks
-        </span>
-        <h2 className="font-display text-[30px] tracking-[0.04em] text-ink-black">
-          What do you need today?
+        <h2 className="font-display text-[30px] text-ink-black">
+          Pick up where you left off
         </h2>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -252,22 +252,22 @@ export function NeedsPanel({ onGo }: { onGo: (room: Room) => void }) {
               type="button"
               onClick={() => onGo(room)}
               className={cn(
-                'group flex flex-col items-start gap-3 rounded-[22px] bg-paper-white p-5 text-left shadow-hairline transition-all hover:-translate-y-0.5 hover:shadow-glow',
-                isSuggested && 'shadow-[0_0_0_2px_#c9a25c,0_10px_30px_-12px_rgba(140,90,18,0.6)]',
+                'group flex flex-col items-start gap-3 rounded-[14px] bg-paper-white p-5 text-left shadow-hairline transition-all hover:-translate-y-0.5 hover:shadow-glow',
+                isSuggested && 'shadow-[0_0_0_2px_var(--color-signal-blue)]',
                 !need.ready && 'opacity-70',
               )}
             >
               <div className="flex w-full items-center justify-between">
                 <AgentSeal room={room} size={40} />
                 {isSuggested ? (
-                  <span className="rounded-full bg-gilt/30 px-2 py-0.5 font-display text-[9px] tracking-[0.16em] text-signal-blue uppercase">
+                  <span className="rounded-[6px] bg-signal-blue/10 px-2 py-0.5 text-[12px] font-medium tracking-[0.04em] text-signal-blue uppercase">
                     Juno suggests
                   </span>
                 ) : null}
               </div>
               <span className="text-[21px] leading-[1.15] font-semibold text-ink-black">{need.ask}</span>
               <span className="text-[15px] italic text-smoke">{need.state}</span>
-              <span className="mt-auto inline-flex items-center gap-1 font-display text-[10px] tracking-[0.16em] text-signal-blue uppercase">
+              <span className="mt-auto inline-flex items-center gap-1 text-[12px] font-medium tracking-[0.04em] text-signal-blue uppercase">
                 {room.agent} <ArrowRight size={12} className="transition-transform group-hover:translate-x-1" />
               </span>
             </button>
@@ -282,4 +282,131 @@ export function NeedsPanel({ onGo }: { onGo: (room: Room) => void }) {
 export function useActiveProject(): { projects: ProjectSummary[]; active?: ProjectSummary } {
   const projects = useProjects().data ?? [];
   return { projects, active: projects.find((p) => p.active) };
+}
+
+// Replace [E:id] tags with numbered markers that match the source list.
+function numbered(answer: string, ids: string[]): { text: string; marks: (number | string)[] } {
+  const parts = answer.split(/\[E:\s*([A-Za-z0-9_]+)\]/);
+  const marks: (number | string)[] = [];
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) {
+      const n = ids.indexOf(part);
+      if (n >= 0) marks.push(n + 1);
+    } else {
+      marks.push(part);
+    }
+  });
+  return { text: answer, marks };
+}
+
+/** "Ask away": a question box that answers from the research, with sources. */
+export function AskJuno({ company, onGo }: { company: string; onGo: (room: Room) => void }) {
+  const [question, setQuestion] = useState('');
+  const ask = useAskJuno();
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const q = question.trim();
+    if (q) ask.mutate(q);
+  }
+  const answer = ask.data;
+  const room = answer?.room ? roomById(answer.room) : undefined;
+  const ids = answer?.sources.map((s) => s.id) ?? [];
+  const body = answer ? numbered(answer.answer, ids) : null;
+  return (
+    <div className="flex w-full max-w-[600px] flex-col gap-3">
+      <form
+        onSubmit={submit}
+        className="flex items-center gap-2 rounded-[12px] border border-ink-black/15 bg-paper-white/95 py-1.5 pr-1.5 pl-4 shadow-hairline"
+      >
+        <Search size={17} className="text-smoke" aria-hidden="true" />
+        <input
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          placeholder={`Ask anything about ${company}`}
+          aria-label={`Ask Juno about ${company}`}
+          maxLength={600}
+          className="min-w-0 flex-1 bg-transparent py-2 text-[17px] text-ink-black outline-none placeholder:text-smoke"
+        />
+        <button
+          type="submit"
+          disabled={!question.trim() || ask.isPending}
+          className="inline-flex items-center gap-2 rounded-[9px] bg-ink-black px-4 py-2.5 text-[14px] font-medium text-paper-white hover:bg-signal-blue disabled:opacity-40"
+        >
+          {ask.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
+          Ask
+        </button>
+      </form>
+      {!answer && !ask.isPending && !ask.error ? (
+        <div className="flex flex-wrap gap-2">
+          {[
+            `What do customers complain about most?`,
+            `Who should we target first?`,
+            `What should the Instagram campaign lead with?`,
+          ].map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => {
+                setQuestion(q);
+                ask.mutate(q);
+              }}
+              className="rounded-[9px] bg-paper-white/85 px-3 py-1.5 text-[14px] text-graphite shadow-hairline hover:text-ink-black"
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {ask.isPending ? (
+        <p className="w-fit rounded-[10px] bg-paper-white/90 px-4 py-2 text-[15px] italic text-graphite">
+          Juno is reading the research…
+        </p>
+      ) : null}
+      {ask.error ? (
+        <p className="w-fit rounded-[10px] bg-paper-white/90 px-4 py-2 text-[15px] text-signal-blue">
+          {ask.error.message}
+        </p>
+      ) : null}
+      {answer && body ? (
+        <div className="flex flex-col gap-3 rounded-[14px] bg-paper-white/95 p-5 shadow-hairline">
+          <p className="text-[17px] leading-[1.5] text-ink-black">
+            {body.marks.map((m, i) =>
+              typeof m === 'number' ? (
+                <sup key={i} className="ml-0.5 text-[11px] font-semibold text-signal-blue">
+                  {m}
+                </sup>
+              ) : (
+                <span key={i}>{m}</span>
+              ),
+            )}
+          </p>
+          {answer.sources.length ? (
+            <ol className="flex flex-col gap-1 border-t border-ink-black/10 pt-2 text-[13px] text-smoke">
+              {answer.sources.map((s, i) => (
+                <li key={s.id}>
+                  {i + 1}.{' '}
+                  {s.url ? (
+                    <a href={s.url} target="_blank" rel="noreferrer" className="hover:text-ink-black hover:underline">
+                      {s.title}
+                    </a>
+                  ) : (
+                    s.title
+                  )}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {room ? (
+            <button
+              type="button"
+              onClick={() => onGo(room)}
+              className="inline-flex w-fit items-center gap-1 text-[14px] font-medium text-signal-blue hover:underline"
+            >
+              Go further in {room.name} <ArrowUpRight size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
 }

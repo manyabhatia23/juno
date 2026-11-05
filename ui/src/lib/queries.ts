@@ -17,6 +17,7 @@ import {
   type Brief,
   type BriefSummary,
   type ChatRequest,
+  type Brand,
   type ChatResponse,
   type Concept,
   type CreateJobResponse,
@@ -24,6 +25,7 @@ import {
   type Deliverable,
   type DeliverableSummary,
   type Job,
+  type JunoAnswer,
   type LanguagePhrase,
   type Panel,
   type PanelTableRequest,
@@ -74,6 +76,7 @@ export const keys = {
   abtest: (id: string) => ['abtests', id] as const,
   projects: ['projects'] as const,
   deck: ['deck'] as const,
+  brand: ['brand'] as const,
   language: ['language'] as const,
   concepts: ['concepts'] as const,
   jobs: ['jobs'] as const,
@@ -279,6 +282,24 @@ export function useActivateProject(): UseMutationResult<ProjectSummary, Error, s
     mutationFn: (id: string) => api.activateProject(id),
     onSuccess: () => {
       void client.resetQueries();
+    },
+  });
+}
+
+export function useAskJuno(): UseMutationResult<JunoAnswer, Error, string> {
+  return useMutation({ mutationFn: (question: string) => api.ask(question) });
+}
+
+export function useBrand(): UseQueryResult<Brand> {
+  return useQuery({ queryKey: keys.brand, queryFn: api.getBrand, staleTime: STALE_MEDIUM });
+}
+
+export function useLearnBrand(): UseMutationResult<Brand, Error, string | undefined> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (website?: string) => api.learnBrand(website),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.brand });
     },
   });
 }

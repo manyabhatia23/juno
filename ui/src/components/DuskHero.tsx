@@ -22,7 +22,7 @@ export function DuskHero({ eyebrow, title, subtitle, action, className }: DuskHe
   return (
     <section
       className={cn(
-        'bg-dusk flex flex-col gap-6 rounded-[30px] px-10 py-14 text-paper-white',
+        'bg-dusk flex flex-col gap-6 rounded-[18px] px-10 py-14 text-paper-white',
         className,
       )}
     >

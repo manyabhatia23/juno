@@ -1270,6 +1270,7 @@ def test_projects_start_switch_and_list(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(server.JOBS, "create", fake_create)
     monkeypatch.setattr(server.JOBS, "get", lambda job_id: {"status": "running"})
+    monkeypatch.setattr(server, "_quiet_brand", lambda path, company: None)
     client = TestClient(create_app(project, workspace=tmp_path / "ws"))
 
     rows = client.get("/api/projects").json()
@@ -1335,3 +1336,61 @@ def test_deck_empty_without_brief(empty_client: TestClient) -> None:
     """No brief means no slides and no PowerPoint."""
     assert empty_client.get("/api/deck").json()["slides"] == []
     assert empty_client.get("/api/export/deck.pptx").status_code == 404
+
+
+def test_brand_endpoints(seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The brand is read on request (website optional) and served back."""
+    assert seeded_client.get("/api/brand").json() == {}
+    asked: list[list[str]] = []
+
+    def fake_fetch(sites: list[str]) -> dict[str, object]:
+        asked.append(sites)
+        return {"website": sites[0], "accent": "#e4002b", "accent_text": "#c80026", "fonts": []}
+
+    monkeypatch.setattr(server, "fetch_brand", fake_fetch)
+    body = seeded_client.post("/api/brand", json={"website": "acme.example"}).json()
+    assert body["accent"] == "#e4002b"
+    assert asked[0] == ["https://acme.example"]
+    assert seeded_client.get("/api/brand").json()["accent"] == "#e4002b"
+
+    seeded_client.post("/api/brand", json={})
+    assert asked[1][0].startswith("https://www.acme.")  # guessed from the company name
+
+    def failing(sites: list[str]) -> dict[str, object]:
+        raise server.BrandFetchError("acme.example answered 403")
+
+    monkeypatch.setattr(server, "fetch_brand", failing)
+    response = seeded_client.post("/api/brand", json={})
+    assert response.status_code == 422 and "403" in response.json()["detail"]
+
+
+def test_ask_juno_answers_with_checked_sources(
+    seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Juno's answer keeps only citations to real evidence rows and names a room."""
+    import json as _json
+
+    reply = {
+        "answer": "Pricing is the worry [E:evi_1]. Also something invented [E:ev_fake].",
+        "room": "agora",
+    }
+    llm = FakeLLM([_json.dumps(reply)])
+    monkeypatch.setattr(server, "build_llm", lambda config, conn: llm)
+    body = seeded_client.post("/api/ask", json={"question": "What worries buyers?"}).json()
+    assert body["room"] == "agora"
+    assert "[E:evi_1]" in body["answer"] and "ev_fake" not in body["answer"]
+    assert [s["id"] for s in body["sources"]] == ["evi_1"]
+    assert "What worries buyers?" in llm.calls[0]["prompt"]
+    assert seeded_client.post("/api/ask", json={"question": "  "}).status_code == 400
+
+
+def test_ask_juno_needs_research(empty_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "build_llm", lambda config, conn: FakeLLM([]))
+    response = empty_client.post("/api/ask", json={"question": "Anything?"})
+    assert response.status_code == 400 and "no research" in response.json()["detail"]
+
+
+def test_display_name_title_cases_lowercase_only() -> None:
+    assert server.display_name("coca cola") == "Coca Cola"
+    assert server.display_name("eBay") == "eBay"
+    assert server.display_name("L'Oréal") == "L'Oréal"

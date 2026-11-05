@@ -33,30 +33,30 @@ export function RoomBanner({ room }: { room: Room }) {
     return () => mm.revert();
   }, [room.id]);
   return (
-    <section ref={ref} className="relative overflow-hidden rounded-[30px] shadow-glow">
-      <div data-scene className="absolute inset-0 origin-bottom">
+    <section ref={ref} className="relative overflow-hidden rounded-[18px] shadow-glow">
+      <div data-scene className="absolute inset-0 origin-bottom [filter:saturate(0.55)_contrast(0.95)]">
         <Scene kind={room.id} className="h-full w-full" />
       </div>
       <div
-        className="absolute inset-0 bg-[linear-gradient(90deg,rgba(28,17,8,0.82)_0%,rgba(28,17,8,0.55)_45%,rgba(28,17,8,0)_80%)]"
+        className="absolute inset-0 bg-[linear-gradient(90deg,rgba(22,21,19,0.78)_0%,rgba(22,21,19,0.5)_45%,rgba(22,21,19,0.08)_85%)]"
         aria-hidden="true"
       />
-      <div data-copy className="relative flex min-h-[280px] flex-col justify-end gap-5 px-6 py-8 md:px-10 md:py-10">
-        <div className="flex items-center gap-4">
-          <AgentSeal room={room} size={64} className="agent-float" />
+      <div data-copy className="relative flex min-h-[210px] flex-col justify-end gap-3.5 px-6 py-6 md:px-9 md:py-7">
+        <div className="flex items-center gap-3.5">
+          <AgentSeal room={room} size={44} inverse />
           <div className="flex flex-col gap-1">
-            <span className="font-display text-[11px] tracking-[0.22em] text-gilt-soft uppercase">
+            <span className="text-[12px] font-medium tracking-[0.02em] text-paper-white/70">
               {room.agent} · {room.role}
               {room.awake ? '' : ' · still being built'}
             </span>
             <SplitTitle
               text={room.name}
               delay={0.15}
-              className="font-display text-[30px] leading-[1.05] tracking-[0.04em] text-paper-white md:text-[42px]"
+              className="font-display text-[28px] leading-[1.1] text-paper-white md:text-[36px]"
             />
           </div>
         </div>
-        <p data-rise className="max-w-[560px] text-[19px] italic leading-[1.35] text-paper-white/90">
+        <p data-rise className="max-w-[560px] text-[17px] italic leading-[1.4] text-paper-white/85">
           “{room.greeting}”
         </p>
         {room.links.length > 1 ? (
@@ -68,10 +68,10 @@ export function RoomBanner({ room }: { room: Room }) {
                 end={link.to === '/'}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-[50px] border px-4 py-2 font-display text-[11px] tracking-[0.14em] uppercase transition-colors',
+                    'rounded-[9px] px-3 py-1.5 text-[13px] font-medium transition-colors',
                     isActive
-                      ? 'border-gilt bg-gilt text-ink-black'
-                      : 'border-paper-white/50 text-paper-white hover:bg-paper-white/15',
+                      ? 'bg-paper-white text-ink-black'
+                      : 'bg-paper-white/10 text-paper-white hover:bg-paper-white/20',
                   )
                 }
               >

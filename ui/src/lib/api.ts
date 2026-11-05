@@ -438,6 +438,27 @@ export interface Concept {
   created_at: string;
 }
 
+// Juno's answer to a question about the research (POST /ask).
+export interface JunoAnswer {
+  answer: string;
+  room: 'library' | 'agora' | 'scriptorium' | 'observatory' | 'archive' | null;
+  sources: { id: string; title: string; url: string | null }[];
+}
+
+// A company's look, read from its website (GET/POST /brand).
+export interface Brand {
+  website?: string | null;
+  name?: string | null;
+  accent?: string | null;
+  accent_text?: string | null;
+  fonts?: string[];
+  google_fonts?: string[];
+  font_match?: string | null;
+  logo?: string | null;
+  image?: string | null;
+  error?: string;
+}
+
 // One company the UI knows about (GET /projects).
 export interface ProjectSummary {
   id: string;
@@ -465,7 +486,19 @@ export interface ChartSpec {
 
 export interface DeckSlide {
   number: number;
-  kind: 'title' | 'bullets' | 'chart' | 'segments' | 'swot' | 'pestle' | 'voices' | 'abtest' | 'sources';
+  kind:
+    | 'title'
+    | 'bullets'
+    | 'chart'
+    | 'segments'
+    | 'swot'
+    | 'pestle'
+    | 'forces'
+    | 'scatter'
+    | 'matrix'
+    | 'voices'
+    | 'abtest'
+    | 'sources';
   title: string;
   subtitle?: string;
   caption?: string;
@@ -477,12 +510,19 @@ export interface DeckSlide {
   quadrants?: Record<string, string[]>;
   factors?: { name: string; items: string[] }[];
   quotes?: string[];
+  forces?: { name: string; intensity: 'low' | 'medium' | 'high' | 'unclear'; items: string[] }[];
+  points?: { label: string; x: number; y: number }[];
+  x_axis?: string;
+  y_axis?: string;
+  cells?: { name: string; detail: string; items: string[] }[];
 }
 
 export interface Deck {
   company: string | null;
   created_at: string | null;
   slides: DeckSlide[];
+  /** Desk-research frameworks not drafted yet (deliverable kinds). */
+  missing_frameworks?: string[];
 }
 
 export type JobStatus = 'running' | 'completed' | 'failed';
@@ -612,6 +652,9 @@ export const api = {
   activateProject: (id: string): Promise<ProjectSummary> =>
     post<ProjectSummary>(`/projects/${encodeURIComponent(id)}/activate`, {}),
   getDeck: (): Promise<Deck> => get<Deck>('/deck'),
+  getBrand: (): Promise<Brand> => get<Brand>('/brand'),
+  ask: (question: string): Promise<JunoAnswer> => post<JunoAnswer>('/ask', { question }),
+  learnBrand: (website?: string): Promise<Brand> => post<Brand>('/brand', { website: website ?? null }),
 
   listJobs: (): Promise<Job[]> => get<Job[]>('/jobs'),
   getJob: (id: string): Promise<Job> => get<Job>(`/jobs/${encodeURIComponent(id)}`),

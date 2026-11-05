@@ -79,7 +79,7 @@ function DownloadRow({ href, icon, title, detail }: { href: string; icon: ReactN
         <span className="text-[18px] font-semibold text-ink-black">{title}</span>
         <span className="text-[14px] italic text-smoke">{detail}</span>
       </span>
-      <span className="font-display text-[10px] tracking-[0.16em] text-signal-blue uppercase">Download</span>
+      <span className="text-[12px] font-medium tracking-[0.04em] text-signal-blue uppercase">Download</span>
     </a>
   );
 }
@@ -92,7 +92,7 @@ function BindForClient({ deliverables }: { deliverables: DeliverableSummary[] })
   return (
     <Card radius={26} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <span className="font-display text-[11px] tracking-[0.22em] text-smoke uppercase">Bound for the client</span>
+        <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">Bound for the client</span>
         <p className="text-[17px] text-graphite">
           Ready to send. The deck’s charts stay editable in PowerPoint and Keynote.
         </p>

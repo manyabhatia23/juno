@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Badge,
   Card,
@@ -137,7 +138,9 @@ export default function Vera() {
   const testsQuery = useABTests();
   const run = useRunABTest();
 
-  const [variants, setVariants] = useState<string[]>(['', '']);
+  // A hook sent from Nora's posts arrives as ?variant=... and fills the first box.
+  const [searchParams] = useSearchParams();
+  const [variants, setVariants] = useState<string[]>(() => [searchParams.get('variant') ?? '', '']);
   const [label, setLabel] = useState('');
   const [shownId, setShownId] = useState<string | null>(null);
   const shown = useABTest(shownId);

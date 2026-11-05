@@ -48,6 +48,7 @@ def test_kinds_contract_is_exact() -> None:
         "perceptual_map",
         "ansoff",
         "brand_audit",
+        "porter",
     )
 
 

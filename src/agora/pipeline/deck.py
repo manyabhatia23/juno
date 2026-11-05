@@ -29,6 +29,30 @@ _ASSUMPTION_RE = re.compile(r"\s*\[assumption:[^\]]*\]", re.IGNORECASE)
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _MAX_BULLET = 170
 _PESTLE = ("political", "economic", "social", "technological", "legal", "environmental")
+_FORCES = (
+    "competitive rivalry",
+    "threat of new entrants",
+    "threat of substitutes",
+    "buyer power",
+    "supplier power",
+)
+_ANSOFF = (
+    ("market penetration", "Existing products, existing markets"),
+    ("product development", "New products, existing markets"),
+    ("market development", "Existing products, new markets"),
+    ("diversification", "New products, new markets"),
+)
+# Frameworks Athena can draft from desk research alone, in deck order.
+DESK_FRAMEWORKS: tuple[str, ...] = (
+    "swot",
+    "pestle",
+    "porter",
+    "perceptual_map",
+    "ansoff",
+    "bcg",
+    "brand_audit",
+)
+_INTENSITY_RE = re.compile(r"intensity:\s*(low|medium|high|unclear)", re.IGNORECASE)
 
 
 def clean(text: str) -> str:
@@ -116,6 +140,8 @@ def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
     if brief is None:
         return {"company": None, "created_at": None, "slides": []}
     company = brief.company.split(":")[0].strip()
+    if company == company.lower():
+        company = company.title()
     found = sections(brief.markdown)
     store = EvidenceStore(conn)
     evidence = store.recent(limit=max(1, store.count()))
@@ -233,6 +259,8 @@ def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
                 }
             )
 
+    slides.extend(_framework_slides(deliverables))
+
     phrases = LanguageStore(conn).list()
     if phrases:
         sentiment = Counter(p["sentiment"] for p in phrases)
@@ -308,7 +336,123 @@ def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
 
     for number, slide in enumerate(slides, start=1):
         slide["number"] = number
-    return {"company": company, "created_at": brief.created_at, "slides": slides}
+    have = {d.kind for d in deliverables.list()}
+    return {
+        "company": company,
+        "created_at": brief.created_at,
+        "slides": slides,
+        "missing_frameworks": [kind for kind in DESK_FRAMEWORKS if kind not in have],
+    }
+
+
+def _scatter(data: dict[str, Any], x_key: str, y_key: str) -> list[dict[str, Any]]:
+    points = []
+    for point in data.get("points") or data.get("units") or []:
+        if not isinstance(point, dict):
+            continue
+        try:
+            x, y = float(point.get(x_key)), float(point.get(y_key))
+        except (TypeError, ValueError):
+            continue
+        label = str(point.get("label") or point.get("name") or "").strip()
+        if label:
+            points.append({"label": label[:40], "x": x, "y": y})
+    return points
+
+
+def _framework_slides(deliverables: DeliverableStore) -> list[dict[str, Any]]:
+    """Slides for the frameworks beyond SWOT and PESTLE, when they exist."""
+    slides: list[dict[str, Any]] = []
+
+    porter = deliverables.latest("porter")
+    if porter is not None:
+        parts = sections(porter.markdown)
+        forces = []
+        for name in _FORCES:
+            body = _first_section(parts, name)
+            match = _INTENSITY_RE.search(body)
+            forces.append(
+                {
+                    "name": name.capitalize(),
+                    "intensity": match.group(1).lower() if match else "unclear",
+                    "items": bullets(_INTENSITY_RE.sub("", body), limit=2),
+                }
+            )
+        if any(f["items"] for f in forces):
+            slides.append(
+                {
+                    "kind": "forces",
+                    "title": "Five forces",
+                    "forces": forces,
+                    "note": _gate_note(porter),
+                }
+            )
+
+    landscape = deliverables.latest("perceptual_map") or deliverables.latest(
+        "competitive_landscape"
+    )
+    if landscape is not None:
+        charts = (landscape.meta or {}).get("chart_data") or {}
+        data = charts.get("perceptual_map") or charts.get("positioning_map") or {}
+        points = _scatter(data, "x", "y")
+        if points:
+            slides.append(
+                {
+                    "kind": "scatter",
+                    "title": "Where the brands sit",
+                    "x_axis": str(data.get("x_axis", "")),
+                    "y_axis": str(data.get("y_axis", "")),
+                    "points": points,
+                    "note": _gate_note(landscape),
+                }
+            )
+
+    ansoff = deliverables.latest("ansoff")
+    if ansoff is not None:
+        parts = sections(ansoff.markdown)
+        cells = [
+            {"name": name.capitalize(), "detail": detail, "items": bullets(parts.get(name, ""), 2)}
+            for name, detail in _ANSOFF
+        ]
+        if any(c["items"] for c in cells):
+            slides.append(
+                {
+                    "kind": "matrix",
+                    "title": "Where growth could come from",
+                    "cells": cells,
+                    "note": _gate_note(ansoff),
+                }
+            )
+
+    bcg = deliverables.latest("bcg")
+    if bcg is not None:
+        data = ((bcg.meta or {}).get("chart_data") or {}).get("bcg") or {}
+        points = _scatter(data, "relative_share", "market_growth_pct")
+        if points:
+            slides.append(
+                {
+                    "kind": "scatter",
+                    "title": "BCG matrix",
+                    "x_axis": "Relative market share",
+                    "y_axis": "Market growth (%)",
+                    "points": points,
+                    "note": _gate_note(bcg),
+                }
+            )
+
+    audit = deliverables.latest("brand_audit")
+    if audit is not None:
+        items = bullets(_first_section(sections(audit.markdown), "summary"), limit=5)
+        if items:
+            slides.append(
+                {
+                    "kind": "bullets",
+                    "title": "Brand audit",
+                    "items": items,
+                    "note": _gate_note(audit),
+                }
+            )
+    return slides
 
 
 # --------------------------------------------------------------------- pptx
@@ -325,7 +469,7 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
     Charts are native PowerPoint charts, so numbers stay editable.
     """
     from pptx import Presentation
-    from pptx.chart.data import CategoryChartData
+    from pptx.chart.data import CategoryChartData, XyChartData
     from pptx.dml.color import RGBColor
     from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
     from pptx.util import Inches, Pt
@@ -428,6 +572,44 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
                 y = 1.85 + (index // 3) * 2.5
                 text(slide, x, y, 3.8, 0.4, factor["name"], 16, _GOLD, True)
                 text(slide, x, y + 0.45, 3.8, 2.0, [f"•  {i}" for i in factor["items"]], 12)
+        elif kind == "forces":
+            slide = page(data)
+            for index, force in enumerate(data["forces"]):
+                x = 0.7 + (index % 3) * 4.05
+                y = 1.85 + (index // 3) * 2.5
+                text(
+                    slide,
+                    x,
+                    y,
+                    3.8,
+                    0.4,
+                    f"{force['name']} · {force['intensity']}",
+                    15,
+                    _GOLD,
+                    True,
+                )
+                text(slide, x, y + 0.45, 3.8, 2.0, [f"•  {i}" for i in force["items"]], 12)
+        elif kind == "matrix":
+            slide = page(data)
+            for index, cell in enumerate(data["cells"]):
+                x = 0.7 + (index % 2) * 6.1
+                y = 1.85 + (index // 2) * 2.5
+                text(slide, x, y, 5.8, 0.4, cell["name"], 16, _GOLD, True)
+                text(slide, x, y + 0.4, 5.8, 0.3, cell["detail"], 11, _MUTED)
+                text(slide, x, y + 0.75, 5.8, 1.7, [f"•  {i}" for i in cell["items"]], 12)
+        elif kind == "scatter":
+            slide = page(data)
+            xy = XyChartData()
+            for point in data["points"]:
+                series = xy.add_series(point["label"])
+                series.add_data_point(point["x"], point["y"])
+            graphic = slide.shapes.add_chart(
+                XL_CHART_TYPE.XY_SCATTER, Inches(0.7), Inches(1.9), Inches(11.9), Inches(4.6), xy
+            ).chart
+            graphic.has_legend = True
+            graphic.legend.position = XL_LEGEND_POSITION.RIGHT
+            graphic.legend.include_in_layout = False
+            text(slide, 0.7, 6.55, 12, 0.4, f"{data['x_axis']}  ×  {data['y_axis']}", 12, _MUTED)
         elif kind == "voices":
             slide = page(data)
             chart(slide, data["chart"], 0.7, 1.9, 5.0, 4.4)

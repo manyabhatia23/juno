@@ -22,7 +22,7 @@ export function TextInput({ className, ...props }: InputHTMLAttributes<HTMLInput
 export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <textarea
-      className={cn(CONTROL, 'resize-none rounded-[22px] px-5 py-3 leading-[1.5]', className)}
+      className={cn(CONTROL, 'resize-none rounded-[14px] px-5 py-3 leading-[1.5]', className)}
       {...props}
     />
   );

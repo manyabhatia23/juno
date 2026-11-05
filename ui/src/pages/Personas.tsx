@@ -110,7 +110,7 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
             navigate(`/personas/${persona.id}?call=1`);
           }}
           onKeyDown={(event) => event.stopPropagation()}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-[linear-gradient(180deg,#a8742a,#7f5010)] text-paper-white shadow-button hover:brightness-110"
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-ink-black hover:bg-signal-blue text-paper-white shadow-button "
         >
           <Phone size={15} aria-hidden="true" />
         </button>

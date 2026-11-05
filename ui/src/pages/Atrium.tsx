@@ -12,6 +12,7 @@ import {
 } from '../lib/queries';
 import { AgentSeal } from '../world/AgentSeal';
 import {
+  AskJuno,
   CompanyChips,
   CompanySearch,
   NeedsPanel,
@@ -72,7 +73,7 @@ function Door({
       className={cn(
         'room-enter group relative flex flex-col overflow-hidden text-left',
         'arch bg-paper-white shadow-glow transition-transform duration-300 hover:-translate-y-1',
-        isGuide && 'shadow-[0_0_0_2px_#c9a25c,0_0_40px_-6px_rgba(201,162,92,0.9)]',
+        isGuide && 'shadow-[0_0_0_2px_var(--color-signal-blue)]',
         leaving && 'door-through z-30',
       )}
     >
@@ -81,8 +82,8 @@ function Door({
           kind={room.id}
           className="absolute inset-0 h-full w-full transition-transform duration-700 group-hover:scale-110"
         />
-        <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_45%,rgba(28,17,8,0.55))]" />
-        <span className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-paper-white/90 px-3 py-1 font-display text-[10px] tracking-[0.16em] text-ink-black uppercase opacity-0 transition-opacity group-hover:opacity-100">
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_45%,rgba(22,21,19,0.55))]" />
+        <span className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-paper-white/90 px-3 py-1 text-[12px] font-medium tracking-[0.04em] text-ink-black uppercase opacity-0 transition-opacity group-hover:opacity-100">
           <DoorOpen size={12} aria-hidden="true" /> Enter
         </span>
       </div>
@@ -90,14 +91,14 @@ function Door({
         <AgentSeal room={room} size={58} />
       </div>
       <div className="flex flex-1 flex-col items-center gap-2 px-6 pt-3 pb-7 text-center">
-        <span className="font-display text-[10px] tracking-[0.22em] text-smoke uppercase">
+        <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
           {room.agent} · {room.role}
           {isGuide ? ' · suggested' : ''}
         </span>
-        <h3 className="font-display text-[21px] leading-[1.15] tracking-[0.03em] text-ink-black">
+        <h3 className="font-display text-[22px] leading-[1.2] text-ink-black">
           {room.name}
         </h3>
-        <div className="gilt-rule w-16" aria-hidden="true" />
+        <div className="gilt-rule w-8" aria-hidden="true" />
         <p className="text-[17px] leading-[1.35] text-graphite">{room.purpose}</p>
         <span className="mt-auto pt-2 text-[15px] italic text-signal-blue">
           {room.awake ? (note ?? ' ') : 'Still being built'}
@@ -116,7 +117,7 @@ function Council({ guide }: { guide: SceneKind | null }) {
           <span className="agent-float" style={{ animationDelay: `${i * 0.4}s` }}>
             <AgentSeal room={room} size={room.id === guide ? 58 : 48} />
           </span>
-          <span className="font-display text-[11px] tracking-[0.16em] text-paper-white uppercase">
+          <span className="text-[12px] font-medium tracking-[0.04em] text-paper-white uppercase">
             {room.agent}
           </span>
           <span className="text-[13px] italic text-paper-white/75">
@@ -128,7 +129,31 @@ function Council({ guide }: { guide: SceneKind | null }) {
   );
 }
 
-function Hero({ title, hasCompany, children }: { title: string; hasCompany: boolean; children: ReactNode }) {
+// Has this browser been here before? Lets Juno say "welcome back".
+function useReturning(): boolean {
+  const [returning] = useState(() => {
+    try {
+      const seen = window.localStorage.getItem('agora.seen') === '1';
+      window.localStorage.setItem('agora.seen', '1');
+      return seen;
+    } catch {
+      return false;
+    }
+  });
+  return returning;
+}
+
+interface HeroProps {
+  title: string;
+  company: string | null;
+  researching: boolean;
+  onGo: (room: Room) => void;
+  children: ReactNode;
+}
+
+function Hero({ title, company, researching, onGo, children }: HeroProps) {
+  const returning = useReturning();
+  const [newCompany, setNewCompany] = useState(false);
   const ref = useRef<HTMLElement>(null);
   // Scrolling down walks you into the garden: the scene swells toward the
   // temple, the words drift up and fade, the council rises to meet you.
@@ -161,35 +186,48 @@ function Hero({ title, hasCompany, children }: { title: string; hasCompany: bool
     return () => mm.revert();
   }, []);
   return (
-    <section ref={ref} className="relative overflow-hidden rounded-[30px] shadow-glow">
+    <section ref={ref} className="relative overflow-hidden rounded-[18px] shadow-glow">
       <div data-scene className="absolute inset-0 origin-[70%_60%]">
         <Scene kind="atrium" className="h-full w-full" />
       </div>
       <div
-        className="absolute inset-0 bg-[linear-gradient(180deg,rgba(28,17,8,0.05)_0%,rgba(28,17,8,0.15)_40%,rgba(28,17,8,0.78)_100%)]"
+        className="absolute inset-0 bg-[linear-gradient(180deg,rgba(22,21,19,0.05)_0%,rgba(22,21,19,0.15)_40%,rgba(22,21,19,0.78)_100%)]"
         aria-hidden="true"
       />
       <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
         <div data-copy className="flex max-w-[640px] flex-col gap-4">
-          <span data-rise className="font-display text-[12px] tracking-[0.3em] text-ink-black/70 uppercase">
-            {hasCompany ? 'Now studying' : 'Welcome to the Agora'}
+          <span data-rise className="text-[12px] font-medium tracking-[0.04em] text-ink-black/70 uppercase">
+            {returning ? 'Welcome back' : 'Welcome to the Agora'}
           </span>
           <SplitTitle
             text={title}
             delay={0.2}
-            className="font-display text-[44px] leading-[1.02] tracking-[0.04em] text-ink-black md:text-[64px]"
+            className="font-display text-[44px] leading-[1.05] text-ink-black md:text-[60px]"
           />
-          <p data-rise className="max-w-[520px] text-[21px] italic leading-[1.35] text-ink-black/80">
-            “I’m Juno. Name any company and the council will get to work: research, customers,
-            ideas, and something you can present.”
+          <p data-rise className="max-w-[540px] text-[21px] italic leading-[1.35] text-ink-black/80">
+            {!company
+              ? '“I’m Juno. Name any company and the team gets to work: research, customers, ideas, and something you can present.”'
+              : researching
+                ? `“We’re still researching ${title}. Walk the rooms meanwhile; they fill in as each of us finishes.”`
+                : `“Your ${title} research is ready. Ask away.”`}
           </p>
-          <div data-rise className="pt-1">
-            <CompanySearch />
+          <div data-rise className="flex flex-col gap-3 pt-1">
+            {company && !researching && !newCompany ? <AskJuno company={title} onGo={onGo} /> : null}
+            {!company || newCompany ? <CompanySearch /> : null}
+            {company ? (
+              <button
+                type="button"
+                onClick={() => setNewCompany((v) => !v)}
+                className="w-fit rounded-[8px] bg-paper-white/80 px-3 py-1 text-[14px] text-graphite hover:text-ink-black"
+              >
+                {newCompany ? `Back to ${title}` : 'Study another company'}
+              </button>
+            ) : null}
           </div>
           <div data-rise className="flex flex-wrap items-center gap-3">
             <a
               href="#doors"
-              className="inline-flex items-center gap-2 rounded-[50px] border-[1.5px] border-ink-black/70 bg-paper-white/75 px-6 py-3 font-display text-[12px] tracking-[0.12em] text-ink-black uppercase hover:bg-paper-white"
+              className="inline-flex items-center gap-2 rounded-[10px] bg-paper-white/90 px-4 py-2.5 text-[14px] font-medium text-ink-black shadow-hairline hover:bg-paper-white"
             >
               Walk the rooms <ArrowDown size={14} aria-hidden="true" />
             </a>
@@ -254,7 +292,7 @@ export default function Atrium() {
 
   const company = status?.company ?? null;
   const colonAt = company ? company.indexOf(':') : -1;
-  const title = company ? (colonAt > 0 ? company.slice(0, colonAt).trim() : company) : 'Who shall we study?';
+  const title = company ? (colonAt > 0 ? company.slice(0, colonAt).trim() : company) : 'Who are we studying?';
 
   function enter(room: Room) {
     const reduce =
@@ -270,9 +308,14 @@ export default function Atrium() {
 
   return (
     <PageShell bare>
-      <Hero title={title} hasCompany={Boolean(company)}>
+      <Hero
+        title={title}
+        company={company}
+        researching={active?.job_status === 'running'}
+        onGo={enter}
+      >
         <div data-council className="flex flex-col items-center gap-4">
-          <span className="font-display text-[11px] tracking-[0.3em] text-paper-white/80 uppercase">
+          <span className="text-[12px] font-medium tracking-[0.04em] text-paper-white/80 uppercase">
             The council
           </span>
           <Council guide={suggested} />
@@ -281,12 +324,12 @@ export default function Atrium() {
 
       {marquee.length > 0 ? (
         <section className="-mx-4 flex flex-col gap-3 md:-mx-6">
-          <span className="px-6 text-center font-display text-[11px] tracking-[0.3em] text-smoke uppercase">
+          <span className="px-6 text-center text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
             Overheard in the Agora
           </span>
           <Marquee
             items={marquee}
-            className="border-y border-gilt/50 py-5"
+            className="border-y border-gilt py-5"
             itemClassName="text-[26px] italic text-ink-black md:text-[32px]"
           />
         </section>
@@ -309,16 +352,16 @@ export default function Atrium() {
         className="flex scroll-mt-24 flex-col gap-8"
       >
         <div className="flex flex-col items-center gap-3 text-center">
-          <span className="font-display text-[12px] tracking-[0.3em] text-smoke uppercase">
+          <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
             Choose a door
           </span>
           <SplitTitle
             as="h2"
             text="The rooms"
             onScroll
-            className="font-display text-[34px] tracking-[0.04em] text-ink-black"
+            className="font-display text-[34px] text-ink-black"
           />
-          <div className="gilt-rule w-24" aria-hidden="true" />
+          <div className="gilt-rule w-10" aria-hidden="true" />
         </div>
         <div
           ref={corridor.track}

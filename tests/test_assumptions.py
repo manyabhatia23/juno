@@ -837,3 +837,15 @@ def test_validate_citations_boundary_prefix_resolves():
         persona_names={"Dana Okafor-Reyes"},
     )
     assert warnings == []
+
+
+def test_iso_dates_are_not_uncited_figures() -> None:
+    """An access date in a Sources line is not a figure needing a citation."""
+    from agora.pipeline.assumptions import uncited_quantities
+
+    md = (
+        "## Sources\n\n- Q3 results (id: ev_1) | sec.gov | official | accessed 2026-11-05 | "
+        "https://sec.gov/x\n\nGenerated at 2026-11-05T07:11:51+00:00."
+    )
+    assert uncited_quantities(md) == []
+    assert uncited_quantities("Sales rose 14% last year.") == ["14%"]

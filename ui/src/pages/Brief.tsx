@@ -19,6 +19,7 @@ import { formatDate } from '../lib/format';
 import { humanizeBriefMode } from '../lib/labels';
 import { useBriefLatest, useDeck } from '../lib/queries';
 import { DeckViewer } from '../world/Deck';
+import { DraftMissing } from '../world/DeckFrameworks';
 
 // Coerce an unknown meta value to an array length without assuming element shape.
 function metaCount(value: unknown): number {
@@ -52,7 +53,7 @@ function ResearchTrail({ meta }: { meta: Record<string, unknown> }) {
       {gaps.length > 0 ? (
         <div className="flex flex-col gap-2">
           <Eyebrow>Evidence gaps</Eyebrow>
-          <ul className="flex list-disc flex-col gap-2 pl-5 text-[16px] leading-[1.4] text-graphite marker:text-gilt">
+          <ul className="flex list-disc flex-col gap-2 pl-5 text-[16px] leading-[1.4] text-graphite marker:text-smoke">
             {gaps.map((gap) => (
               <li key={gap}>{gap}</li>
             ))}
@@ -131,7 +132,13 @@ export default function Brief() {
         </div>
         {view === 'deck' ? (
           deckQ.data && deckQ.data.slides.length > 0 ? (
-            <DeckViewer deck={deckQ.data} />
+            <>
+              <DraftMissing
+                missing={deckQ.data.missing_frameworks ?? []}
+                product={deckQ.data.company ?? brief.company}
+              />
+              <DeckViewer deck={deckQ.data} />
+            </>
           ) : deckQ.isLoading ? (
             <Skeleton className="aspect-video w-full" radius={24} />
           ) : (
