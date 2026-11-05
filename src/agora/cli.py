@@ -885,9 +885,7 @@ def _ingest_youtube(conn: sqlite3.Connection, query: str, limit: int, comments: 
     if api_key is None:
         raise CliError(_missing_keys_message("youtube"))
     try:
-        items = search_youtube_with_comments(
-            query, api_key=api_key, limit=limit, comments=comments
-        )
+        items = search_youtube_with_comments(query, api_key=api_key, limit=limit, comments=comments)
     except requests.RequestException as error:
         raise CliError(f"YouTube request failed: {error}") from error
     store = EvidenceStore(conn)
@@ -1277,9 +1275,9 @@ def _wrap(text: str, indent: str = "    ", width: int = 88) -> str:
     """Wrap text for terminal output under an indent."""
     import textwrap
 
-    return textwrap.fill(
-        text, width=width, initial_indent=indent, subsequent_indent=indent
-    ) or indent
+    return (
+        textwrap.fill(text, width=width, initial_indent=indent, subsequent_indent=indent) or indent
+    )
 
 
 def _cmd_panel_table(args: argparse.Namespace) -> int:
@@ -1453,8 +1451,10 @@ def _cmd_language_build(args: argparse.Namespace) -> int:
     if failed:
         print(f"{failed} batch(es) returned unreadable answers and were skipped.")
     if not segments:
-        print("No segments yet, so phrases are not tagged to a segment. Run "
-              "'agora personas generate' first to get segment tags.")
+        print(
+            "No segments yet, so phrases are not tagged to a segment. Run "
+            "'agora personas generate' first to get segment tags."
+        )
     print("See them with 'agora language list'.")
     return 0
 
@@ -1466,12 +1466,13 @@ def _cmd_language_list(args: argparse.Namespace) -> int:
         sentiment=args.sentiment, segment=args.segment, limit=args.limit
     )
     if not phrases:
-        print("The language bank is empty (or nothing matches). Build it with "
-              "'agora language build'.")
+        print(
+            "The language bank is empty (or nothing matches). Build it with 'agora language build'."
+        )
         return 0
     for phrase in phrases:
         segment = phrase["segment_name"] or "no segment"
-        print(f'{phrase["id"]}  [{phrase["sentiment"]}, {segment}]')
+        print(f"{phrase['id']}  [{phrase['sentiment']}, {segment}]")
         print(f'    "{phrase["text"]}"  (from {phrase["evidence_id"]})')
     print(f"\n{len(phrases)} phrase(s).")
     return 0
@@ -1515,8 +1516,10 @@ def _cmd_concepts_generate(args: argparse.Namespace) -> int:
         _print_concept(concept, phrases_by_id)
     print()
     if not bank:
-        print("Tip: build a language bank first ('agora language build') so concepts can "
-              "reuse real consumer phrases.")
+        print(
+            "Tip: build a language bank first ('agora language build') so concepts can "
+            "reuse real consumer phrases."
+        )
     ids = " ".join(f"--concept {c['id']}" for c in saved[:3])
     print(f"Test them with: agora abtest -p {args.project} {ids}")
     return 0
@@ -1551,8 +1554,7 @@ def _cmd_chat(args: argparse.Namespace) -> int:
     persona = PersonaStore(conn).get(args.persona_id)
     if persona is None:
         raise CliError(
-            f"persona not found: {args.persona_id} "
-            "(run 'agora personas list' to see persona ids)"
+            f"persona not found: {args.persona_id} (run 'agora personas list' to see persona ids)"
         )
     chats = ChatStore(conn)
     chat_id = None if args.fresh else chats.latest_chat_id(persona.id)
@@ -1877,7 +1879,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         _print_source_checks()
     print("")
     if backend == "claude-cli" and key_found and not installed:
-        print('Next step: the key is set but the anthropic package is missing. Run:')
+        print("Next step: the key is set but the anthropic package is missing. Run:")
         print('  pip install "agora[api]"')
     elif backend == "claude-cli" and not key_found:
         print("To use API credits instead: put ANTHROPIC_API_KEY=sk-ant-... in a file")
@@ -2457,13 +2459,26 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / FOUNDATION_FILENAME
     out_path.write_text(
-        _render_foundation(
-            args.company, args.goal, brief, parts, lookup=EvidenceStore(conn).get
-        ),
+        _render_foundation(args.company, args.goal, brief, parts, lookup=EvidenceStore(conn).get),
         encoding="utf-8",
     )
     made = sum(1 for _, deliverable, _ in parts if deliverable is not None)
     print(f"  {made} of {len(parts)} frameworks generated. Document: {out_path}")
+    if args.personas > 0:
+        print(f"[5/5] Building {args.personas} customer personas from the evidence ...")
+        try:
+            saved = _run_personas_stage(
+                argparse.Namespace(
+                    project=str(project),
+                    n=args.personas,
+                    segments=min(3, args.personas),
+                    skip_calibration=False,
+                )
+            )
+            active = sum(1 for persona in saved if persona.status == "active")
+            print(f"  {active} of {len(saved)} personas passed calibration.")
+        except (CliError, LLMError) as error:
+            print(f"  Personas could not be built: {error}")
     print()
     print(
         "Foundation written. Upload primary data with `agora ingest file` "
@@ -2633,7 +2648,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
             'the web UI needs extra packages; install them with pip install "agora[ui]"'
         ) from error
 
-    app = create_app(project, auto_prime=not args.no_prime)
+    app = create_app(project, auto_prime=not args.no_prime, workspace=args.workspace)
     print(f"Serving Agora UI at http://{args.host}:{args.port} (project: {project})")
     if not args.no_prime:
         print("Priming a calibrated persona pool in the background ...")
@@ -2921,9 +2936,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--source", default=None, help="only this evidence source (e.g. web, upload, reddit)"
     )
     language_build.set_defaults(func=_cmd_language_build)
-    language_list = language_sub.add_parser(
-        "list", parents=[common], help="show the language bank"
-    )
+    language_list = language_sub.add_parser("list", parents=[common], help="show the language bank")
     language_list.add_argument("--sentiment", choices=[*SENTIMENTS, "unlabelled"], default=None)
     language_list.add_argument("--segment", default=None, help="segment name or id")
     language_list.add_argument("--limit", type=int, default=None, help="max phrases to show")
@@ -3272,6 +3285,12 @@ def build_parser() -> argparse.ArgumentParser:
     foundation_parser.add_argument(
         "--no-gate", action="store_true", dest="no_gate", help="skip the quality gate"
     )
+    foundation_parser.add_argument(
+        "--personas",
+        type=int,
+        default=0,
+        help="also build this many customer personas at the end (default: none)",
+    )
     foundation_parser.set_defaults(func=_cmd_foundation)
 
     # ui
@@ -3284,6 +3303,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-prime",
         action="store_true",
         help="do not auto-generate a calibrated persona pool in the background",
+    )
+    ui_parser.add_argument(
+        "--workspace",
+        default=None,
+        help="folder for companies started from the UI (default: ~/agora-projects)",
     )
     ui_parser.set_defaults(func=_cmd_ui)
 

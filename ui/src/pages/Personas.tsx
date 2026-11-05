@@ -1,4 +1,5 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Phone } from 'lucide-react';
 import {
   CalibrationBadges,
   Card,
@@ -96,9 +97,24 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
       className="flex flex-col gap-4"
     >
       {body}
-      <span className="mt-auto pt-2 text-[14px] font-medium tracking-[-0.28px] text-signal-blue">
-        Interview {'\u2192'}
-      </span>
+      <div className="mt-auto flex items-center justify-between pt-2">
+        <span className="text-[14px] font-medium tracking-[-0.28px] text-signal-blue">
+          Interview {'\u2192'}
+        </span>
+        <button
+          type="button"
+          aria-label={`Call ${persona.name}`}
+          title={`Call ${persona.name}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            navigate(`/personas/${persona.id}?call=1`);
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-[linear-gradient(180deg,#a8742a,#7f5010)] text-paper-white shadow-button hover:brightness-110"
+        >
+          <Phone size={15} aria-hidden="true" />
+        </button>
+      </div>
     </Card>
   );
 }

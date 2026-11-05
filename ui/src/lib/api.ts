@@ -438,6 +438,53 @@ export interface Concept {
   created_at: string;
 }
 
+// One company the UI knows about (GET /projects).
+export interface ProjectSummary {
+  id: string;
+  company: string;
+  active: boolean;
+  evidence: number;
+  personas: number;
+  has_brief: boolean;
+  job_id: string | null;
+  job_status: JobStatus | null;
+  created_at: string | null;
+}
+
+// The research as slides (GET /deck); numbers are counted server-side.
+export interface ChartDatum {
+  label: string;
+  value: number;
+}
+
+export interface ChartSpec {
+  type: 'bar' | 'donut';
+  title: string;
+  data: ChartDatum[];
+}
+
+export interface DeckSlide {
+  number: number;
+  kind: 'title' | 'bullets' | 'chart' | 'segments' | 'swot' | 'pestle' | 'voices' | 'abtest' | 'sources';
+  title: string;
+  subtitle?: string;
+  caption?: string;
+  note?: string | null;
+  facts?: { label: string; value: number }[];
+  items?: unknown[];
+  charts?: ChartSpec[];
+  chart?: ChartSpec;
+  quadrants?: Record<string, string[]>;
+  factors?: { name: string; items: string[] }[];
+  quotes?: string[];
+}
+
+export interface Deck {
+  company: string | null;
+  created_at: string | null;
+  slides: DeckSlide[];
+}
+
 export type JobStatus = 'running' | 'completed' | 'failed';
 
 export interface Job {
@@ -502,6 +549,13 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 // Endpoint wrappers
 // ---------------------------------------------------------------------------
 
+/** Download links Cleo hands out (served as attachments). */
+export const exportUrls = {
+  deck: `${BASE}/export/deck.pptx`,
+  brief: `${BASE}/export/brief.docx`,
+  deliverable: (id: string) => `${BASE}/export/deliverables/${encodeURIComponent(id)}.docx`,
+};
+
 export const api = {
   getStatus: (): Promise<Status> => get<Status>('/status'),
 
@@ -551,6 +605,13 @@ export const api = {
 
   listLanguage: (): Promise<LanguagePhrase[]> => get<LanguagePhrase[]>('/language'),
   listConcepts: (): Promise<Concept[]> => get<Concept[]>('/concepts'),
+
+  listProjects: (): Promise<ProjectSummary[]> => get<ProjectSummary[]>('/projects'),
+  startProject: (company: string): Promise<ProjectSummary> =>
+    post<ProjectSummary>('/projects', { company }),
+  activateProject: (id: string): Promise<ProjectSummary> =>
+    post<ProjectSummary>(`/projects/${encodeURIComponent(id)}/activate`, {}),
+  getDeck: (): Promise<Deck> => get<Deck>('/deck'),
 
   listJobs: (): Promise<Job[]> => get<Job[]>('/jobs'),
   getJob: (id: string): Promise<Job> => get<Job>(`/jobs/${encodeURIComponent(id)}`),

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Feather, Film, GalleryHorizontal, Image as ImageIcon } from 'lucide-react';
+import { Feather } from 'lucide-react';
 import {
   Badge,
   Card,
@@ -14,8 +14,7 @@ import {
   SelectInput,
   Skeleton,
 } from '../components/ui';
-import type { Concept, LanguagePhrase } from '../lib/api';
-import { formatDate } from '../lib/format';
+import type { LanguagePhrase } from '../lib/api';
 import {
   keys,
   useConcepts,
@@ -23,12 +22,9 @@ import {
   useJob,
   useLanguage,
   usePersonas,
+  useStatus,
 } from '../lib/queries';
-
-const FORMAT_ICON: Record<string, ReactNode> = {
-  reel: <Film size={14} aria-hidden="true" />,
-  carousel: <GalleryHorizontal size={14} aria-hidden="true" />,
-};
+import { ConceptMockup } from '../world/ConceptMockup';
 
 function capitalize(text: string): string {
   return text ? text[0].toUpperCase() + text.slice(1) : text;
@@ -47,48 +43,6 @@ function PhraseSlip({ phrase }: { phrase: LanguagePhrase }) {
         <span className="font-mono text-[11px]">from {phrase.evidence_id}</span>
       </figcaption>
     </figure>
-  );
-}
-
-function ConceptCard({ concept, phrases }: { concept: Concept; phrases: Map<string, LanguagePhrase> }) {
-  const used = concept.phrase_ids.map((id) => phrases.get(id)).filter(Boolean) as LanguagePhrase[];
-  return (
-    <Card radius={26} className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="blue-tint" className="inline-flex items-center gap-1.5">
-          {FORMAT_ICON[concept.format] ?? <ImageIcon size={14} aria-hidden="true" />}
-          {capitalize(concept.format)}
-        </Badge>
-        {concept.persona_name ? (
-          <Link to={`/personas/${concept.persona_id}`} className="text-[15px] italic text-signal-blue hover:underline">
-            for {concept.persona_name}
-          </Link>
-        ) : null}
-        <span className="ml-auto text-[13px] text-smoke">{formatDate(concept.created_at)}</span>
-      </div>
-      <h3 className="font-display text-[22px] leading-[1.25] tracking-[0.02em] text-ink-black">
-        {concept.hook}
-      </h3>
-      <p className="whitespace-pre-line text-[17px] leading-[1.45] text-graphite">{concept.caption}</p>
-      {concept.visual ? (
-        <div className="rounded-[14px] bg-ash-mist px-4 py-3 text-[15px] leading-[1.4] text-graphite">
-          <Eyebrow>The picture</Eyebrow>
-          <p className="mt-1">{concept.visual}</p>
-        </div>
-      ) : null}
-      {used.length > 0 ? (
-        <div className="flex flex-col gap-1.5">
-          <Eyebrow>Customer words it reuses</Eyebrow>
-          <ul className="flex flex-wrap gap-2">
-            {used.map((p) => (
-              <li key={p.id} className="rounded-full border border-gilt/60 px-3 py-1 text-[14px] italic">
-                “{p.text}”
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </Card>
   );
 }
 
@@ -179,6 +133,8 @@ export default function Scriptorium() {
   );
   const shown = sentiment === 'all' ? phrases : phrases.filter((p) => p.sentiment === sentiment);
   const concepts = conceptsQ.data ?? [];
+  const company = useStatus().data?.company ?? '';
+  const brand = company.split(':')[0].trim() || 'yourbrand';
 
   return (
     <PageShell>
@@ -240,9 +196,26 @@ export default function Scriptorium() {
         ) : concepts.length === 0 ? (
           <p className="text-[17px] italic text-smoke">No concepts yet. Pick a persona above and ask Nora.</p>
         ) : (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {concepts.map((concept) => (
-              <ConceptCard key={concept.id} concept={concept} phrases={byId} />
+              <ConceptMockup
+                key={concept.id}
+                concept={concept}
+                brand={brand}
+                phrases={byId}
+                personaLink={
+                  concept.persona_name ? (
+                    <Link
+                      to={`/personas/${concept.persona_id}`}
+                      className="text-signal-blue hover:underline"
+                    >
+                      Made for {concept.persona_name}
+                    </Link>
+                  ) : (
+                    'Made for the panel'
+                  )
+                }
+              />
             ))}
           </div>
         )}

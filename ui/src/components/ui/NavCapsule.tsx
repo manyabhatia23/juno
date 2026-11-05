@@ -1,16 +1,16 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../../lib/cn';
-import { roomById, roomFor, ROOMS } from '../../world/rooms';
-import { useGuide } from '../../world/guide';
+import { roomFor, ROOMS } from '../../world/rooms';
+import { useActiveProject } from '../../world/JunoDesk';
 
 /**
  * The world map bar: one door per room, the room you stand in lit in gold, and
- * the guide you were matched with at the oracle on the right.
+ * the company being studied on the right.
  */
 export function NavCapsule() {
   const { pathname } = useLocation();
   const here = roomFor(pathname);
-  const guide = roomById(useGuide());
+  const { active } = useActiveProject();
   return (
     <nav
       aria-label="Rooms"
@@ -53,12 +53,19 @@ export function NavCapsule() {
           );
         })}
       </ul>
-      {guide ? (
+      {active ? (
         <>
           <span className="h-6 w-px shrink-0 bg-gilt/60" aria-hidden="true" />
-          <span className="hidden shrink-0 items-center gap-1 text-[13px] italic text-smoke md:flex">
-            Guided by <span className="font-semibold not-italic text-signal-blue">{guide.agent}</span>
-          </span>
+          <NavLink
+            to="/"
+            title="Switch or add a company"
+            className="hidden shrink-0 items-center gap-1 text-[14px] italic text-smoke hover:text-ink-black md:flex"
+          >
+            Studying{' '}
+            <span className="font-semibold not-italic text-signal-blue">
+              {active.company.split(':')[0]}
+            </span>
+          </NavLink>
         </>
       ) : null}
     </nav>

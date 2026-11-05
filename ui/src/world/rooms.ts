@@ -51,11 +51,11 @@ export const ROOMS: Room[] = [
     name: "Athena's Library",
     agent: 'Athena',
     role: 'Investigator',
-    greeting: 'Every claim on these shelves has a source. Ask me where anything came from.',
-    purpose: 'The researched brief, the frameworks, interview studies and social listening.',
+    greeting: 'Every claim on these shelves has a source. Here it is as a presentation.',
+    purpose: 'The research as a presentation with charts, plus studies and social listening.',
     emblem: BookOpen,
     links: [
-      { label: 'The brief', to: '/brief' },
+      { label: 'Presentation', to: '/brief' },
       { label: 'Studies', to: '/studies' },
       { label: 'Pulse', to: '/pulse' },
     ],
@@ -106,13 +106,12 @@ export const ROOMS: Room[] = [
     name: "Cleo's Archive",
     agent: 'Cleo',
     role: 'Analyst',
-    greeting:
-      'I keep the finished work. I am still learning to bind it into decks and documents.',
-    purpose: 'Finished deliverables with their quality gates. Exports are on the way.',
+    greeting: 'I bind the finished work for the client: a deck to present, documents to send.',
+    purpose: 'The research as a PowerPoint deck, the brief and frameworks as Word documents.',
     emblem: Archive,
     links: [{ label: 'Deliverables', to: '/deliverables' }],
     prefixes: ['/deliverables'],
-    awake: false,
+    awake: true,
   },
 ];
 

@@ -30,13 +30,14 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from agora.config import Config
 from agora.llm.base import LLM
 from agora.pipeline.ab_test import ab_test, render_ab_report
+from agora.pipeline.deck import build_deck, render_docx, render_pptx
 from agora.pipeline.interview import chat_reply
 from agora.pipeline.panel import reaction_wall, round_table
 from agora.pipeline.readiness import readiness_label, readiness_tier
@@ -85,6 +86,7 @@ _ALLOWED_JOB_PREFIXES: tuple[tuple[str, ...], ...] = (
     ("test", "copy"),
     ("language", "build"),
     ("concepts", "generate"),
+    ("foundation",),
 )
 
 _PATH_VALUED_FLAGS = {"--questions", "--research-questions", "--file"}
@@ -752,7 +754,57 @@ def _newest_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: (row["created_at"], row["id"]), reverse=True)
 
 
-def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
+PPTX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+DEFAULT_WORKSPACE = Path("~/agora-projects").expanduser()
+DEFAULT_RESEARCH_GOAL = (
+    "Understand {company}'s brand, customers and competitors well enough to plan a campaign"
+)
+_META_FILE = "project.json"
+
+
+def _is_project(path: Path) -> bool:
+    """True when ``path`` is an Agora project directory."""
+    return path.is_dir() and ((path / "agora.json").is_file() or (path / "agora.db").is_file())
+
+
+def _slugify(name: str) -> str:
+    """Folder name for a company: lowercase letters, digits and dashes."""
+    import re
+
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60]
+
+
+def _project_meta(path: Path) -> dict[str, Any]:
+    """The UI's notes on a project (company name, start job); empty when absent."""
+    import json
+
+    try:
+        data = json.loads((path / _META_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_project_meta(path: Path, meta: dict[str, Any]) -> None:
+    import json
+
+    (path / _META_FILE).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+
+class ProjectRequest(BaseModel):
+    """Body for ``POST /api/projects``: just a company name (goal optional)."""
+
+    company: str
+    goal: str | None = None
+
+
+def create_app(
+    project_dir: str | Path,
+    *,
+    auto_prime: bool = False,
+    workspace: str | Path | None = None,
+) -> FastAPI:
     """Build the FastAPI application bound to a project directory.
 
     Parameters
@@ -764,6 +816,9 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         ready pool of calibration-passed personas (see :func:`_prime_loop`).
         Off by default so constructing the app in tests never spawns work; the
         ``agora ui`` command turns it on.
+    workspace : str or Path, optional
+        Folder where companies started from the UI get their own project
+        directories; defaults to ``~/agora-projects``.
 
     Returns
     -------
@@ -775,6 +830,8 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
 
     app = FastAPI(title="Agora", description="Local dashboard over the Agora pipeline.")
     app.state.config = config
+    app.state.workspace = Path(workspace).expanduser() if workspace else DEFAULT_WORKSPACE
+    app.state.projects = {project_dir.resolve()}
     app.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
@@ -807,8 +864,11 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             "deliverables": len(DeliverableStore(conn).list()),
             "pulses": len(SocialPulseStore(conn).list()),
             "validation_count": ValidationStore(conn).count(),
-            "project": str(config.project_dir),
-            "company": brief.company if brief is not None else None,
+            "project": str(app.state.config.project_dir),
+            "project_id": app.state.config.project_dir.name,
+            "company": brief.company
+            if brief is not None
+            else _project_meta(app.state.config.project_dir).get("company"),
             "auto_prime": auto_prime,
         }
 
@@ -873,7 +933,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         below target and no prime job is already running; otherwise it reports
         the current state without spawning anything.
         """
-        status = _launch_prime(config)
+        status = _launch_prime(app.state.config)
         status["auto_prime"] = auto_prime
         return status
 
@@ -923,7 +983,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         else:
             chat_id = chats.new_chat_id()
             turns = list(body.turns)
-        llm = build_llm(config, conn)
+        llm = build_llm(app.state.config, conn)
         reply, turns, basis = chat_reply(llm, persona, turns, body.message)
         evidence_ids = reply_evidence_ids(conn, basis)
         chats.append(chat_id, persona_id, "moderator", body.message)
@@ -948,7 +1008,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
     def panel_table(body: PanelTableRequest, conn: ConnDep) -> dict[str, Any]:
         """Run and save a round table; returns the saved session."""
         personas = _panel_personas(conn, body.persona_ids)
-        llm = build_llm(config, conn)
+        llm = build_llm(app.state.config, conn)
         try:
             transcript = round_table(llm, personas, body.prompt, rounds=body.rounds)
         except ValueError as error:
@@ -962,7 +1022,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
     def panel_wall(body: PanelWallRequest, conn: ConnDep) -> dict[str, Any]:
         """Run and save a reaction wall; returns the saved session."""
         personas = _panel_personas(conn, body.persona_ids)
-        llm = build_llm(config, conn)
+        llm = build_llm(app.state.config, conn)
         try:
             wall = reaction_wall(llm, personas, body.concept)
         except ValueError as error:
@@ -988,7 +1048,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
     def abtest_run(body: ABTestRequest, conn: ConnDep) -> dict[str, Any]:
         """Run and save an A/B test across the panel; returns the saved test."""
         personas = _panel_personas(conn, body.persona_ids)
-        llm = build_llm(config, conn)
+        llm = build_llm(app.state.config, conn)
         try:
             result = ab_test(llm, personas, body.variants, label=body.label or "A/B test")
         except ValueError as error:
@@ -1172,6 +1232,52 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             )
         return _newest_first(result)
 
+    # ------------------------------------------------------------------- deck
+    @app.get("/api/deck")
+    def deck(conn: ConnDep) -> dict[str, Any]:
+        """The latest research as slides with chart data (counted in code)."""
+        return build_deck(conn)
+
+    @app.get("/api/export/deck.pptx")
+    def deck_pptx(conn: ConnDep) -> Response:
+        """Cleo's PowerPoint of the deck, with native editable charts."""
+        data = build_deck(conn)
+        if not data["slides"]:
+            raise HTTPException(status_code=404, detail="no research yet to present")
+        name = _slugify(data["company"] or "agora") or "agora"
+        return Response(
+            render_pptx(data),
+            media_type=PPTX_MEDIA_TYPE,
+            headers={"Content-Disposition": f'attachment; filename="{name}-research.pptx"'},
+        )
+
+    @app.get("/api/export/deliverables/{deliverable_id}.docx")
+    def deliverable_docx(deliverable_id: str, conn: ConnDep) -> Response:
+        """Cleo's Word copy of one deliverable."""
+        deliverable = DeliverableStore(conn).get(deliverable_id)
+        if deliverable is None:
+            raise HTTPException(status_code=404, detail=f"deliverable not found: {deliverable_id}")
+        title = deliverable.kind.replace("_", " ").title()
+        filename = f"{deliverable.kind}-{deliverable.id}.docx"
+        return Response(
+            render_docx(title, deliverable.markdown),
+            media_type=DOCX_MEDIA_TYPE,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/api/export/brief.docx")
+    def brief_docx(conn: ConnDep) -> Response:
+        """Cleo's Word copy of the latest brief."""
+        brief = BriefStore(conn).latest()
+        if brief is None:
+            raise HTTPException(status_code=404, detail="no briefs found")
+        name = _slugify(brief.company.split(":")[0]) or "brief"
+        return Response(
+            render_docx(f"Market brief: {brief.company}", brief.markdown),
+            media_type=DOCX_MEDIA_TYPE,
+            headers={"Content-Disposition": f'attachment; filename="{name}-brief.docx"'},
+        )
+
     @app.get("/api/deliverables/{deliverable_id}")
     def deliverable_detail(deliverable_id: str, conn: ConnDep) -> dict[str, Any]:
         """Return one deliverable in full, or 404 when it is unknown."""
@@ -1289,6 +1395,92 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
             "meta": meta,
         }
 
+    # --------------------------------------------------------------- projects
+    def _known_projects() -> list[Path]:
+        """Every project the UI knows: the workspace's projects plus the start one."""
+        found = set(app.state.projects)
+        root: Path = app.state.workspace
+        if root.is_dir():
+            found |= {child.resolve() for child in root.iterdir() if _is_project(child)}
+        return sorted(found, key=lambda path: path.name.lower())
+
+    def _project_row(path: Path) -> dict[str, Any]:
+        active = path.resolve() == app.state.config.project_dir.resolve()
+        conn = connect(path / "agora.db")
+        try:
+            brief = BriefStore(conn).latest()
+            evidence = EvidenceStore(conn).count()
+            personas = sum(1 for p in PersonaStore(conn).list() if p.status == "active")
+        finally:
+            conn.close()
+        meta = _project_meta(path)
+        job = JOBS.get(meta["job_id"]) if meta.get("job_id") else None
+        return {
+            "id": path.name,
+            "company": (brief.company if brief is not None else None)
+            or meta.get("company")
+            or path.name,
+            "active": active,
+            "evidence": evidence,
+            "personas": personas,
+            "has_brief": brief is not None,
+            "job_id": meta.get("job_id"),
+            "job_status": job["status"] if job else None,
+            "created_at": meta.get("created_at"),
+        }
+
+    def _find_project(project_id: str) -> Path:
+        for path in _known_projects():
+            if path.name == project_id:
+                return path
+        raise HTTPException(status_code=404, detail=f"project not found: {project_id}")
+
+    @app.get("/api/projects")
+    def projects() -> list[dict[str, Any]]:
+        """List every company the UI knows, the active one flagged."""
+        return [_project_row(path) for path in _known_projects()]
+
+    @app.post("/api/projects")
+    def project_start(body: ProjectRequest) -> dict[str, Any]:
+        """Start researching a company: new project, made active, foundation in the background.
+
+        Only the name is needed. A default research goal is used, and the
+        research runs as a background job (web search, brief, frameworks).
+        Starting a name that already exists switches to it instead.
+        """
+        company = " ".join(body.company.split())
+        if not company or len(company) > 120:
+            raise HTTPException(status_code=400, detail="company must be 1 to 120 characters")
+        slug = _slugify(company)
+        if not slug:
+            raise HTTPException(status_code=400, detail="company needs letters or numbers")
+        for path in _known_projects():
+            if path.name == slug:
+                app.state.config = Config.load(path)
+                return _project_row(path)
+        path = (app.state.workspace / slug).resolve()
+        path.mkdir(parents=True, exist_ok=True)
+        new_config = Config.load(path)
+        new_config.save()
+        connect(new_config.db_path).close()
+        goal = body.goal or DEFAULT_RESEARCH_GOAL.format(company=company)
+        record = JOBS.create(
+            ["foundation", "--company", company, "--goal", goal, "--personas", "5"], path
+        )
+        _write_project_meta(
+            path, {"company": company, "goal": goal, "job_id": record["id"], "created_at": utcnow()}
+        )
+        app.state.projects.add(path)
+        app.state.config = new_config
+        return _project_row(path)
+
+    @app.post("/api/projects/{project_id}/activate")
+    def project_activate(project_id: str) -> dict[str, Any]:
+        """Make a known project the one every other endpoint reads."""
+        path = _find_project(project_id)
+        app.state.config = Config.load(path)
+        return _project_row(path)
+
     # ------------------------------------------------------------------ jobs
     @app.post("/api/jobs")
     def create_job(body: JobRequest) -> dict[str, Any]:
@@ -1297,7 +1489,7 @@ def create_app(project_dir: str | Path, *, auto_prime: bool = False) -> FastAPI:
         is_valid, error_msg = _validate_argv_schema(argv)
         if not is_valid:
             raise HTTPException(status_code=400, detail=error_msg)
-        record = JOBS.create(argv, config.project_dir)
+        record = JOBS.create(argv, app.state.config.project_dir)
         return {"id": record["id"], "argv": record["argv"], "status": record["status"]}
 
     @app.get("/api/jobs")

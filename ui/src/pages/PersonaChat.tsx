@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { Phone } from 'lucide-react';
 import {
   Badge,
   CalibrationBadges,
@@ -14,6 +15,7 @@ import {
 } from '../components/ui';
 import { usePersona, useChat, useSavedChat } from '../lib/queries';
 import type { ChatResponse, ChatTurn, Persona } from '../lib/api';
+import { PersonaCall } from '../world/PersonaCall';
 
 // How many evidence chips to show under a reply before collapsing to "+N".
 const MAX_EVIDENCE_CHIPS = 6;
@@ -77,7 +79,7 @@ function AvatarDisc({ name, size }: { name: string; size: 'sm' | 'lg' }) {
   );
 }
 
-function HeaderCard({ persona }: { persona: Persona }) {
+function HeaderCard({ persona, onCall }: { persona: Persona; onCall: () => void }) {
   const meta: string[] = [];
   if (persona.occupation) meta.push(persona.occupation);
   if (typeof persona.age === 'number') meta.push(String(persona.age));
@@ -96,6 +98,9 @@ function HeaderCard({ persona }: { persona: Persona }) {
         ) : null}
         <CalibrationBadges calibration={persona.calibration} />
       </div>
+      <PillButton variant="primary" onClick={onCall} className="ml-auto shrink-0">
+        <Phone size={14} aria-hidden="true" /> Call
+      </PillButton>
     </Card>
   );
 }
@@ -196,6 +201,18 @@ export default function PersonaChat() {
   const [chatId, setChatId] = useState<string | null>(null);
   const [resumed, setResumed] = useState(false);
   const [draft, setDraft] = useState('');
+  // ?call=1 (from the phone button on a persona card) opens the call at once.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [onCall, setOnCall] = useState(searchParams.get('call') === '1');
+
+  function endCall() {
+    setOnCall(false);
+    if (searchParams.has('call')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('call');
+      setSearchParams(next, { replace: true });
+    }
+  }
 
   // Resume the latest saved conversation once, when it first loads.
   useEffect(() => {
@@ -265,7 +282,7 @@ export default function PersonaChat() {
   return (
     <PageShell>
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
-        <HeaderCard persona={persona} />
+        <HeaderCard persona={persona} onCall={() => setOnCall(true)} />
         {turns.length > 0 ? (
           <div className="flex items-center justify-between gap-3">
             <span className="text-[13px] leading-none tracking-[-0.26px] text-smoke">
@@ -308,6 +325,15 @@ export default function PersonaChat() {
           </PillButton>
         </form>
       </div>
+      {onCall ? (
+        <PersonaCall
+          persona={persona}
+          turns={turns}
+          chatId={chatId}
+          onReply={onReply}
+          onClose={endCall}
+        />
+      ) : null}
     </PageShell>
   );
 }
