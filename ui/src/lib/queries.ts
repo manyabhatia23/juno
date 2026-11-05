@@ -20,6 +20,7 @@ import {
   type ChatResponse,
   type Concept,
   type CreateJobResponse,
+  type Deck,
   type Deliverable,
   type DeliverableSummary,
   type Job,
@@ -32,6 +33,7 @@ import {
   type PersonaSummary,
   type PrimeState,
   type PrimeStatus,
+  type ProjectSummary,
   type Pulse,
   type PulseSummary,
   type Report,
@@ -70,6 +72,8 @@ export const keys = {
   panels: ['panels'] as const,
   abtests: ['abtests'] as const,
   abtest: (id: string) => ['abtests', id] as const,
+  projects: ['projects'] as const,
+  deck: ['deck'] as const,
   language: ['language'] as const,
   concepts: ['concepts'] as const,
   jobs: ['jobs'] as const,
@@ -243,6 +247,47 @@ export function useSavedChat(personaId: string): UseQueryResult<SavedChat> {
     enabled: Boolean(personaId),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
+  });
+}
+
+export function useProjects(): UseQueryResult<ProjectSummary[]> {
+  return useQuery({
+    queryKey: keys.projects,
+    queryFn: api.listProjects,
+    staleTime: STALE_SHORT,
+    // Keep polling while any company is still being researched.
+    refetchInterval: (query) =>
+      query.state.data?.some((p) => p.job_status === 'running') ? 4_000 : false,
+  });
+}
+
+// Switching or starting a company changes what every endpoint returns, so the
+// whole cache is dropped and refetched.
+export function useStartProject(): UseMutationResult<ProjectSummary, Error, string> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (company: string) => api.startProject(company),
+    onSuccess: () => {
+      void client.resetQueries();
+    },
+  });
+}
+
+export function useActivateProject(): UseMutationResult<ProjectSummary, Error, string> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.activateProject(id),
+    onSuccess: () => {
+      void client.resetQueries();
+    },
+  });
+}
+
+export function useDeck(): UseQueryResult<Deck> {
+  return useQuery({
+    queryKey: keys.deck,
+    queryFn: api.getDeck,
+    staleTime: STALE_MEDIUM,
   });
 }
 

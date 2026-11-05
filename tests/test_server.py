@@ -1255,3 +1255,83 @@ def test_nora_commands_are_job_allowlisted() -> None:
     assert ok, message
     ok, _ = server._validate_argv_schema(["concepts", "list"])
     assert not ok
+
+
+def test_projects_start_switch_and_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A company name alone starts a project, makes it active, and queues foundation."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _seed(project)
+    launched: list[tuple[list[str], Path]] = []
+
+    def fake_create(argv: list[str], project_dir: Path) -> dict[str, object]:
+        launched.append((list(argv), project_dir))
+        return {"id": "job_fake", "argv": argv, "status": "running"}
+
+    monkeypatch.setattr(server.JOBS, "create", fake_create)
+    monkeypatch.setattr(server.JOBS, "get", lambda job_id: {"status": "running"})
+    client = TestClient(create_app(project, workspace=tmp_path / "ws"))
+
+    rows = client.get("/api/projects").json()
+    assert [r["id"] for r in rows] == ["proj"]
+    assert rows[0]["active"] and rows[0]["company"] == "Acme"
+
+    started = client.post("/api/projects", json={"company": "  Glossier  Inc "}).json()
+    assert started["id"] == "glossier-inc"
+    assert started["company"] == "Glossier Inc"
+    assert started["active"] and started["job_status"] == "running"
+    argv, where = launched[0]
+    assert argv[:3] == ["foundation", "--company", "Glossier Inc"]
+    assert "--goal" in argv
+    assert where == (tmp_path / "ws" / "glossier-inc").resolve()
+
+    status = client.get("/api/status").json()
+    assert status["company"] == "Glossier Inc"
+    assert status["evidence"] == 0
+
+    # Starting the same name again switches instead of starting twice.
+    again = client.post("/api/projects", json={"company": "glossier inc"}).json()
+    assert again["id"] == "glossier-inc" and len(launched) == 1
+
+    assert client.post("/api/projects/proj/activate").json()["active"]
+    assert client.get("/api/status").json()["company"] == "Acme"
+    assert {r["id"] for r in client.get("/api/projects").json()} == {"proj", "glossier-inc"}
+    assert client.post("/api/projects/nope/activate").status_code == 404
+
+
+def test_projects_reject_blank_company(tmp_path: Path) -> None:
+    """A name with no letters or digits is a 400."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    client = TestClient(create_app(project, workspace=tmp_path / "ws"))
+    assert client.post("/api/projects", json={"company": "   "}).status_code == 400
+    assert client.post("/api/projects", json={"company": "!!!"}).status_code == 400
+
+
+def test_deck_and_exports(seeded_client: TestClient) -> None:
+    """The deck is built from stored research and exports to PowerPoint and Word."""
+    deck = seeded_client.get("/api/deck").json()
+    kinds = [slide["kind"] for slide in deck["slides"]]
+    assert deck["company"] == "Acme"
+    assert kinds[0] == "title"
+    assert "chart" in kinds and "segments" in kinds and kinds[-1] == "sources"
+    chart = next(s for s in deck["slides"] if s["kind"] == "chart")
+    assert sum(d["value"] for d in chart["charts"][0]["data"]) == 1
+    assert [s["number"] for s in deck["slides"]] == list(range(1, len(kinds) + 1))
+
+    pptx = seeded_client.get("/api/export/deck.pptx")
+    assert pptx.status_code == 200
+    assert pptx.content[:2] == b"PK"
+    assert "acme-research.pptx" in pptx.headers["content-disposition"]
+
+    brief = seeded_client.get("/api/export/brief.docx")
+    assert brief.status_code == 200 and brief.content[:2] == b"PK"
+    memo = seeded_client.get("/api/export/deliverables/del_1.docx")
+    assert memo.status_code == 200 and memo.content[:2] == b"PK"
+    assert seeded_client.get("/api/export/deliverables/ghost.docx").status_code == 404
+
+
+def test_deck_empty_without_brief(empty_client: TestClient) -> None:
+    """No brief means no slides and no PowerPoint."""
+    assert empty_client.get("/api/deck").json()["slides"] == []
+    assert empty_client.get("/api/export/deck.pptx").status_code == 404

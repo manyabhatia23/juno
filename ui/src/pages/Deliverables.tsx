@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useDeliverables } from '../lib/queries';
-import type { DeliverableSummary } from '../lib/api';
+import { FileText, Presentation } from 'lucide-react';
+import { useDeck, useDeliverables } from '../lib/queries';
+import { exportUrls, type DeliverableSummary } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { humanizeKind } from '../lib/labels';
 import {
@@ -67,6 +68,57 @@ function DeliverableCard({ deliverable }: { deliverable: DeliverableSummary }) {
   );
 }
 
+function DownloadRow({ href, icon, title, detail }: { href: string; icon: ReactNode; title: string; detail: string }) {
+  return (
+    <a
+      href={href}
+      className="flex items-center gap-4 rounded-[16px] border border-gilt/40 bg-paper-white px-4 py-3 transition-colors hover:border-gilt hover:bg-gilt-soft/30"
+    >
+      <span className="text-signal-blue">{icon}</span>
+      <span className="flex flex-1 flex-col">
+        <span className="text-[18px] font-semibold text-ink-black">{title}</span>
+        <span className="text-[14px] italic text-smoke">{detail}</span>
+      </span>
+      <span className="font-display text-[10px] tracking-[0.16em] text-signal-blue uppercase">Download</span>
+    </a>
+  );
+}
+
+// Cleo's binding table: the research as a deck, and each document as Word.
+function BindForClient({ deliverables }: { deliverables: DeliverableSummary[] }) {
+  const deck = useDeck().data;
+  const slides = deck?.slides.length ?? 0;
+  if (!slides) return null;
+  return (
+    <Card radius={26} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <span className="font-display text-[11px] tracking-[0.22em] text-smoke uppercase">Bound for the client</span>
+        <p className="text-[17px] text-graphite">
+          Ready to send. The deck’s charts stay editable in PowerPoint and Keynote.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <DownloadRow
+          href={exportUrls.deck}
+          icon={<Presentation size={22} />}
+          title="Research deck"
+          detail={`${slides} slides with charts · PowerPoint`}
+        />
+        <DownloadRow href={exportUrls.brief} icon={<FileText size={22} />} title="Market brief" detail="Word document" />
+        {deliverables.map((d) => (
+          <DownloadRow
+            key={d.id}
+            href={exportUrls.deliverable(d.id)}
+            icon={<FileText size={22} />}
+            title={humanizeKind(d.kind)}
+            detail={`Word document · ${formatDate(d.created_at)}`}
+          />
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export default function Deliverables() {
   const { data, isLoading, isError, refetch } = useDeliverables();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -93,6 +145,8 @@ export default function Deliverables() {
 
   return (
     <PageShell>
+      <BindForClient deliverables={data ?? []} />
+
       <PageTitle>Deliverables</PageTitle>
 
       <div className="flex flex-wrap gap-2">

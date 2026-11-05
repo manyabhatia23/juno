@@ -1,0 +1,480 @@
+"""The research as a short presentation: slide data built in code, no model calls.
+
+:func:`build_deck` reads what a project already holds (the latest brief, the
+SWOT and PESTLE drafts, the evidence and its quality tiers, segments and
+personas, the language bank, the latest A/B test) and returns a list of
+slides. The web UI renders those slides with charts; :func:`render_pptx`
+writes the same slides to a PowerPoint file with native, editable charts.
+Every number on a slide is counted here, never written by a model.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import sqlite3
+from collections import Counter
+from typing import Any
+
+from agora.sources.quality import TIER_LABELS, TIER_ORDER, UNRATED, domain_of, evidence_tier
+from agora.store.ab_tests import ABTestStore
+from agora.store.deliverables import DeliverableStore
+from agora.store.evidence import EvidenceStore
+from agora.store.language import LanguageStore
+from agora.store.personas import PersonaStore
+from agora.store.research import BriefStore, SegmentStore
+
+_CITE_RE = re.compile(r"\s*\[(?:E:[^\]]*|\d+)\]")
+_ASSUMPTION_RE = re.compile(r"\s*\[assumption:[^\]]*\]", re.IGNORECASE)
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+_MAX_BULLET = 170
+_PESTLE = ("political", "economic", "social", "technological", "legal", "environmental")
+
+
+def clean(text: str) -> str:
+    """Drop citation tags and inline assumption notes; collapse whitespace."""
+    text = _ASSUMPTION_RE.sub("", _CITE_RE.sub("", text))
+    return re.sub(r"\s+", " ", text.replace("**", "")).strip()
+
+
+def shorten(text: str, limit: int = _MAX_BULLET) -> str:
+    """First sentence, or the text cut at a word boundary, for a slide line."""
+    text = clean(text)
+    first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+    if len(first) <= limit:
+        return first
+    cut = first[:limit].rsplit(" ", 1)[0].rstrip(",;:")
+    return f"{cut}…"
+
+
+def sections(markdown: str) -> dict[str, str]:
+    """Map each heading (lower-cased, any level) to the text under it.
+
+    A repeated heading keeps its first non-empty body.
+    """
+    found: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in markdown.splitlines():
+        match = _HEADING_RE.match(line.strip())
+        if match:
+            current = match.group(2).strip().lower()
+            if current in found and "".join(found[current]).strip():
+                current = f"{current} (again)"
+            found.setdefault(current, [])
+            continue
+        if current is not None:
+            found[current].append(line)
+    return {key: "\n".join(lines).strip() for key, lines in found.items()}
+
+
+def bullets(body: str, limit: int = 5) -> list[str]:
+    """The list items in a section (or its sentences when it has none), shortened."""
+    items = [
+        line.strip()[2:] for line in body.splitlines() if line.strip().startswith(("- ", "* "))
+    ]
+    if not items:
+        items = [s for s in re.split(r"(?<=[.!?])\s+", clean(body)) if len(s) > 20]
+    out: list[str] = []
+    for item in items:
+        if item.lower().startswith("not evidenced"):
+            continue
+        short = shorten(item)
+        if short and short not in out:
+            out.append(short)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _first_section(found: dict[str, str], *names: str) -> str:
+    for name in names:
+        for key, body in found.items():
+            if key.startswith(name) and body.strip():
+                return body
+    return ""
+
+
+def _gate_note(deliverable: Any) -> str | None:
+    verdict = (deliverable.gate or {}).get("verdict")
+    if verdict == "BLOCK":
+        return "Draft: did not pass the quality check, so treat as a starting point."
+    return None
+
+
+def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Assemble the presentation for a project's latest research.
+
+    Returns
+    -------
+    dict
+        ``{"company", "created_at", "slides": [...]}``. Each slide has a
+        ``kind`` (title, bullets, chart, segments, swot, pestle, voices,
+        abtest, sources) and the fields that kind needs. ``slides`` is empty
+        when the project has no brief yet.
+    """
+    brief = BriefStore(conn).latest()
+    if brief is None:
+        return {"company": None, "created_at": None, "slides": []}
+    company = brief.company.split(":")[0].strip()
+    found = sections(brief.markdown)
+    store = EvidenceStore(conn)
+    evidence = store.recent(limit=max(1, store.count()))
+    slides: list[dict[str, Any]] = []
+
+    tiers = Counter(evidence_tier(item, brand=company) for item in evidence)
+    domains = Counter(
+        domain_of(getattr(item, "url", None)) or item.source_type for item in evidence
+    )
+    slides.append(
+        {
+            "kind": "title",
+            "title": company,
+            "subtitle": "Market research for the campaign",
+            "facts": [
+                {"label": "sources read", "value": len(evidence)},
+                {"label": "websites", "value": len(domains)},
+                {
+                    "label": "personas",
+                    "value": sum(1 for p in PersonaStore(conn).list() if p.status == "active"),
+                },
+            ],
+        }
+    )
+
+    findings = bullets(_first_section(found, "key findings", "executive summary", "summary"))
+    if findings:
+        slides.append({"kind": "bullets", "title": "What we found", "items": findings})
+
+    if evidence:
+        ordered = [t for t in (*TIER_ORDER, UNRATED) if tiers.get(t)]
+        slides.append(
+            {
+                "kind": "chart",
+                "title": "Where the evidence comes from",
+                "caption": (
+                    f"{len(evidence)} sources. Review sites and forums are what customers "
+                    "report, not verified fact."
+                ),
+                "charts": [
+                    {
+                        "type": "bar",
+                        "title": "Source quality",
+                        "data": [
+                            {"label": TIER_LABELS.get(t, t).capitalize(), "value": tiers[t]}
+                            for t in ordered
+                        ],
+                    },
+                    {
+                        "type": "bar",
+                        "title": "Most-used websites",
+                        "data": [
+                            {"label": domain, "value": count}
+                            for domain, count in domains.most_common(6)
+                        ],
+                    },
+                ],
+            }
+        )
+
+    segments = SegmentStore(conn).list_by_brief(brief.id)
+    if segments:
+        per_segment = Counter(
+            p.segment_id for p in PersonaStore(conn).list() if p.status == "active"
+        )
+        slides.append(
+            {
+                "kind": "segments",
+                "title": "Who the customers are",
+                "items": [
+                    {
+                        "name": segment.name,
+                        "description": shorten(segment.description, 150),
+                        "need": shorten(segment.jtbd, 120),
+                        "personas": per_segment.get(segment.id, 0),
+                    }
+                    for segment in segments
+                ],
+            }
+        )
+
+    deliverables = DeliverableStore(conn)
+    swot = deliverables.latest("swot")
+    if swot is not None:
+        parts = sections(swot.markdown)
+        quadrants = {
+            name: bullets(parts.get(name, ""), limit=4)
+            for name in ("strengths", "weaknesses", "opportunities", "threats")
+        }
+        if any(quadrants.values()):
+            slides.append(
+                {"kind": "swot", "title": "SWOT", "quadrants": quadrants, "note": _gate_note(swot)}
+            )
+        so_what = bullets(parts.get("so what", ""), limit=5)
+    else:
+        so_what = []
+
+    pestle = deliverables.latest("pestle")
+    if pestle is not None:
+        parts = sections(pestle.markdown)
+        factors = [
+            {
+                "name": name.capitalize(),
+                "items": bullets(_first_section(parts, name), limit=2),
+            }
+            for name in _PESTLE
+        ]
+        if any(f["items"] for f in factors):
+            slides.append(
+                {
+                    "kind": "pestle",
+                    "title": "PESTLE",
+                    "factors": factors,
+                    "note": _gate_note(pestle),
+                }
+            )
+
+    phrases = LanguageStore(conn).list()
+    if phrases:
+        sentiment = Counter(p["sentiment"] for p in phrases)
+        quotes = sorted(phrases, key=lambda p: -p["word_count"])
+        slides.append(
+            {
+                "kind": "voices",
+                "title": "In their own words",
+                "chart": {
+                    "type": "donut",
+                    "title": "Tone of what customers say",
+                    "data": [
+                        {"label": name.capitalize(), "value": count}
+                        for name, count in sentiment.most_common()
+                    ],
+                },
+                "quotes": [p["text"] for p in quotes if p["word_count"] <= 22][:3],
+            }
+        )
+
+    tests = ABTestStore(conn).list()
+    if tests:
+        test = tests[0]
+        results = test.result.get("results") or []
+        texts = {chr(65 + i): text for i, text in enumerate(test.variants)}
+        readiness = (test.result.get("readiness") or {}).get("label")
+        slides.append(
+            {
+                "kind": "abtest",
+                "title": "What the panel preferred",
+                "caption": (
+                    f"Average score out of 5 from {len(test.persona_ids)} personas"
+                    + (f". Readiness: {readiness}." if readiness else ".")
+                ),
+                "chart": {
+                    "type": "bar",
+                    "title": test.label,
+                    "data": [
+                        {
+                            "label": f"{r.get('letter')}: "
+                            + shorten(texts.get(r.get("letter"), ""), 60),
+                            "value": round(float(r.get("mean") or 0), 2),
+                        }
+                        for r in sorted(results, key=lambda r: r.get("rank") or 99)
+                    ],
+                },
+            }
+        )
+
+    if so_what:
+        slides.append({"kind": "bullets", "title": "So what", "items": so_what})
+
+    gaps = [shorten(g, 150) for g in (brief.meta or {}).get("evidence_gaps") or []][:4]
+    if gaps:
+        slides.append({"kind": "bullets", "title": "What we still don't know", "items": gaps})
+
+    if evidence:
+        slides.append(
+            {
+                "kind": "sources",
+                "title": "Sources",
+                "items": [
+                    {
+                        "title": (item.title or "Untitled")[:90],
+                        "domain": domain_of(item.url) or item.source_type,
+                        "tier": TIER_LABELS.get(evidence_tier(item, brand=company), "unrated"),
+                        "url": item.url,
+                    }
+                    for item in evidence[:14]
+                ],
+            }
+        )
+
+    for number, slide in enumerate(slides, start=1):
+        slide["number"] = number
+    return {"company": company, "created_at": brief.created_at, "slides": slides}
+
+
+# --------------------------------------------------------------------- pptx
+
+_INK = (0x2A, 0x1C, 0x10)
+_GOLD = (0x8C, 0x5A, 0x12)
+_PAPER = (0xFB, 0xF5, 0xE8)
+_MUTED = (0x7B, 0x6A, 0x57)
+
+
+def render_pptx(deck: dict[str, Any]) -> bytes:
+    """Write the deck to a 16:9 PowerPoint file and return its bytes.
+
+    Charts are native PowerPoint charts, so numbers stay editable.
+    """
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.dml.color import RGBColor
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    blank = prs.slide_layouts[6]
+
+    def rgb(color: tuple[int, int, int]) -> RGBColor:
+        return RGBColor(*color)
+
+    def text(slide, x, y, w, h, value, size=18, color=_INK, bold=False, font="Georgia"):  # noqa: ANN001, ANN202
+        box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+        frame = box.text_frame
+        frame.word_wrap = True
+        lines = value if isinstance(value, list) else [value]
+        for index, line in enumerate(lines):
+            para = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
+            para.text = line
+            para.space_after = Pt(8)
+            for run in para.runs:
+                run.font.size = Pt(size)
+                run.font.bold = bold
+                run.font.name = font
+                run.font.color.rgb = rgb(color)
+        return box
+
+    def page(slide_data: dict[str, Any]):  # noqa: ANN202
+        slide = prs.slides.add_slide(blank)
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = rgb(_PAPER)
+        text(slide, 0.7, 0.45, 10, 0.4, (deck.get("company") or "").upper(), 11, _GOLD, True)
+        text(slide, 0.7, 0.8, 12, 0.9, slide_data.get("title", ""), 32, _INK)
+        text(slide, 12.2, 6.9, 0.8, 0.4, str(slide_data.get("number", "")), 10, _MUTED)
+        if slide_data.get("note"):
+            text(slide, 0.7, 6.85, 10, 0.4, slide_data["note"], 11, _MUTED)
+        return slide
+
+    def chart(slide, spec, x, y, w, h):  # noqa: ANN001, ANN202
+        data = CategoryChartData()
+        data.categories = [d["label"] for d in spec["data"]]
+        data.add_series(spec.get("title", ""), [d["value"] for d in spec["data"]])
+        kind = XL_CHART_TYPE.DOUGHNUT if spec["type"] == "donut" else XL_CHART_TYPE.BAR_CLUSTERED
+        graphic = slide.shapes.add_chart(
+            kind, Inches(x), Inches(y), Inches(w), Inches(h), data
+        ).chart
+        graphic.has_title = True
+        graphic.chart_title.text_frame.text = spec.get("title", "")
+        graphic.font.size = Pt(12)
+        if spec["type"] == "donut":
+            graphic.has_legend = True
+            graphic.legend.position = XL_LEGEND_POSITION.RIGHT
+            graphic.legend.include_in_layout = False
+        else:
+            graphic.has_legend = False
+            graphic.plots[0].series[0].format.fill.solid()
+            graphic.plots[0].series[0].format.fill.fore_color.rgb = rgb(_GOLD)
+            graphic.category_axis.reverse_order = True
+        return graphic
+
+    for data in deck.get("slides", []):
+        kind = data["kind"]
+        if kind == "title":
+            slide = prs.slides.add_slide(blank)
+            slide.background.fill.solid()
+            slide.background.fill.fore_color.rgb = rgb(_INK)
+            text(slide, 0.9, 2.2, 11, 1.4, data["title"], 60, _PAPER)
+            text(slide, 0.9, 3.6, 11, 0.6, data["subtitle"], 22, (0xE8, 0xD3, 0xA4))
+            facts = "    ".join(f"{f['value']} {f['label']}" for f in data["facts"])
+            text(slide, 0.9, 5.6, 11, 0.5, facts, 16, (0xE8, 0xD3, 0xA4))
+        elif kind == "bullets":
+            slide = page(data)
+            text(slide, 0.7, 1.9, 11.8, 4.9, [f"•  {item}" for item in data["items"]], 20)
+        elif kind == "chart":
+            slide = page(data)
+            for index, spec in enumerate(data["charts"]):
+                chart(slide, spec, 0.7 + index * 6.1, 1.9, 5.8, 4.4)
+            text(slide, 0.7, 6.4, 12, 0.4, data.get("caption", ""), 12, _MUTED)
+        elif kind == "segments":
+            slide = page(data)
+            width = 11.9 / max(1, len(data["items"]))
+            for index, item in enumerate(data["items"]):
+                x = 0.7 + index * width
+                text(slide, x, 1.9, width - 0.3, 0.9, item["name"], 18, _GOLD, True)
+                text(slide, x, 2.9, width - 0.3, 2.4, item["description"], 14)
+                text(slide, x, 5.2, width - 0.3, 1.0, f"Wants to: {item['need']}", 13, _MUTED)
+                text(slide, x, 6.2, width - 0.3, 0.4, f"{item['personas']} personas", 12, _GOLD)
+        elif kind == "swot":
+            slide = page(data)
+            for index, name in enumerate(("strengths", "weaknesses", "opportunities", "threats")):
+                x = 0.7 + (index % 2) * 6.1
+                y = 1.85 + (index // 2) * 2.5
+                text(slide, x, y, 5.8, 0.4, name.capitalize(), 16, _GOLD, True)
+                items = [f"•  {item}" for item in data["quadrants"].get(name, [])[:3]]
+                text(slide, x, y + 0.45, 5.8, 2.0, items, 12)
+        elif kind == "pestle":
+            slide = page(data)
+            for index, factor in enumerate(data["factors"]):
+                x = 0.7 + (index % 3) * 4.05
+                y = 1.85 + (index // 3) * 2.5
+                text(slide, x, y, 3.8, 0.4, factor["name"], 16, _GOLD, True)
+                text(slide, x, y + 0.45, 3.8, 2.0, [f"•  {i}" for i in factor["items"]], 12)
+        elif kind == "voices":
+            slide = page(data)
+            chart(slide, data["chart"], 0.7, 1.9, 5.0, 4.4)
+            quotes = [f"“{quote}”" for quote in data["quotes"]]
+            text(slide, 6.2, 2.1, 6.4, 4.4, quotes, 20, _INK, False)
+        elif kind == "abtest":
+            slide = page(data)
+            chart(slide, data["chart"], 0.7, 1.9, 11.9, 4.3)
+            text(slide, 0.7, 6.35, 12, 0.4, data.get("caption", ""), 12, _MUTED)
+        elif kind == "sources":
+            slide = page(data)
+            lines = [f"{s['title']}  ·  {s['domain']}  ·  {s['tier']}" for s in data["items"]]
+            text(slide, 0.7, 1.9, 11.9, 5.0, lines, 11)
+
+    buffer = io.BytesIO()
+    prs.save(buffer)
+    return buffer.getvalue()
+
+
+# --------------------------------------------------------------------- docx
+
+
+def render_docx(title: str, markdown: str) -> bytes:
+    """Write a markdown document (headings, bullets, paragraphs) to Word.
+
+    Citation tags are removed so the document reads cleanly; the document's
+    own Sources or Evidence Map section keeps the references.
+    """
+    from docx import Document
+    from docx.shared import Pt
+
+    doc = Document()
+    doc.styles["Normal"].font.name = "Georgia"
+    doc.styles["Normal"].font.size = Pt(11)
+    doc.add_heading(title, level=0)
+    for raw in markdown.splitlines():
+        line = raw.rstrip()
+        heading = _HEADING_RE.match(line.strip())
+        if heading:
+            level = min(len(heading.group(1)), 4)
+            if level == 1 and clean(heading.group(2)) == title:
+                continue
+            doc.add_heading(clean(heading.group(2)), level=level)
+        elif line.strip().startswith(("- ", "* ")):
+            doc.add_paragraph(clean(line.strip()[2:]), style="List Bullet")
+        elif line.strip() and not line.strip().startswith("|"):
+            doc.add_paragraph(clean(line))
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    return buffer.getvalue()

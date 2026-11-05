@@ -55,8 +55,7 @@ def test_foundation_without_key_writes_campaign_foundation(
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
 
     code = cli.main(
-        ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch",
-         "--no-gate"]
+        ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch", "--no-gate"]
     )
     out = capsys.readouterr().out
     assert code == 0, out
@@ -106,8 +105,7 @@ def test_foundation_continues_when_one_framework_fails(
     llm = FakeLLM(responses)
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
     code = cli.main(
-        ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch",
-         "--no-gate"]
+        ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch", "--no-gate"]
     )
     out = capsys.readouterr().out
     assert code == 0, out
@@ -141,8 +139,18 @@ def test_foundation_runs_web_search_when_key_present(
     llm = FakeLLM(responses)
     monkeypatch.setattr(cli, "build_llm", lambda config, conn: llm)
     code = cli.main(
-        ["foundation", "-p", str(project), "--company", "Glossy", "--goal", "Launch",
-         "--query", "glossy lipstick", "--no-gate"]
+        [
+            "foundation",
+            "-p",
+            str(project),
+            "--company",
+            "Glossy",
+            "--goal",
+            "Launch",
+            "--query",
+            "glossy lipstick",
+            "--no-gate",
+        ]
     )
     assert code == 0
     assert queries == ["glossy lipstick"]
@@ -237,3 +245,46 @@ def test_foundation_runs_reddit_and_youtube_with_keys_and_survives_failure(
     assert "YouTube failed, continuing: YouTube request failed: status 403" in out
     assert "Social sources: ran Reddit; skipped for missing keys none" in out
     assert "Foundation written." in out
+
+
+def test_foundation_builds_personas_when_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--personas N`` runs persona generation after the document is written."""
+    project = tmp_path / "demo"
+    assert cli.main(["init", "-p", str(project)]) == 0
+    _seed_evidence(project)
+    responses = [
+        "# Market Brief\n\n## Overview\nThe brand sells lipstick.",
+        json.dumps({"markdown": "## Strengths\n- Loved shade range."}),
+        json.dumps({"markdown": "## Political\n- Stable."}),
+        json.dumps({"markdown": "## Brand identity\n- Playful."}),
+        _competitive(),
+    ]
+    monkeypatch.setattr(cli, "build_llm", lambda config, conn: FakeLLM(responses))
+    calls: list[object] = []
+
+    def fake_personas(args: object) -> list[object]:
+        calls.append(args)
+        return []
+
+    monkeypatch.setattr(cli, "_run_personas_stage", fake_personas)
+    code = cli.main(
+        [
+            "foundation",
+            "-p",
+            str(project),
+            "--company",
+            "Glossy",
+            "--goal",
+            "Launch",
+            "--no-gate",
+            "--personas",
+            "5",
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "[5/5] Building 5 customer personas" in out
+    assert len(calls) == 1
+    assert calls[0].n == 5 and calls[0].segments == 3 and not calls[0].skip_calibration

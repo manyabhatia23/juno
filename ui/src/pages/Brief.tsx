@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Download } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   Badge,
@@ -6,16 +7,18 @@ import {
   EmptyState,
   ErrorState,
   Eyebrow,
+  FilterPill,
   Markdown,
   PageShell,
   PageTitle,
   Skeleton,
   StatCapsule,
 } from '../components/ui';
-import { ApiError } from '../lib/api';
+import { ApiError, exportUrls } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { humanizeBriefMode } from '../lib/labels';
-import { useBriefLatest } from '../lib/queries';
+import { useBriefLatest, useDeck } from '../lib/queries';
+import { DeckViewer } from '../world/Deck';
 
 // Coerce an unknown meta value to an array length without assuming element shape.
 function metaCount(value: unknown): number {
@@ -63,6 +66,8 @@ function ResearchTrail({ meta }: { meta: Record<string, unknown> }) {
 export default function Brief() {
   const navigate = useNavigate();
   const briefQ = useBriefLatest();
+  const deckQ = useDeck();
+  const [view, setView] = useState<'deck' | 'text'>('deck');
   const notFound = briefQ.error instanceof ApiError && briefQ.error.status === 404;
 
   let content: ReactNode;
@@ -110,8 +115,36 @@ export default function Brief() {
             ) : null}
           </div>
         </header>
-        {mode === 'deep' ? <ResearchTrail meta={brief.meta} /> : null}
-        <Markdown demoteHeadings>{brief.markdown}</Markdown>
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterPill selected={view === 'deck'} onClick={() => setView('deck')}>
+            Presentation
+          </FilterPill>
+          <FilterPill selected={view === 'text'} onClick={() => setView('text')}>
+            Full brief
+          </FilterPill>
+          <a
+            href={exportUrls.brief}
+            className="ml-auto inline-flex items-center gap-1.5 text-[15px] italic text-signal-blue hover:underline"
+          >
+            <Download size={14} aria-hidden="true" /> Word document
+          </a>
+        </div>
+        {view === 'deck' ? (
+          deckQ.data && deckQ.data.slides.length > 0 ? (
+            <DeckViewer deck={deckQ.data} />
+          ) : deckQ.isLoading ? (
+            <Skeleton className="aspect-video w-full" radius={24} />
+          ) : (
+            <ErrorState message="The presentation could not be built." onRetry={() => void deckQ.refetch()} />
+          )
+        ) : (
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <Markdown demoteHeadings>{brief.markdown}</Markdown>
+            <aside className="flex flex-col gap-6 lg:sticky lg:top-24 lg:self-start">
+              {mode === 'deep' ? <ResearchTrail meta={brief.meta} /> : null}
+            </aside>
+          </div>
+        )}
       </>
     );
   }

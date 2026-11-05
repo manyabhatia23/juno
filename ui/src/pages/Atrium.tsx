@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, DoorOpen, Sparkles } from 'lucide-react';
-import { PageShell, PillButton } from '../components/ui';
+import { ArrowDown, DoorOpen } from 'lucide-react';
+import { PageShell } from '../components/ui';
 import { cn } from '../lib/cn';
 import {
   useABTests,
@@ -11,10 +11,16 @@ import {
   useStatus,
 } from '../lib/queries';
 import { AgentSeal } from '../world/AgentSeal';
-import { setGuide, useGuide } from '../world/guide';
+import {
+  CompanyChips,
+  CompanySearch,
+  NeedsPanel,
+  ResearchProgress,
+  useActiveProject,
+  useNeeds,
+} from '../world/JunoDesk';
 import { gsap, Marquee, MOTION_OK, SplitTitle } from '../world/motion';
-import { Oracle } from '../world/Oracle';
-import { roomById, ROOMS, type Room, type SceneKind } from '../world/rooms';
+import { ROOMS, type Room, type SceneKind } from '../world/rooms';
 import { Scene } from '../world/Scene';
 
 function plural(n: number, one: string, many = `${one}s`): string {
@@ -86,7 +92,7 @@ function Door({
       <div className="flex flex-1 flex-col items-center gap-2 px-6 pt-3 pb-7 text-center">
         <span className="font-display text-[10px] tracking-[0.22em] text-smoke uppercase">
           {room.agent} · {room.role}
-          {isGuide ? ' · your guide' : ''}
+          {isGuide ? ' · suggested' : ''}
         </span>
         <h3 className="font-display text-[21px] leading-[1.15] tracking-[0.03em] text-ink-black">
           {room.name}
@@ -122,7 +128,7 @@ function Council({ guide }: { guide: SceneKind | null }) {
   );
 }
 
-function Hero({ title, onSeek, children }: { title: string; onSeek: () => void; children: ReactNode }) {
+function Hero({ title, hasCompany, children }: { title: string; hasCompany: boolean; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null);
   // Scrolling down walks you into the garden: the scene swells toward the
   // temple, the words drift up and fade, the council rises to meet you.
@@ -166,7 +172,7 @@ function Hero({ title, onSeek, children }: { title: string; onSeek: () => void; 
       <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
         <div data-copy className="flex max-w-[640px] flex-col gap-4">
           <span data-rise className="font-display text-[12px] tracking-[0.3em] text-ink-black/70 uppercase">
-            Welcome to the Agora
+            {hasCompany ? 'Now studying' : 'Welcome to the Agora'}
           </span>
           <SplitTitle
             text={title}
@@ -174,16 +180,16 @@ function Hero({ title, onSeek, children }: { title: string; onSeek: () => void; 
             className="font-display text-[44px] leading-[1.02] tracking-[0.04em] text-ink-black md:text-[64px]"
           />
           <p data-rise className="max-w-[520px] text-[21px] italic leading-[1.35] text-ink-black/80">
-            Six agents keep six rooms. Walk through, meet your customers, and test an idea
-            before you spend on it.
+            “I’m Juno. Name any company and the council will get to work: research, customers,
+            ideas, and something you can present.”
           </p>
-          <div data-rise className="flex flex-wrap gap-3 pt-2">
-            <PillButton variant="primary" onClick={onSeek}>
-              <Sparkles size={14} aria-hidden="true" /> Seek your guide
-            </PillButton>
+          <div data-rise className="pt-1">
+            <CompanySearch />
+          </div>
+          <div data-rise className="flex flex-wrap items-center gap-3">
             <a
               href="#doors"
-              className="inline-flex items-center gap-2 rounded-[50px] border-[1.5px] border-ink-black/70 px-6 py-3 font-display text-[12px] tracking-[0.12em] text-ink-black uppercase hover:bg-paper-white/40"
+              className="inline-flex items-center gap-2 rounded-[50px] border-[1.5px] border-ink-black/70 bg-paper-white/75 px-6 py-3 font-display text-[12px] tracking-[0.12em] text-ink-black uppercase hover:bg-paper-white"
             >
               Walk the rooms <ArrowDown size={14} aria-hidden="true" />
             </a>
@@ -242,14 +248,13 @@ export default function Atrium() {
     .map((text) => `“${text}”`);
   const status = useStatus().data;
   const notes = useDoorNotes();
-  const guideId = useGuide();
-  const guide = roomById(guideId);
-  const [oracleOpen, setOracleOpen] = useState(false);
+  const { projects, active } = useActiveProject();
+  const { suggested } = useNeeds();
   const [leaving, setLeaving] = useState<SceneKind | null>(null);
 
   const company = status?.company ?? null;
   const colonAt = company ? company.indexOf(':') : -1;
-  const title = company ? (colonAt > 0 ? company.slice(0, colonAt).trim() : company) : 'The Agora';
+  const title = company ? (colonAt > 0 ? company.slice(0, colonAt).trim() : company) : 'Who shall we study?';
 
   function enter(room: Room) {
     const reduce =
@@ -265,12 +270,12 @@ export default function Atrium() {
 
   return (
     <PageShell bare>
-      <Hero title={title} onSeek={() => setOracleOpen(true)}>
+      <Hero title={title} hasCompany={Boolean(company)}>
         <div data-council className="flex flex-col items-center gap-4">
           <span className="font-display text-[11px] tracking-[0.3em] text-paper-white/80 uppercase">
             The council
           </span>
-          <Council guide={guideId} />
+          <Council guide={suggested} />
         </div>
       </Hero>
 
@@ -287,22 +292,13 @@ export default function Atrium() {
         </section>
       ) : null}
 
-      {guide ? (
-        <section className="flex flex-col items-center gap-3 text-center">
-          <AgentSeal room={guide} size={52} />
-          <p className="max-w-[560px] text-[19px] italic text-graphite">
-            {guide.agent} is your guide. “{guide.greeting}”
-          </p>
-          <div className="flex gap-3">
-            <PillButton variant="primary" onClick={() => enter(guide)}>
-              Go to {guide.name}
-            </PillButton>
-            <PillButton variant="ghost" onClick={() => setGuide(null)}>
-              Forget my guide
-            </PillButton>
-          </div>
-        </section>
+      {projects.length > 1 ? (
+        <div className="flex justify-center" data-no-reveal>
+          <CompanyChips projects={projects} />
+        </div>
       ) : null}
+      {active ? <ResearchProgress project={active} /> : null}
+      {company ? <NeedsPanel onGo={enter} /> : null}
 
       {/* GSAP wraps a pinned element in a spacer; this wrapper keeps that
           spacer out of React's way when sibling sections mount later. */}
@@ -334,7 +330,7 @@ export default function Atrium() {
               room={room}
               index={i}
               note={notes[room.id]}
-              isGuide={room.id === guideId}
+              isGuide={room.id === suggested}
               leaving={leaving === room.id}
               onEnter={() => enter(room)}
             />
@@ -345,15 +341,6 @@ export default function Atrium() {
 
       {leaving ? (
         <div className="veil pointer-events-none fixed inset-0 z-40 bg-paper-white" aria-hidden="true" />
-      ) : null}
-      {oracleOpen ? (
-        <Oracle
-          onClose={() => setOracleOpen(false)}
-          onGo={(room) => {
-            setOracleOpen(false);
-            enter(room);
-          }}
-        />
       ) : null}
     </PageShell>
   );
