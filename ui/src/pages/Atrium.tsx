@@ -11,7 +11,6 @@ import {
   useStatus,
 } from '../lib/queries';
 import { AgentSeal } from '../world/AgentSeal';
-import { Goddess } from '../world/Goddess';
 import {
   AskJuno,
   CompanyChips,
@@ -82,7 +81,7 @@ function Door({
           className="absolute inset-0 h-full w-full transition-transform duration-700 group-hover:scale-110"
         />
         <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_45%,rgba(22,21,19,0.55))]" />
-        <span className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-paper-white/90 px-3 py-1 text-[12px] font-medium tracking-[0.04em] text-ink-black uppercase opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full bg-paper-white/90 px-3 py-1 text-[12px] font-medium tracking-[0.04em] text-ink-black uppercase opacity-0 transition-opacity group-hover:opacity-100">
           <DoorOpen size={12} aria-hidden="true" /> Enter
         </span>
       </div>
@@ -192,17 +191,24 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
         className="absolute inset-0 bg-[linear-gradient(180deg,rgba(13,30,56,0.35)_0%,rgba(13,30,56,0.15)_45%,rgba(8,18,34,0.85)_100%)]"
         aria-hidden="true"
       />
-      {/* Juno herself: a marble bust standing to the right of her words, with a
-          soft light behind. Wide screens only; the council shows her on phones. */}
+      {/* Juno herself, after Rubens, in an oval frame to the right of her words.
+          Wide screens only; the council shows her on phones. */}
       <div
         data-juno
         className="pointer-events-none absolute top-10 right-[5%] hidden w-[300px] lg:block xl:right-[8%] xl:w-[330px]"
         aria-hidden="true"
       >
         <div className="absolute inset-[-12%] rounded-full bg-[radial-gradient(circle_at_50%_40%,rgba(120,160,214,0.38),rgba(120,160,214,0)_62%)]" />
-        <div className="agent-float relative [animation-duration:9s] [mask-image:linear-gradient(to_bottom,black_70%,transparent_96%)]">
-          <Goddess id="atrium" size={330} bare className="h-auto w-full drop-shadow-[0_18px_30px_rgba(0,0,0,0.45)]" />
-        </div>
+        <figure className="agent-float relative [animation-duration:9s]">
+          <img
+            src="/agents/juno.jpg"
+            alt=""
+            className="aspect-[4/5] w-full rounded-[999px] object-cover object-[50%_35%] shadow-[0_0_0_2px_rgba(230,217,191,0.75),0_0_0_9px_rgba(230,217,191,0.12),0_24px_50px_-12px_rgba(0,0,0,0.6)]"
+          />
+          <figcaption className="mt-3 text-center text-[12px] tracking-[0.06em] text-white/60">
+            Juno · after Rubens
+          </figcaption>
+        </figure>
       </div>
       <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
         <div data-copy className="flex max-w-[640px] flex-col gap-4">
