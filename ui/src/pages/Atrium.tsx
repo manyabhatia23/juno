@@ -11,6 +11,7 @@ import {
   useStatus,
 } from '../lib/queries';
 import { AgentSeal } from '../world/AgentSeal';
+import { Goddess } from '../world/Goddess';
 import {
   AskJuno,
   CompanyChips,
@@ -161,6 +162,7 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
       const scroll = { trigger: el, start: 'top top+=80', end: 'bottom top+=80', scrub: 0.6 };
       gsap.to(el.querySelector('[data-scene]'), { scale: 1.35, yPercent: 8, ease: 'none', scrollTrigger: scroll });
       gsap.to(el.querySelector('[data-copy]'), { y: -140, opacity: 0, ease: 'none', scrollTrigger: scroll });
+      gsap.to(el.querySelector('[data-juno]'), { y: -60, opacity: 0.2, ease: 'none', scrollTrigger: scroll });
       gsap.to(el.querySelector('[data-council]'), { y: -60, ease: 'none', scrollTrigger: scroll });
       gsap.from(el.querySelectorAll('[data-rise]'), {
         y: 34,
@@ -190,6 +192,18 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
         className="absolute inset-0 bg-[linear-gradient(180deg,rgba(13,30,56,0.35)_0%,rgba(13,30,56,0.15)_45%,rgba(8,18,34,0.85)_100%)]"
         aria-hidden="true"
       />
+      {/* Juno herself: a marble bust standing to the right of her words, with a
+          soft light behind. Wide screens only; the council shows her on phones. */}
+      <div
+        data-juno
+        className="pointer-events-none absolute top-10 right-[5%] hidden w-[300px] lg:block xl:right-[8%] xl:w-[330px]"
+        aria-hidden="true"
+      >
+        <div className="absolute inset-[-12%] rounded-full bg-[radial-gradient(circle_at_50%_40%,rgba(120,160,214,0.38),rgba(120,160,214,0)_62%)]" />
+        <div className="agent-float relative [animation-duration:9s] [mask-image:linear-gradient(to_bottom,black_70%,transparent_96%)]">
+          <Goddess id="atrium" size={330} bare className="h-auto w-full drop-shadow-[0_18px_30px_rgba(0,0,0,0.45)]" />
+        </div>
+      </div>
       <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
         <div data-copy className="flex max-w-[640px] flex-col gap-4">
           <span data-rise className="text-[12px] font-medium tracking-[0.08em] text-[#e6d9bf] uppercase">

@@ -733,7 +733,7 @@ def _brief_full(brief: Any) -> dict[str, Any]:
     """Build the full-detail payload for one brief."""
     return {
         "id": brief.id,
-        "company": brief.company,
+        "company": display_name(brief.company),
         "markdown": brief.markdown,
         "created_at": brief.created_at,
         "meta": brief.meta or {},
