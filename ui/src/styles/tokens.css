@@ -7,14 +7,14 @@
    * is the single accent and may be overridden at runtime (per-company brand
    * theming sets --color-signal-blue on :root).
    */
-  --color-signal-blue: #23466b;   /* ink navy accent: CTAs, active states, links (9.6:1 on white) */
-  --color-ink-black: #1c1a17;     /* headings, primary buttons */
-  --color-graphite: #3b3832;      /* body text */
-  --color-smoke: #6b665d;         /* muted text, metadata (5.7:1 on white) */
+  --color-signal-blue: #1d3f6e;   /* ink navy accent: CTAs, active states, links (9.6:1 on white) */
+  --color-ink-black: #0f1d33;     /* headings, primary buttons */
+  --color-graphite: #33405a;      /* body text */
+  --color-smoke: #5e6878;         /* muted text, metadata (5.7:1 on white) */
   --color-paper-white: #ffffff;   /* card surface */
-  --color-ash-mist: #f6f4ef;      /* page canvas and quiet fills */
-  --color-gilt: #d9d1c2;          /* hairlines, rules (a whisper of brass) */
-  --color-gilt-soft: #ece7dd;     /* hover fills, soft rules */
+  --color-ash-mist: #f7f6f2;      /* page canvas and quiet fills */
+  --color-gilt: #e2dacb;          /* hairlines, rules (a whisper of brass) */
+  --color-gilt-soft: #efeae0;     /* hover fills, soft rules */
   --color-brass: #a07c3b;         /* the one classical detail: tiny marks only */
   --color-walnut: #3b2616;
   --color-night: #1d2140;
@@ -205,4 +205,45 @@ textarea:focus-visible,
 html[data-brand-font] .brand-scope .font-display,
 html[data-brand-font] .brand-scope h2 {
   font-family: var(--font-brand), var(--font-display);
+}
+
+/* ------------------------------------------------------------------ dark */
+/* Dark mode is navy: the same token names, so every page follows. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-signal-blue: #9cc0ee;   /* light blue accent, readable on navy */
+  --color-ink-black: #f2efe8;     /* headings and primary buttons become light */
+  --color-graphite: #cdd5e2;
+  --color-smoke: #94a2b8;
+  --color-paper-white: #13243d;   /* cards */
+  --color-ash-mist: #0b1729;      /* page canvas */
+  --color-gilt: #263b5c;          /* hairlines */
+  --color-gilt-soft: #1b2e4b;
+  --shadow-glow: rgba(0, 0, 0, 0.35) 0px 0px 0px 1px, rgba(0, 0, 0, 0.3) 0px 8px 24px -12px;
+  --shadow-hairline: rgba(156, 192, 238, 0.14) 0px 0px 0px 1px;
+  --shadow-button: rgba(0, 0, 0, 0.3) 0px 1px 2px 0px;
+}
+
+/* Engraved scenes are ink on paper; on navy they become pale lines. */
+:root[data-theme='dark'] svg.scene-art {
+  filter: invert(0.88) hue-rotate(180deg) saturate(0.55) brightness(0.9);
+}
+
+html,
+body {
+  transition: background-color 200ms ease;
+}
+
+/* Work that should look the same in both modes (slides, posts, the square). */
+:root[data-theme='dark'] .force-light {
+  color-scheme: light;
+  --color-signal-blue: #1d3f6e;
+  --color-ink-black: #0f1d33;
+  --color-graphite: #33405a;
+  --color-smoke: #5e6878;
+  --color-paper-white: #ffffff;
+  --color-ash-mist: #f7f6f2;
+  --color-gilt: #e2dacb;
+  --color-gilt-soft: #efeae0;
+  color: var(--color-graphite);
 }

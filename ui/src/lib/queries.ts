@@ -35,6 +35,7 @@ import {
   type PersonaStatus,
   type PersonaSummary,
   type PrimeState,
+  type LinkResult,
   type PersonaReportState,
   type PrimeStatus,
   type ProjectSummary,
@@ -42,10 +43,12 @@ import {
   type PulseSummary,
   type Report,
   type SavedChat,
+  type SourceList,
   type Status,
   type StudyDetail,
   type StudySummary,
   type Theme,
+  type UploadResult,
   type Validation,
 } from './api';
 
@@ -81,6 +84,7 @@ export const keys = {
   brand: ['brand'] as const,
   collabs: ['collabs'] as const,
   personaReport: ['persona-report'] as const,
+  sources: ['sources'] as const,
   language: ['language'] as const,
   concepts: ['concepts'] as const,
   jobs: ['jobs'] as const,
@@ -286,6 +290,31 @@ export function useActivateProject(): UseMutationResult<ProjectSummary, Error, s
     mutationFn: (id: string) => api.activateProject(id),
     onSuccess: () => {
       void client.resetQueries();
+    },
+  });
+}
+
+export function useSources(): UseQueryResult<SourceList> {
+  return useQuery({ queryKey: keys.sources, queryFn: api.listSources, staleTime: STALE_SHORT });
+}
+
+// New sources change counts everywhere (status, deck, word cloud), so refresh all.
+export function useUploadSources(): UseMutationResult<UploadResult, Error, File[]> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (files: File[]) => api.uploadSources(files),
+    onSuccess: () => {
+      void client.invalidateQueries();
+    },
+  });
+}
+
+export function useAddLink(): UseMutationResult<LinkResult, Error, string> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (url: string) => api.addLink(url),
+    onSuccess: () => {
+      void client.invalidateQueries();
     },
   });
 }

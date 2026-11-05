@@ -645,7 +645,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       role="dialog"
       aria-modal="true"
       aria-label={`Call with ${persona.name}`}
-      className="fixed inset-0 z-[70] flex min-h-[100dvh] flex-col items-center justify-between overflow-y-auto bg-[radial-gradient(120%_80%_at_50%_20%,#1f3654_0%,#122238_55%,#0b1524_100%)] px-4 py-8 text-paper-white"
+      className="fixed inset-0 z-[70] flex min-h-[100dvh] flex-col items-center justify-between overflow-y-auto bg-[radial-gradient(120%_80%_at_50%_20%,#1f3654_0%,#122238_55%,#0b1524_100%)] px-4 py-8 text-white"
     >
       <style>{`
         @keyframes call-ring { 0% { transform: scale(0.85); opacity: 0.9; } 100% { transform: scale(1.35); opacity: 0; } }
@@ -664,10 +664,10 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
         <span className="font-display text-[11px] tracking-[0.3em] text-white/60 uppercase">
           {phase === 'ringing' ? 'Voice call' : clock(seconds)}
         </span>
-        <h2 className="font-display text-[30px] leading-[1.1] tracking-[0.05em] text-paper-white md:text-[38px]">
+        <h2 className="font-display text-[30px] leading-[1.1] tracking-[0.05em] text-white md:text-[38px]">
           {persona.name}
         </h2>
-        <span className="text-[17px] italic text-paper-white/70">
+        <span className="text-[17px] italic text-white/70">
           {[persona.occupation, typeof persona.age === 'number' ? String(persona.age) : null]
             .filter(Boolean)
             .join(', ')}
@@ -684,13 +684,13 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       {/* Live captions: what you said, and what they said back. */}
       <div className="flex w-full max-w-[640px] flex-col gap-3 text-center" aria-live="polite">
         {heard ? (
-          <p className="text-[17px] text-paper-white/60">
+          <p className="text-[17px] text-white/60">
             <span className="font-display text-[10px] tracking-[0.2em] uppercase">You </span>
             {heard}
           </p>
         ) : null}
         {said && phase === 'connected' ? (
-          <p className="text-[21px] italic leading-[1.4] text-paper-white">“{said}”</p>
+          <p className="text-[21px] italic leading-[1.4] text-white">“{said}”</p>
         ) : null}
         {notice ? <p className="text-[15px] text-[#cfe0f5]">{notice}</p> : null}
         {phase === 'connected' && suggestions.length > 0 ? (
@@ -705,7 +705,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
                   type="button"
                   disabled={activity === 'thinking'}
                   onClick={() => void send(question)}
-                  className="rounded-[18px] border border-white/25 bg-[rgba(255,250,240,0.07)] px-4 py-2 text-left text-[16px] leading-[1.25] text-paper-white/90 transition-colors hover:border-white/70 hover:bg-[rgba(255,255,255,0.18)] disabled:opacity-40"
+                  className="rounded-[18px] border border-white/25 bg-[rgba(255,250,240,0.07)] px-4 py-2 text-left text-[16px] leading-[1.25] text-white/90 transition-colors hover:border-white/70 hover:bg-[rgba(255,255,255,0.18)] disabled:opacity-40"
                 >
                   {question}
                 </button>
@@ -714,7 +714,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
           </div>
         ) : null}
         {tip && !studio ? (
-          <div className="mx-auto flex max-w-[560px] items-start gap-3 rounded-[16px] border border-white/25 bg-[rgba(255,250,240,0.06)] p-3 text-left text-[14px] leading-[1.4] text-paper-white/80">
+          <div className="mx-auto flex max-w-[560px] items-start gap-3 rounded-[16px] border border-white/25 bg-[rgba(255,250,240,0.06)] p-3 text-left text-[14px] leading-[1.4] text-white/80">
             <Lightbulb size={18} className="mt-0.5 shrink-0 text-white/70" aria-hidden="true" />
             <p className="flex-1">
               For a more human voice on a Mac, open System Settings → Accessibility → Spoken
@@ -729,7 +729,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
                 markTipSeen();
                 setTip(false);
               }}
-              className="shrink-0 text-paper-white/60 hover:text-paper-white"
+              className="shrink-0 text-white/60 hover:text-white"
             >
               <X size={16} />
             </button>
@@ -743,7 +743,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
               placeholder={`Say something to ${firstName}`}
               aria-label={`Message ${firstName}`}
               disabled={phase === 'ringing' || activity === 'thinking'}
-              className="min-w-0 flex-1 rounded-[50px] border border-white/35 bg-[rgba(255,250,240,0.08)] px-5 py-3 text-[17px] text-paper-white placeholder:text-paper-white/40 focus:outline-none focus-visible:border-white/70"
+              className="min-w-0 flex-1 rounded-[50px] border border-white/35 bg-[rgba(255,250,240,0.08)] px-5 py-3 text-[17px] text-white placeholder:text-white/40 focus:outline-none focus-visible:border-white/70"
             />
             <button
               type="submit"
@@ -775,7 +775,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
           type="button"
           onClick={hangUp}
           aria-label="Hang up"
-          className="flex h-16 w-16 items-center justify-center rounded-full bg-[#a63a2a] text-paper-white shadow-[0_8px_24px_-8px_rgba(166,58,42,0.8)] hover:brightness-110"
+          className="flex h-16 w-16 items-center justify-center rounded-full bg-[#a63a2a] text-white shadow-[0_8px_24px_-8px_rgba(166,58,42,0.8)] hover:brightness-110"
         >
           <PhoneOff size={24} />
         </button>

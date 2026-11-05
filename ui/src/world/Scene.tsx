@@ -654,7 +654,7 @@ export function Scene({ kind, className }: SceneProps) {
     <svg
       viewBox="0 0 1200 420"
       preserveAspectRatio="xMidYMid slice"
-      className={className}
+      className={`scene-art ${className ?? ''}`}
       aria-hidden="true"
       focusable="false"
     >

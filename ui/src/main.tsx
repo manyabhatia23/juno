@@ -22,6 +22,10 @@ import '@fontsource/cormorant-garamond/400-italic.css';
 
 import './styles/tokens.css';
 import App from './App';
+import { applyInitialTheme } from './world/theme';
+
+// Set light or dark before the first paint so the page never flashes.
+applyInitialTheme();
 
 const queryClient = new QueryClient({
   defaultOptions: {

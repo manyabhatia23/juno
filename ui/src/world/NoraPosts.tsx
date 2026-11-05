@@ -267,7 +267,7 @@ export function PostGrid({ concepts, brand, phrases }: PostGridProps) {
   const shown = persona === 'all' ? concepts : concepts.filter((c) => c.persona_id === persona);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="force-light flex flex-col gap-5">
       <header className="flex w-full max-w-[880px] flex-wrap items-center gap-5 rounded-[14px] bg-paper-white p-5 shadow-hairline">
         <Avatar brand={brand} size={64} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -836,7 +836,7 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
         aria-modal="true"
         aria-label={`${FORMAT_LABEL[concept.format] ?? 'Post'}: ${concept.hook}`}
         data-post-viewer
-        className="flex max-h-full w-full max-w-[920px] flex-col overflow-hidden rounded-[18px] bg-paper-white shadow-2xl md:flex-row"
+        className="force-light flex max-h-full w-full max-w-[920px] flex-col overflow-hidden rounded-[18px] bg-paper-white shadow-2xl md:flex-row"
       >
         <div className={cn('flex items-center justify-center bg-ink-black md:w-[56%]', format === 'reel' && 'md:w-[46%]')}>
           <div className="w-full">{media}</div>

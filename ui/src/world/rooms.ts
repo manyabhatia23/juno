@@ -16,6 +16,8 @@ export interface Room {
   name: string;
   agent: string;
   role: string;
+  /** What the room is for, in one word, for the nav and eyebrows. */
+  label: string;
   /** One line the agent says when you walk in. */
   greeting: string;
   /** What the room is for, in a sentence, for the atrium doors. */
@@ -35,6 +37,7 @@ export const ROOMS: Room[] = [
     name: "Juno's Atrium",
     agent: 'Juno',
     role: 'Coordinator',
+    label: 'Home',
     greeting: 'Welcome in. Tell me what you need, and I will send you to the right hands.',
     purpose: 'Your project at a glance, and the place to set the agents to work.',
     emblem: Crown,
@@ -51,6 +54,7 @@ export const ROOMS: Room[] = [
     name: "Athena's Library",
     agent: 'Athena',
     role: 'Investigator',
+    label: 'Research',
     greeting: 'Every claim on these shelves has a source. Here it is as a presentation.',
     purpose: 'The research as a presentation with charts, plus studies and social listening.',
     emblem: BookOpen,
@@ -58,8 +62,9 @@ export const ROOMS: Room[] = [
       { label: 'Presentation', to: '/brief' },
       { label: 'Studies', to: '/studies' },
       { label: 'Pulse', to: '/pulse' },
+      { label: 'Sources', to: '/sources' },
     ],
-    prefixes: ['/brief', '/studies', '/pulse'],
+    prefixes: ['/brief', '/studies', '/pulse', '/sources'],
     awake: true,
   },
   {
@@ -68,6 +73,7 @@ export const ROOMS: Room[] = [
     // A place, not an agent: the square where the personas gather.
     agent: 'Agora',
     role: 'Your customers',
+    label: 'Customers',
     greeting: 'Your customers are gathered here. Sit with one, or put a question to them all.',
     purpose: 'Meet the personas, talk to them, and hold a round table or reaction wall.',
     emblem: Users,
@@ -83,6 +89,7 @@ export const ROOMS: Room[] = [
     name: "Nora's Scriptorium",
     agent: 'Nora',
     role: 'Storyteller',
+    label: 'Content',
     greeting: 'I only write in your customers’ own words. Here is what I have collected.',
     purpose: 'The language bank of real customer phrases, and Instagram concepts built from it.',
     emblem: Feather,
@@ -95,6 +102,7 @@ export const ROOMS: Room[] = [
     name: "Vera's Observatory",
     agent: 'Vera',
     role: 'Evaluator',
+    label: 'Testing',
     greeting: 'Bring me two ideas and I will tell you which one the people would choose.',
     purpose: 'A/B tests across the panel, scored in code, with a readiness verdict.',
     emblem: Telescope,
@@ -107,6 +115,7 @@ export const ROOMS: Room[] = [
     name: "Cleo's Archive",
     agent: 'Cleo',
     role: 'Analyst',
+    label: 'Reports',
     greeting: 'I bind the finished work for the client: a deck to present, documents to send.',
     purpose: 'The research as a PowerPoint deck, the brief and frameworks as Word documents.',
     emblem: Archive,
