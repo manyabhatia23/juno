@@ -1,7 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { roomFor, ROOMS } from '../../world/rooms';
-import { AgentSeal } from '../../world/AgentSeal';
 import { useActiveProject } from '../../world/JunoDesk';
 import { JunoLogo } from '../../world/JunoLogo';
 import { ThemeToggle } from '../../world/theme';
@@ -45,8 +44,7 @@ export function NavCapsule() {
                   !room.awake && !active && 'opacity-60',
                 )}
               >
-                <AgentSeal room={room} size={20} />
-                <span className="hidden sm:inline">{room.label}</span>
+                <span>{room.label}</span>
               </NavLink>
             </li>
           );
