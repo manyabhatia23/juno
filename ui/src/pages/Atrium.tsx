@@ -15,10 +15,8 @@ import {
   AskJuno,
   CompanyChips,
   CompanySearch,
-  NeedsPanel,
   ResearchProgress,
   useActiveProject,
-  useNeeds,
 } from '../world/JunoDesk';
 import { gsap, Marquee, MOTION_OK, SplitTitle } from '../world/motion';
 import { ROOMS, type Room, type SceneKind } from '../world/rooms';
@@ -111,7 +109,8 @@ function Door({
 function Council({ guide }: { guide: SceneKind | null }) {
   return (
     <ul className="flex flex-wrap items-end justify-center gap-4 md:gap-6">
-      {ROOMS.map((room, i) => (
+      {/* The agents only; the Agora is the square where the personas sit. */}
+      {ROOMS.filter((room) => room.id !== 'agora').map((room, i) => (
         <li key={room.id} className="flex flex-col items-center gap-1.5">
           {/* Stagger the bob so the council breathes rather than marches. */}
           <span className="agent-float" style={{ animationDelay: `${i * 0.4}s` }}>
@@ -188,28 +187,28 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
   return (
     <section ref={ref} className="relative overflow-hidden rounded-[18px] shadow-glow">
       <div data-scene className="absolute inset-0 origin-[70%_60%]">
-        <Scene kind="atrium" className="h-full w-full" />
+        <Scene kind="atrium" className="h-full w-full opacity-45 [filter:grayscale(0.5)_contrast(0.75)]" />
       </div>
       <div
-        className="absolute inset-0 bg-[linear-gradient(180deg,rgba(22,21,19,0.05)_0%,rgba(22,21,19,0.15)_40%,rgba(22,21,19,0.78)_100%)]"
+        className="absolute inset-0 bg-[linear-gradient(180deg,rgba(246,244,239,0.55)_0%,rgba(246,244,239,0.25)_45%,rgba(22,21,19,0.72)_100%)]"
         aria-hidden="true"
       />
       <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
         <div data-copy className="flex max-w-[640px] flex-col gap-4">
           <span data-rise className="text-[12px] font-medium tracking-[0.04em] text-ink-black/70 uppercase">
-            {returning ? 'Welcome back' : 'Welcome to the Agora'}
+            {returning ? 'Welcome back' : 'Welcome'}
           </span>
           <SplitTitle
-            text={title}
+            text="Research your market, then talk to it."
             delay={0.2}
-            className="font-display text-[44px] leading-[1.05] text-ink-black md:text-[60px]"
+            className="font-display text-[40px] leading-[1.08] text-ink-black md:text-[56px]"
           />
           <p data-rise className="max-w-[540px] text-[21px] italic leading-[1.35] text-ink-black/80">
             {!company
               ? '“I’m Juno. Name any company and the team gets to work: research, customers, ideas, and something you can present.”'
               : researching
                 ? `“We’re still researching ${title}. Walk the rooms meanwhile; they fill in as each of us finishes.”`
-                : `“Your ${title} research is ready. Ask away.”`}
+                : `“You’re working on ${title}. Ask away, or name another company.”`}
           </p>
           <div data-rise className="flex flex-col gap-3 pt-1">
             {company && !researching && !newCompany ? <AskJuno company={title} onGo={onGo} /> : null}
@@ -287,7 +286,6 @@ export default function Atrium() {
   const status = useStatus().data;
   const notes = useDoorNotes();
   const { projects, active } = useActiveProject();
-  const { suggested } = useNeeds();
   const [leaving, setLeaving] = useState<SceneKind | null>(null);
 
   const company = status?.company ?? null;
@@ -318,7 +316,7 @@ export default function Atrium() {
           <span className="text-[12px] font-medium tracking-[0.04em] text-paper-white/80 uppercase">
             The council
           </span>
-          <Council guide={suggested} />
+          <Council guide={null} />
         </div>
       </Hero>
 
@@ -341,7 +339,6 @@ export default function Atrium() {
         </div>
       ) : null}
       {active ? <ResearchProgress project={active} /> : null}
-      {company ? <NeedsPanel onGo={enter} /> : null}
 
       {/* GSAP wraps a pinned element in a spacer; this wrapper keeps that
           spacer out of React's way when sibling sections mount later. */}
@@ -373,7 +370,7 @@ export default function Atrium() {
               room={room}
               index={i}
               note={notes[room.id]}
-              isGuide={room.id === suggested}
+              isGuide={false}
               leaving={leaving === room.id}
               onEnter={() => enter(room)}
             />

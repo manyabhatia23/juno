@@ -16,6 +16,7 @@ import {
 import { usePersona, useChat, useSavedChat } from '../lib/queries';
 import type { ChatResponse, ChatTurn, Persona } from '../lib/api';
 import { PersonaCall } from '../world/PersonaCall';
+import { PersonaPortrait } from '../world/PersonaPortrait';
 
 // How many evidence chips to show under a reply before collapsing to "+N".
 const MAX_EVIDENCE_CHIPS = 6;
@@ -86,7 +87,7 @@ function HeaderCard({ persona, onCall }: { persona: Persona; onCall: () => void 
   if (persona.segment_name) meta.push(persona.segment_name);
   return (
     <Card radius={26} className="flex items-start gap-4">
-      <AvatarDisc name={persona.name} size="lg" />
+      <PersonaPortrait persona={persona} size={64} />
       <div className="flex flex-col gap-2">
         <span className="text-[18px] font-semibold leading-[1.2] tracking-[-0.36px] text-ink-black">
           {persona.name}

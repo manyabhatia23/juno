@@ -213,7 +213,13 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
 
 function TitleSlide({ slide }: { slide: DeckSlide }) {
   return (
-    <div className="flex h-full flex-col justify-between bg-ink-black p-8 text-paper-white md:p-14">
+    <div className="relative flex h-full flex-col justify-between bg-ink-black p-8 text-paper-white md:p-14">
+      {/* The company's own colour, read from its website, marks the cover. */}
+      <span
+        className="absolute top-0 left-0 h-full w-2"
+        style={{ background: 'var(--color-brand, var(--color-signal-blue))' }}
+        aria-hidden="true"
+      />
       <span className="text-[12px] font-medium tracking-[0.06em] text-paper-white/60 uppercase">Market research · prepared by Athena</span>
       <div className="flex flex-col gap-3">
         <h2 className="font-display text-[48px] leading-none text-paper-white md:text-[76px]">{slide.title}</h2>
@@ -309,7 +315,7 @@ export function DeckViewer({ deck }: { deck: Deck }) {
         </div>
       </div>
 
-      <div id="deck-stage" className="relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
+      <div id="deck-stage" className="brand-scope relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
         <div key={slide.number} className="room-enter aspect-auto md:aspect-video">
           <Slide slide={slide} company={deck.company ?? ''} total={total} />
         </div>

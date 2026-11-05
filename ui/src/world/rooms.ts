@@ -65,8 +65,9 @@ export const ROOMS: Room[] = [
   {
     id: 'agora',
     name: 'The Agora',
+    // A place, not an agent: the square where the personas gather.
     agent: 'Agora',
-    role: 'The people',
+    role: 'Your customers',
     greeting: 'Your customers are gathered here. Sit with one, or put a question to them all.',
     purpose: 'Meet the personas, talk to them, and hold a round table or reaction wall.',
     emblem: Users,
