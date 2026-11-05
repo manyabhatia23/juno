@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDown, DoorOpen } from 'lucide-react';
 import { PageShell } from '../components/ui';
 import { cn } from '../lib/cn';
@@ -90,7 +90,7 @@ function Door({
       </div>
       <div className="flex flex-1 flex-col items-center gap-2 px-6 pt-3 pb-7 text-center">
         <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
-          {room.agent} · {room.role}
+          {room.id === 'agora' ? 'The Agora' : room.agent} · {room.label}
           {isGuide ? ' · suggested' : ''}
         </span>
         <h3 className="font-display text-[22px] leading-[1.2] text-ink-black">
@@ -114,14 +114,11 @@ function Council({ guide }: { guide: SceneKind | null }) {
         <li key={room.id} className="flex flex-col items-center gap-1.5">
           {/* Stagger the bob so the council breathes rather than marches. */}
           <span className="agent-float" style={{ animationDelay: `${i * 0.4}s` }}>
-            <AgentSeal room={room} size={room.id === guide ? 58 : 48} />
+            <AgentSeal room={room} size={room.id === guide ? 64 : 56} inverse />
           </span>
-          <span className="text-[12px] font-medium tracking-[0.04em] text-paper-white uppercase">
-            {room.agent}
-          </span>
-          <span className="text-[13px] italic text-paper-white/75">
-            {room.awake ? room.role : 'asleep'}
-          </span>
+          {/* Fixed white: the council sits on the hero's dark foot in both themes. */}
+          <span className="text-[13px] font-semibold text-white">{room.agent}</span>
+          <span className="text-[12px] text-white/75">{room.label}</span>
         </li>
       ))}
     </ul>
@@ -185,39 +182,39 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
     return () => mm.revert();
   }, []);
   return (
-    <section ref={ref} className="relative overflow-hidden rounded-[18px] shadow-glow">
+    <section ref={ref} className="relative overflow-hidden rounded-[18px] bg-[radial-gradient(120%_90%_at_75%_0%,#21436e_0%,#12284a_45%,#0b1a33_100%)] shadow-glow">
       <div data-scene className="absolute inset-0 origin-[70%_60%]">
-        <Scene kind="atrium" className="h-full w-full opacity-45 [filter:grayscale(0.5)_contrast(0.75)]" />
+        <Scene kind="atrium" className="h-full w-full opacity-25 [filter:invert(1)_grayscale(1)]" />
       </div>
       <div
-        className="absolute inset-0 bg-[linear-gradient(180deg,rgba(246,244,239,0.55)_0%,rgba(246,244,239,0.25)_45%,rgba(22,21,19,0.72)_100%)]"
+        className="absolute inset-0 bg-[linear-gradient(180deg,rgba(13,30,56,0.35)_0%,rgba(13,30,56,0.15)_45%,rgba(8,18,34,0.85)_100%)]"
         aria-hidden="true"
       />
       <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
         <div data-copy className="flex max-w-[640px] flex-col gap-4">
-          <span data-rise className="text-[12px] font-medium tracking-[0.04em] text-ink-black/70 uppercase">
+          <span data-rise className="text-[12px] font-medium tracking-[0.08em] text-[#e6d9bf] uppercase">
             {returning ? 'Welcome back' : 'Welcome'}
           </span>
           <SplitTitle
-            text="Research your market, then talk to it."
+            text="Your whole marketing team, working together."
             delay={0.2}
-            className="font-display text-[40px] leading-[1.08] text-ink-black md:text-[56px]"
+            className="font-display text-[40px] leading-[1.08] text-white md:text-[56px]"
           />
-          <p data-rise className="max-w-[540px] text-[21px] italic leading-[1.35] text-ink-black/80">
+          <p data-rise className="max-w-[560px] text-[20px] leading-[1.4] text-white/80">
             {!company
               ? '“I’m Juno. Name any company and the team gets to work: research, customers, ideas, and something you can present.”'
               : researching
                 ? `“We’re still researching ${title}. Walk the rooms meanwhile; they fill in as each of us finishes.”`
-                : `“You’re working on ${title}. Ask away, or name another company.”`}
+                : `“The team has researched ${title}. Ask me anything about it.”`}
           </p>
           <div data-rise className="flex flex-col gap-3 pt-1">
             {company && !researching && !newCompany ? <AskJuno company={title} onGo={onGo} /> : null}
-            {!company || newCompany ? <CompanySearch /> : null}
+            {!company || newCompany ? <CompanySearch dark /> : null}
             {company ? (
               <button
                 type="button"
                 onClick={() => setNewCompany((v) => !v)}
-                className="w-fit rounded-[8px] bg-paper-white/80 px-3 py-1 text-[14px] text-graphite hover:text-ink-black"
+                className="w-fit rounded-[8px] bg-white/10 px-3 py-1 text-[14px] text-white/85 hover:bg-white/20"
               >
                 {newCompany ? `Back to ${title}` : 'Study another company'}
               </button>
@@ -226,10 +223,16 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
           <div data-rise className="flex flex-wrap items-center gap-3">
             <a
               href="#doors"
-              className="inline-flex items-center gap-2 rounded-[10px] bg-paper-white/90 px-4 py-2.5 text-[14px] font-medium text-ink-black shadow-hairline hover:bg-paper-white"
+              className="inline-flex items-center gap-2 rounded-[10px] border border-white/25 px-4 py-2.5 text-[14px] font-medium text-white hover:bg-white/10"
             >
               Walk the rooms <ArrowDown size={14} aria-hidden="true" />
             </a>
+            <Link
+              to="/sources"
+              className="inline-flex items-center gap-2 rounded-[10px] border border-white/25 px-4 py-2.5 text-[14px] font-medium text-white hover:bg-white/10"
+            >
+              Add your own files and links
+            </Link>
           </div>
         </div>
         {children}

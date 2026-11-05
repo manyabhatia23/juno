@@ -10,11 +10,14 @@ import { CalibrationBadges } from '../components/ui';
 import { cn } from '../lib/cn';
 import type { Persona, PersonaSummary } from '../lib/api';
 import { usePersona } from '../lib/queries';
-import { genderOf, Hair, hash, INK, lookFor, type Look, type Prop } from './personaLook';
+import { genderOf, hash, lookFor, type Look, type Prop } from './personaLook';
+import { ToyHead, ToySeated } from './toyFigure';
 
 const W = 1200;
 const H = 480;
-const PAPER = '#efebe3';
+const PAPER = '#f1ede6';
+// Soft line colour for the square itself, so the toy figures stand out.
+const LINE = '#b8b0a2';
 
 // Where people can sit: three tiers of steps and two benches, front to back.
 // Where people can sit: on the step edges (legs over the riser below) and on
@@ -40,39 +43,47 @@ function PropShape({ prop }: { prop: Prop }) {
     case 'laptop':
       return (
         <g>
-          <rect x="-16" y="-14" width="32" height="20" rx="2" fill="#d9d5cc" stroke={INK} strokeWidth="1" transform="skewX(-8)" />
-          <rect x="-19" y="5" width="38" height="4" rx="1.5" fill="#c4bfb4" stroke={INK} strokeWidth="1" />
-          <circle cx="0" cy="-4" r="2" fill="#fff" opacity="0.7" />
+          <rect x="-17" y="-16" width="34" height="21" rx="4" fill="#c9ced6" transform="skewX(-8)" />
+          <rect x="-14" y="-13" width="27" height="15" rx="2.5" fill="#24466b" transform="skewX(-8)" />
+          <rect x="-20" y="4" width="40" height="6" rx="3" fill="#aeb4be" />
         </g>
       );
     case 'cup':
       return (
-        <g transform="translate(13 -4)">
-          <path d="M-5 -8 L5 -8 L4 4 L-4 4 Z" fill="#f4f1ea" stroke={INK} strokeWidth="1" />
-          <rect x="-5.5" y="-9.5" width="11" height="3" rx="1" fill="#7a5a44" stroke={INK} strokeWidth="0.8" />
+        <g transform="translate(13 -6)">
+          <rect x="-6" y="-9" width="12" height="14" rx="3.5" fill="#f4f1ea" />
+          <rect x="-6" y="-3" width="12" height="4" fill="#3f6ea5" />
+          <rect x="-6.5" y="-11" width="13" height="4" rx="2" fill="#7a5a44" />
         </g>
       );
     case 'phone':
-      return <rect x="6" y="-14" width="8" height="13" rx="1.6" fill="#33363d" stroke={INK} strokeWidth="1" />;
+      return (
+        <g>
+          <rect x="5" y="-17" width="10" height="16" rx="3" fill="#2f3a48" />
+          <rect x="6.6" y="-15" width="6.8" height="11" rx="1.6" fill="#7d9bb8" />
+        </g>
+      );
     case 'book':
       return (
         <g>
-          <path d="M-14 -6 L0 -2 L14 -6 L14 4 L0 8 L-14 4 Z" fill="#f4efe4" stroke={INK} strokeWidth="1" />
-          <line x1="0" y1="-2" x2="0" y2="8" stroke={INK} strokeWidth="0.8" />
+          <path d="M-15 -8 Q-7 -11 0 -5 Q7 -11 15 -8 L15 5 Q7 2 0 8 Q-7 2 -15 5 Z" fill="#f4efe4" />
+          <path d="M0 -5 L0 8" stroke="#d9cdb4" strokeWidth="1.6" />
+          <path d="M-15 5 Q-7 2 0 8 Q7 2 15 5 L15 7.5 Q7 4.5 0 10.5 Q-7 4.5 -15 7.5 Z" fill="#24466b" />
         </g>
       );
     case 'tools':
       return (
         <g transform="translate(34 30)">
-          <rect x="-12" y="-10" width="24" height="14" rx="2" fill="#a0583a" stroke={INK} strokeWidth="1" />
-          <path d="M-6 -10 Q0 -17 6 -10" fill="none" stroke={INK} strokeWidth="1.4" />
+          <rect x="-13" y="-10" width="26" height="15" rx="4" fill="#b5634b" />
+          <rect x="-13" y="-4" width="26" height="3" fill="#8f4a36" />
+          <path d="M-6 -10 Q0 -18 6 -10" fill="none" stroke="#5a3a2c" strokeWidth="2.4" strokeLinecap="round" />
         </g>
       );
     default:
       return (
         <g transform="translate(-34 30)">
-          <path d="M-11 -8 L11 -8 L13 6 L-13 6 Z" fill="#c9b48a" stroke={INK} strokeWidth="1" />
-          <path d="M-5 -8 Q0 -16 5 -8" fill="none" stroke={INK} strokeWidth="1.2" />
+          <path d="M-11 -8 L11 -8 L13 7 Q13 9 11 9 L-11 9 Q-13 9 -13 7 Z" fill="#d9c9a8" />
+          <path d="M-5 -8 Q0 -17 5 -8" fill="none" stroke="#8c7b62" strokeWidth="2.2" strokeLinecap="round" />
         </g>
       );
   }
@@ -81,73 +92,21 @@ function PropShape({ prop }: { prop: Prop }) {
 /** One seated figure, drawn around its seat point (0,0 = where they sit). */
 function Figure({ look, index, ledge }: { look: Look; index: number; ledge: boolean }) {
   const handsOnLap = look.prop === 'laptop' || look.prop === 'book';
+  const toy = { ...look, shirt: '#f6f3ec' };
   return (
     <g className="agora-figure" style={{ animationDelay: `${(index * 0.7) % 4}s` }}>
-      <ellipse cx="0" cy="44" rx="30" ry="5" fill={INK} opacity="0.12" />
-      {/* The ledge they sit on: its top edge at hip height, its face behind the shins. */}
+      <ellipse cx="0" cy="45" rx="26" ry="4.5" fill="#1b2f4b" opacity="0.12" />
+      {/* The ledge they sit on: its top at hip height, its face behind the shins. */}
       {ledge ? (
         <>
-          <rect x="-34" y="-2" width="68" height="44" fill="#e6e0d4" stroke={INK} strokeWidth="0.9" />
-          <rect x="-34" y="4" width="68" height="38" fill="url(#ag-hl)" opacity="0.55" />
-          <line x1="-34" y1="4" x2="34" y2="4" stroke={INK} strokeWidth="0.6" opacity="0.5" />
+          <rect x="-34" y="-2" width="68" height="44" rx="4" fill="#e4ddd0" />
+          <rect x="-34" y="-2" width="68" height="5" rx="2.5" fill="#efe9de" />
         </>
       ) : null}
-      {/* Lower legs and shoes hang from the step edge. */}
-      <g stroke={INK} strokeWidth="1">
-        <rect x="-15" y="4" width="12" height="36" rx="5" fill={look.trousers} />
-        <rect x="3" y="4" width="12" height="36" rx="5" fill={look.trousers} />
-        <path d="M-17 40 Q-9 34 -2 40 L-2 44 L-17 44 Z" fill="#2b2a2a" />
-        <path d="M2 40 Q9 34 17 40 L17 44 L2 44 Z" fill="#2b2a2a" />
-        {/* Thighs, seen from the front. */}
-        <rect x="-18" y="-8" width="36" height="14" rx="6" fill={look.trousers} />
-        <path d="M-16 5 Q-9 10 -2 5 M2 5 Q9 10 16 5" fill="none" opacity="0.5" />
-      </g>
       <g className="agora-breathe" style={{ animationDelay: `${(index * 0.9) % 4}s` }}>
-        {/* Torso and arms. */}
-        <path
-          d="M-17 -6 Q-19 -40 -9 -48 L9 -48 Q19 -40 17 -6 Z"
-          fill={look.clothes}
-          stroke={INK}
-          strokeWidth="1.1"
-        />
-        <path d="M-6 -48 L0 -40 L6 -48" fill="none" stroke={INK} strokeWidth="0.9" opacity="0.6" />
-        <path
-          d={handsOnLap ? 'M-16 -40 Q-24 -18 -8 -6' : 'M-16 -40 Q-24 -16 -14 -4'}
-          fill="none"
-          stroke={look.clothes}
-          strokeWidth="9"
-          strokeLinecap="round"
-        />
-        <path
-          d={handsOnLap ? 'M16 -40 Q24 -18 8 -6' : 'M16 -40 Q24 -18 12 -8'}
-          fill="none"
-          stroke={look.clothes}
-          strokeWidth="9"
-          strokeLinecap="round"
-        />
-        <path
-          d={handsOnLap ? 'M-16 -40 Q-24 -18 -8 -6' : 'M-16 -40 Q-24 -16 -14 -4'}
-          fill="none"
-          stroke={INK}
-          strokeWidth="0.8"
-          opacity="0.35"
-        />
-        <circle cx={handsOnLap ? -8 : -14} cy={handsOnLap ? -6 : -4} r="4" fill={look.skin} stroke={INK} strokeWidth="0.9" />
-        <circle cx={handsOnLap ? 8 : 12} cy={handsOnLap ? -6 : -8} r="4" fill={look.skin} stroke={INK} strokeWidth="0.9" />
-        <PropShape prop={look.prop} />
-        {/* Neck and head. */}
-        <rect x="-4" y="-55" width="8" height="9" fill={look.skin} stroke={INK} strokeWidth="0.9" />
+        <ToySeated look={toy} handsOnLap={handsOnLap} prop={<PropShape prop={look.prop} />} />
         <g className="agora-head" style={{ animationDelay: `${(index * 2.3) % 9}s` }}>
-          {look.style === 'long' ? <Hair style="long" colour={look.hair} /> : null}
-          <ellipse cx="0" cy="-66" rx="13" ry="14" fill={look.skin} stroke={INK} strokeWidth="1.1" />
-          {look.style !== 'long' ? <Hair style={look.style} colour={look.hair} /> : (
-            <path d="M-14 -68 Q0 -86 14 -68 Q8 -76 0 -75 Q-8 -76 -14 -68 Z" fill={look.hair} stroke={INK} strokeWidth="1" />
-          )}
-          <circle cx="-4.5" cy="-65" r="1.3" fill={INK} />
-          <circle cx="4.5" cy="-65" r="1.3" fill={INK} />
-          <path d="M-3.5 -58.5 Q0 -56 3.5 -58.5" fill="none" stroke={INK} strokeWidth="1" strokeLinecap="round" />
-          <circle cx="-8" cy="-60" r="2.4" fill="#d9846b" opacity="0.18" />
-          <circle cx="8" cy="-60" r="2.4" fill="#d9846b" opacity="0.18" />
+          <ToyHead look={toy} />
         </g>
       </g>
     </g>
@@ -161,23 +120,23 @@ function Backdrop() {
     <g>
       <defs>
         <pattern id="ag-hl" width="6" height="6" patternUnits="userSpaceOnUse">
-          <line x1="0" y1="3" x2="6" y2="3" stroke={INK} strokeWidth="0.5" />
+          <line x1="0" y1="3" x2="6" y2="3" stroke={LINE} strokeWidth="0.5" />
         </pattern>
         <pattern id="ag-dm" width="3.4" height="3.4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-          <line x1="0" y1="1.7" x2="3.4" y2="1.7" stroke={INK} strokeWidth="0.6" />
+          <line x1="0" y1="1.7" x2="3.4" y2="1.7" stroke={LINE} strokeWidth="0.6" />
         </pattern>
         <pattern id="ag-vm" width="3.6" height="3.6" patternUnits="userSpaceOnUse" patternTransform="rotate(90)">
-          <line x1="0" y1="1.8" x2="3.6" y2="1.8" stroke={INK} strokeWidth="0.6" />
+          <line x1="0" y1="1.8" x2="3.6" y2="1.8" stroke={LINE} strokeWidth="0.6" />
         </pattern>
         <pattern id="ag-sl" width="7" height="7" patternUnits="userSpaceOnUse">
-          <circle cx="1.5" cy="1.5" r="0.6" fill={INK} />
-          <circle cx="5" cy="4.8" r="0.5" fill={INK} />
+          <circle cx="1.5" cy="1.5" r="0.6" fill={LINE} />
+          <circle cx="5" cy="4.8" r="0.5" fill={LINE} />
         </pattern>
       </defs>
       <rect width={W} height={H} fill={PAPER} />
-      <rect width={W} height="220" fill="url(#ag-hl)" opacity="0.18" />
+      
       {/* Colonnade across the back of the square. */}
-      <g stroke={INK} strokeWidth="1" opacity="0.55">
+      <g stroke={LINE} strokeWidth="1" opacity="0.55">
         <rect x="60" y="96" width="1080" height="16" fill={PAPER} />
         <rect x="60" y="86" width="1080" height="10" fill="url(#ag-hl)" />
         {Array.from({ length: 19 }, (_, i) => {
@@ -194,7 +153,7 @@ function Backdrop() {
         <rect x="40" y="242" width="1120" height="10" fill={PAPER} />
       </g>
       {/* A plane tree on the left. */}
-      <g stroke={INK} strokeWidth="1">
+      <g stroke={LINE} strokeWidth="1">
         <path d="M118 330 L124 222 L134 222 L140 330 Z" fill="url(#ag-vm)" />
         <path
           d="M60 210 Q50 160 92 150 Q100 110 146 120 Q190 104 206 148 Q240 158 226 200 Q236 236 192 238 Q160 256 128 240 Q84 250 70 230 Q48 228 60 210 Z"
@@ -208,7 +167,7 @@ function Backdrop() {
         />
       </g>
       {/* A fountain behind the steps. */}
-      <g stroke={INK} strokeWidth="1">
+      <g stroke={LINE} strokeWidth="1">
         <ellipse cx="1040" cy="282" rx="70" ry="14" fill={PAPER} />
         <path d="M970 282 L974 300 Q1040 316 1106 300 L1110 282" fill="url(#ag-hl)" />
         <rect x="1034" y="236" width="12" height="46" fill={PAPER} />
@@ -222,7 +181,7 @@ function Backdrop() {
         { y: 360, h: 26 },
         { y: 412, h: 30 },
       ].map((step) => (
-        <g key={step.y} stroke={INK} strokeWidth="1">
+        <g key={step.y} stroke={LINE} strokeWidth="1">
           <rect x="0" y={step.y} width={W} height={step.h} fill={PAPER} />
           <rect x="0" y={step.y + step.h} width={W} height="8" fill="url(#ag-hl)" />
           {Array.from({ length: 12 }, (_, i) => (
@@ -230,10 +189,10 @@ function Backdrop() {
           ))}
         </g>
       ))}
-      <rect x="0" y="450" width={W} height="30" fill="url(#ag-dm)" opacity="0.3" />
+      
       {/* Two benches at the sides. */}
       {[150, 1070].map((x) => (
-        <g key={x} stroke={INK} strokeWidth="1">
+        <g key={x} stroke={LINE} strokeWidth="1">
           <rect x={x - 46} y="392" width="92" height="9" rx="2" fill="#d6cdbb" />
           <rect x={x - 40} y="401" width="7" height="24" fill="#bdb29c" />
           <rect x={x + 33} y="401" width="7" height="24" fill="#bdb29c" />
@@ -512,7 +471,7 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
       <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
         <div
           ref={frame}
-          className="relative min-w-[760px] overflow-hidden rounded-[16px] ring-1 ring-black/10"
+          className="force-light relative min-w-[760px] overflow-hidden rounded-[16px] ring-1 ring-black/10"
           style={{ aspectRatio: `${W} / ${H}` }}
         >
           <style>{STYLE}</style>

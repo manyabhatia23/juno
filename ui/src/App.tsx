@@ -10,6 +10,7 @@ import { useSmoothScroll } from './world/motion';
 const Atrium = lazy(() => import('./pages/Atrium'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Scriptorium = lazy(() => import('./pages/Scriptorium'));
+const Sources = lazy(() => import('./pages/Sources'));
 const Brief = lazy(() => import('./pages/Brief'));
 const Personas = lazy(() => import('./pages/Personas'));
 const PersonaChat = lazy(() => import('./pages/PersonaChat'));
@@ -42,6 +43,7 @@ export default function App() {
         <Route path="/" element={<Atrium />} />
         <Route path="/ledger" element={<Dashboard />} />
         <Route path="/scriptorium" element={<Scriptorium />} />
+        <Route path="/sources" element={<Sources />} />
         <Route path="/brief" element={<Brief />} />
         <Route path="/personas" element={<Personas />} />
         <Route path="/personas/:id" element={<PersonaChat />} />

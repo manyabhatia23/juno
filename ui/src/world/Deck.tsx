@@ -315,7 +315,7 @@ export function DeckViewer({ deck }: { deck: Deck }) {
         </div>
       </div>
 
-      <div id="deck-stage" className="brand-scope relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
+      <div id="deck-stage" className="force-light brand-scope relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
         <div key={slide.number} className="room-enter aspect-auto md:aspect-video">
           <Slide slide={slide} company={deck.company ?? ''} total={total} />
         </div>

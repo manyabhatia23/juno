@@ -1,11 +1,14 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { roomFor, ROOMS } from '../../world/rooms';
+import { AgentSeal } from '../../world/AgentSeal';
 import { useActiveProject } from '../../world/JunoDesk';
+import { JunoLogo } from '../../world/JunoLogo';
+import { ThemeToggle } from '../../world/theme';
 
 /**
- * The world map bar: one door per room, the room you stand in lit in gold, and
- * the company being studied on the right.
+ * The map bar: Juno's logo, one door per room (its agent and what it is for),
+ * the company being studied, and the light/dark switch.
  */
 export function NavCapsule() {
   const { pathname } = useLocation();
@@ -20,27 +23,18 @@ export function NavCapsule() {
         'rounded-[14px] bg-paper-white/90 px-3 py-1.5 shadow-glow backdrop-blur-md',
       )}
     >
-      <NavLink to="/" className="flex shrink-0 items-center gap-2">
-        <span
-          className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-ink-black font-wordmark text-[13px] font-semibold text-paper-white"
-          aria-hidden="true"
-        >
-          J
-        </span>
-        <span className="font-wordmark text-[15px] font-semibold tracking-[0.16em] text-ink-black">
-          JUNO
-        </span>
+      <NavLink to="/" className="flex shrink-0 items-center" aria-label="Juno home">
+        <JunoLogo />
       </NavLink>
       <span className="h-5 w-px shrink-0 bg-gilt" aria-hidden="true" />
       <ul className="flex items-center gap-1">
         {ROOMS.map((room) => {
-          const Emblem = room.emblem;
           const active = room.id === here.id;
           return (
             <li key={room.id} className="shrink-0">
               <NavLink
                 to={room.links[0].to}
-                title={`${room.name}: ${room.agent}, ${room.role}`}
+                title={room.id === 'agora' ? `The Agora: your customers` : `${room.agent}, ${room.role}: ${room.label}`}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   'flex items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 transition-colors',
@@ -51,8 +45,8 @@ export function NavCapsule() {
                   !room.awake && !active && 'opacity-60',
                 )}
               >
-                <Emblem size={14} strokeWidth={1.6} aria-hidden="true" />
-                <span className="hidden lg:inline">{room.agent}</span>
+                <AgentSeal room={room} size={20} />
+                <span className="hidden sm:inline">{room.label}</span>
               </NavLink>
             </li>
           );
@@ -73,6 +67,7 @@ export function NavCapsule() {
           </NavLink>
         </>
       ) : null}
+      <ThemeToggle />
     </nav>
   );
 }

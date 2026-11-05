@@ -7,8 +7,9 @@ export const INK = '#2b2620';
 
 const SKIN = ['#f1d3b8', '#e3b48f', '#c98e64', '#a86f48', '#8a5636', '#6b3f26', '#f5dcc4', '#b97f57'];
 const HAIR = ['#2a211c', '#3b2a1f', '#5a3b25', '#7a5232', '#1d1d24', '#8c6a3f', '#4a3424'];
-const CLOTHES = ['#5b6f8a', '#7a8b6a', '#9a6b5b', '#6a5e7a', '#4f6b6b', '#8a7a5a', '#5a6a7a', '#7a5a6a'];
-const TROUSERS = ['#3c4250', '#4a4038', '#2f3a3a', '#53504a', '#36384a'];
+// Clothes sit in the app's navy / blue / white / beige family, with a few warm accents.
+const CLOTHES = ['#24466b', '#3f6ea5', '#d9c9a8', '#7d9bb8', '#b5634b', '#6f8f72', '#e9e4da', '#c98b3c'];
+const TROUSERS = ['#1b2f4b', '#3a4150', '#8c7b62', '#2f3a48', '#4d5a6b'];
 
 export function hash(text: string): number {
   let h = 2166136261;

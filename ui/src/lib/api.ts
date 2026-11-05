@@ -438,6 +438,37 @@ export interface Concept {
   created_at: string;
 }
 
+// The project's sources (GET /sources) and adding your own.
+export interface SourceItem {
+  id: string;
+  title: string;
+  source_type: string;
+  url: string | null;
+  domain: string | null;
+  tier: string;
+  captured_at: string;
+  snippet: string;
+}
+
+export interface SourceList {
+  total: number;
+  accepts: string[];
+  items: SourceItem[];
+}
+
+export interface UploadResult {
+  files: { file: string; added: number; parsed?: number; error?: string }[];
+  total: number;
+}
+
+export interface LinkResult {
+  url: string;
+  title: string;
+  added: number;
+  parts: number;
+  total: number;
+}
+
 // Cleo's report on the persona interviews (GET/POST /persona-report).
 export interface PersonaReport {
   company: string;
@@ -703,6 +734,15 @@ export const api = {
   getBrand: (): Promise<Brand> => get<Brand>('/brand'),
   ask: (question: string): Promise<JunoAnswer> => post<JunoAnswer>('/ask', { question }),
   getCollabs: (): Promise<Collabs> => get<Collabs>('/collabs'),
+  listSources: (): Promise<SourceList> => get<SourceList>('/sources'),
+  addLink: (url: string): Promise<LinkResult> => post<LinkResult>('/sources/link', { url }),
+  uploadSources: async (files: File[]): Promise<UploadResult> => {
+    const form = new FormData();
+    files.forEach((file) => form.append('files', file));
+    const res = await fetch(`${BASE}/sources/upload`, { method: 'POST', body: form });
+    if (!res.ok) return parseError(res);
+    return (await res.json()) as UploadResult;
+  },
   getPersonaReport: (): Promise<PersonaReportState> => get<PersonaReportState>('/persona-report'),
   draftPersonaReport: (): Promise<PersonaReport> => post<PersonaReport>('/persona-report', {}),
   draftCollabs: (): Promise<Collabs> => post<Collabs>('/collabs', {}),

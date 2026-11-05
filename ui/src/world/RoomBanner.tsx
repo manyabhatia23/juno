@@ -45,18 +45,18 @@ export function RoomBanner({ room }: { room: Room }) {
         <div className="flex items-center gap-3.5">
           <AgentSeal room={room} size={44} inverse />
           <div className="flex flex-col gap-1">
-            <span className="text-[12px] font-medium tracking-[0.02em] text-paper-white/70">
-              {room.agent} · {room.role}
+            <span className="text-[12px] font-medium tracking-[0.02em] text-white/70">
+              {room.id === 'agora' ? 'The Agora' : room.agent} · {room.label}
               {room.awake ? '' : ' · still being built'}
             </span>
             <SplitTitle
               text={room.name}
               delay={0.15}
-              className="font-display text-[28px] leading-[1.1] text-paper-white md:text-[36px]"
+              className="font-display text-[28px] leading-[1.1] text-white md:text-[36px]"
             />
           </div>
         </div>
-        <p data-rise className="max-w-[560px] text-[17px] italic leading-[1.4] text-paper-white/85">
+        <p data-rise className="max-w-[560px] text-[17px] italic leading-[1.4] text-white/85">
           “{room.greeting}”
         </p>
         {room.links.length > 1 ? (
@@ -71,7 +71,7 @@ export function RoomBanner({ room }: { room: Room }) {
                     'rounded-[9px] px-3 py-1.5 text-[13px] font-medium transition-colors',
                     isActive
                       ? 'bg-paper-white text-ink-black'
-                      : 'bg-paper-white/10 text-paper-white hover:bg-paper-white/20',
+                      : 'bg-paper-white/10 text-white hover:bg-paper-white/20',
                   )
                 }
               >

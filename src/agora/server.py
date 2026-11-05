@@ -46,6 +46,7 @@ from agora.pipeline.panel import reaction_wall, round_table
 from agora.pipeline.persona_report import draft_report, load_report, persona_transcripts
 from agora.pipeline.readiness import readiness_label, readiness_tier
 from agora.sources.summary import persona_evidence_summary
+from agora.sources_api import register_source_routes
 from agora.store.ab_tests import ABTest, ABTestStore
 from agora.store.chats import ChatStore, reply_evidence_ids
 from agora.store.concepts import ConceptStore
@@ -1644,6 +1645,7 @@ def create_app(
         return record
 
     register_voice_routes(app)
+    register_source_routes(app)
 
     # ---------------------------------------------------------- static / SPA
     dist_dir = _resolve_dist_dir()
