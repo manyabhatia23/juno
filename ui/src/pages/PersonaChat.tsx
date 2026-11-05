@@ -139,7 +139,7 @@ function MessageBubble({ turn, personaName }: { turn: ChatTurn; personaName: str
   if (!isPersona) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-[22px] bg-[rgba(0,122,255,0.08)] p-4">
+        <div className="max-w-[85%] rounded-[22px] bg-[rgba(201,162,92,0.08)] p-4">
           <p className="whitespace-pre-wrap text-[16px] leading-[1.35] tracking-[-0.32px] text-ink-black">
             {turn.text}
           </p>

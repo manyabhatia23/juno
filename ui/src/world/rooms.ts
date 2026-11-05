@@ -1,0 +1,128 @@
+// The world: six rooms, one agent keeping each. Every route belongs to exactly
+// one room, so the shell can paint the right scene and greet you by name.
+
+import type { LucideIcon } from 'lucide-react';
+import { Archive, BookOpen, Crown, Feather, Telescope, Users } from 'lucide-react';
+
+export type SceneKind = 'atrium' | 'library' | 'agora' | 'scriptorium' | 'observatory' | 'archive';
+
+export interface RoomLink {
+  label: string;
+  to: string;
+}
+
+export interface Room {
+  id: SceneKind;
+  name: string;
+  agent: string;
+  role: string;
+  /** One line the agent says when you walk in. */
+  greeting: string;
+  /** What the room is for, in a sentence, for the atrium doors. */
+  purpose: string;
+  emblem: LucideIcon;
+  /** The pages inside this room; the first is where its door leads. */
+  links: RoomLink[];
+  /** Route prefixes that belong to the room (beyond its links). */
+  prefixes: string[];
+  /** False while the agent is still being built. */
+  awake: boolean;
+}
+
+export const ROOMS: Room[] = [
+  {
+    id: 'atrium',
+    name: "Juno's Atrium",
+    agent: 'Juno',
+    role: 'Coordinator',
+    greeting: 'Welcome in. Tell me what you need, and I will send you to the right hands.',
+    purpose: 'Your project at a glance, and the place to set the agents to work.',
+    emblem: Crown,
+    links: [
+      { label: 'Atrium', to: '/' },
+      { label: 'Ledger', to: '/ledger' },
+      { label: 'Set to work', to: '/run' },
+    ],
+    prefixes: ['/ledger', '/run'],
+    awake: true,
+  },
+  {
+    id: 'library',
+    name: "Athena's Library",
+    agent: 'Athena',
+    role: 'Investigator',
+    greeting: 'Every claim on these shelves has a source. Ask me where anything came from.',
+    purpose: 'The researched brief, the frameworks, interview studies and social listening.',
+    emblem: BookOpen,
+    links: [
+      { label: 'The brief', to: '/brief' },
+      { label: 'Studies', to: '/studies' },
+      { label: 'Pulse', to: '/pulse' },
+    ],
+    prefixes: ['/brief', '/studies', '/pulse'],
+    awake: true,
+  },
+  {
+    id: 'agora',
+    name: 'The Agora',
+    agent: 'Agora',
+    role: 'The people',
+    greeting: 'Your customers are gathered here. Sit with one, or put a question to them all.',
+    purpose: 'Meet the personas, talk to them, and hold a round table or reaction wall.',
+    emblem: Users,
+    links: [
+      { label: 'The people', to: '/personas' },
+      { label: 'Round table', to: '/panel' },
+    ],
+    prefixes: ['/personas', '/panel'],
+    awake: true,
+  },
+  {
+    id: 'scriptorium',
+    name: "Nora's Scriptorium",
+    agent: 'Nora',
+    role: 'Storyteller',
+    greeting: 'I only write in your customers’ own words. Here is what I have collected.',
+    purpose: 'The language bank of real customer phrases, and Instagram concepts built from it.',
+    emblem: Feather,
+    links: [{ label: 'Words and concepts', to: '/scriptorium' }],
+    prefixes: ['/scriptorium'],
+    awake: true,
+  },
+  {
+    id: 'observatory',
+    name: "Vera's Observatory",
+    agent: 'Vera',
+    role: 'Evaluator',
+    greeting: 'Bring me two ideas and I will tell you which one the people would choose.',
+    purpose: 'A/B tests across the panel, scored in code, with a readiness verdict.',
+    emblem: Telescope,
+    links: [{ label: 'A/B tests', to: '/vera' }],
+    prefixes: ['/vera'],
+    awake: true,
+  },
+  {
+    id: 'archive',
+    name: "Cleo's Archive",
+    agent: 'Cleo',
+    role: 'Analyst',
+    greeting:
+      'I keep the finished work. I am still learning to bind it into decks and documents.',
+    purpose: 'Finished deliverables with their quality gates. Exports are on the way.',
+    emblem: Archive,
+    links: [{ label: 'Deliverables', to: '/deliverables' }],
+    prefixes: ['/deliverables'],
+    awake: false,
+  },
+];
+
+export function roomFor(pathname: string): Room {
+  const match = ROOMS.find((room) =>
+    room.prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)),
+  );
+  return match ?? ROOMS[0];
+}
+
+export function roomById(id: string | null | undefined): Room | undefined {
+  return ROOMS.find((room) => room.id === id);
+}

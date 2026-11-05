@@ -1191,3 +1191,67 @@ def test_job_subprocess_runs_python_unbuffered(
     finished = registry.get(record["id"])
     assert finished["status"] == "completed"
     assert "[1/5] Generating brief ..." in finished["output_tail"]
+
+
+def test_language_and_concepts_endpoints(tmp_path: Path) -> None:
+    """``GET /api/language`` and ``/api/concepts`` list Nora's saved work."""
+    from agora.store.concepts import ConceptStore
+    from agora.store.language import LanguageStore
+
+    project = tmp_path / "nora"
+    project.mkdir()
+    _seed(project)
+    conn = connect(project / "agora.db")
+    try:
+        LanguageStore(conn).add_many(
+            [
+                {
+                    "evidence_id": "evi_1",
+                    "text": "pricing pressure is real",
+                    "sentiment": "negative",
+                    "word_count": 4,
+                },
+                {
+                    "evidence_id": "evi_1",
+                    "text": "worth every penny",
+                    "sentiment": "positive",
+                    "word_count": 3,
+                },
+            ]
+        )
+        ConceptStore(conn).save_many(
+            "per_active",
+            "brf_1",
+            [{"hook": "No lock-in.", "caption": "Leave any time.", "format": "reel"}],
+        )
+    finally:
+        conn.close()
+    client = TestClient(create_app(project))
+
+    phrases = client.get("/api/language").json()
+    assert [p["text"] for p in phrases] == ["pricing pressure is real", "worth every penny"]
+    negative = client.get("/api/language", params={"sentiment": "negative"}).json()
+    assert len(negative) == 1
+
+    concepts = client.get("/api/concepts").json()
+    assert len(concepts) == 1
+    assert concepts[0]["hook"] == "No lock-in."
+    assert concepts[0]["persona_name"] == "Dana Reyes"
+
+
+def test_language_and_concepts_empty(empty_client: TestClient) -> None:
+    """Both lists are empty on a fresh project."""
+    assert empty_client.get("/api/language").json() == []
+    assert empty_client.get("/api/concepts").json() == []
+
+
+def test_nora_commands_are_job_allowlisted() -> None:
+    """Nora's room can start a language-bank build or concept drafting as jobs."""
+    ok, message = server._validate_argv_schema(["language", "build", "--limit", "40"])
+    assert ok, message
+    ok, message = server._validate_argv_schema(
+        ["concepts", "generate", "--persona", "per_x", "-n", "3"]
+    )
+    assert ok, message
+    ok, _ = server._validate_argv_schema(["concepts", "list"])
+    assert not ok

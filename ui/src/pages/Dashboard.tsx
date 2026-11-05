@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { DuskHero } from '../components/DuskHero';
 import {
   Badge,
   Card,
@@ -8,6 +7,7 @@ import {
   ErrorState,
   Eyebrow,
   PageShell,
+  PageTitle,
   PillButton,
   Skeleton,
   StatCapsule,
@@ -250,11 +250,11 @@ export default function Dashboard() {
   const company = status?.company ?? null;
   const heroAction = (
     <>
-      <PillButton variant="hero" onClick={() => navigate('/run')}>
-        Run pipeline
+      <PillButton variant="primary" onClick={() => navigate('/run')}>
+        Set the agents to work
       </PillButton>
-      <PillButton variant="heroGhost" onClick={() => navigate('/brief')}>
-        View latest brief
+      <PillButton variant="ghost" onClick={() => navigate('/brief')}>
+        Read the brief
       </PillButton>
     </>
   );
@@ -339,18 +339,20 @@ export default function Dashboard() {
 
   return (
     <PageShell>
-      <DuskHero
-        eyebrow={company ? 'Project' : undefined}
-        title={projectName ?? 'Agora'}
-        subtitle={
-          descriptor
-            ? `Synthetic market research: ${descriptor}`
-            : company
-              ? `Synthetic market research for ${company}`
-              : 'Synthetic market research studio'
-        }
-        action={heroAction}
-      />
+      <section className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+        <div className="flex flex-col gap-2">
+          <Eyebrow>{company ? 'Project ledger' : 'Ledger'}</Eyebrow>
+          <PageTitle>{projectName ?? 'No project yet'}</PageTitle>
+          <p className="max-w-[640px] text-[18px] leading-[1.4] text-graphite">
+            {descriptor
+              ? `Synthetic market research: ${descriptor}`
+              : company
+                ? `Everything the agents know and have made for ${company}.`
+                : 'Set the agents to work to begin.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">{heroAction}</div>
+      </section>
       {content}
     </PageShell>
   );

@@ -1,61 +1,66 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../../lib/cn';
+import { roomById, roomFor, ROOMS } from '../../world/rooms';
+import { useGuide } from '../../world/guide';
 
-interface NavItem {
-  label: string;
-  to: string;
-}
-
-// Links render in the Product-style order from the spec.
-const ITEMS: NavItem[] = [
-  { label: 'Dashboard', to: '/' },
-  { label: 'Brief', to: '/brief' },
-  { label: 'Personas', to: '/personas' },
-  { label: 'Panel', to: '/panel' },
-  { label: 'Vera', to: '/vera' },
-  { label: 'Studies', to: '/studies' },
-  { label: 'Deliverables', to: '/deliverables' },
-  { label: 'Pulse', to: '/pulse' },
-  { label: 'Run', to: '/run' },
-];
-
+/**
+ * The world map bar: one door per room, the room you stand in lit in gold, and
+ * the guide you were matched with at the oracle on the right.
+ */
 export function NavCapsule() {
+  const { pathname } = useLocation();
+  const here = roomFor(pathname);
+  const guide = roomById(useGuide());
   return (
     <nav
+      aria-label="Rooms"
       className={cn(
-        'sticky top-4 z-10 mx-auto flex w-fit max-w-[calc(100vw-32px)] items-center gap-6',
-        // Floating white capsule: radius 22px, 1px border + 5px ash glow ring.
-        // On narrow viewports the capsule stays within the screen and its
-        // items scroll horizontally inside it instead of widening the page.
-        'overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none]',
-        '[&::-webkit-scrollbar]:hidden',
-        'rounded-[22px] border border-ash-mist bg-paper-white px-4 py-2 shadow-glow',
+        'sticky top-4 z-20 mx-auto flex w-fit max-w-[calc(100vw-32px)] items-center gap-5',
+        'overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        'rounded-[22px] border border-gilt/60 bg-paper-white/85 px-4 py-2 shadow-glow backdrop-blur-md',
       )}
     >
-      <div className="flex shrink-0 items-center gap-2">
-        {/* Brand: gradient circle mark + serif-free wordmark. */}
-        <span className="bg-dusk-mark h-6 w-6 rounded-full" aria-hidden="true" />
-        <span className="text-[18px] font-semibold tracking-[-0.36px] text-ink-black">Agora</span>
-      </div>
-      <ul className="flex items-center gap-5">
-        {ITEMS.map((item) => (
-          <li key={item.to} className="shrink-0">
-            <NavLink
-              to={item.to}
-              end={item.to === '/'}
-              className={({ isActive }) =>
-                cn(
-                  'rounded-[50px] text-[14px] font-medium tracking-[-0.28px] transition-opacity',
-                  'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal-blue',
-                  isActive ? 'text-signal-blue' : 'text-ink-black hover:opacity-60',
-                )
-              }
-            >
-              {item.label}
-            </NavLink>
-          </li>
-        ))}
+      <NavLink to="/" className="flex shrink-0 items-center gap-2">
+        <span className="bg-dusk-mark h-6 w-6 rounded-full shadow-[0_0_0_1px_#9a6a22]" aria-hidden="true" />
+        <span className="font-display text-[16px] font-semibold tracking-[0.14em] text-ink-black">
+          AGORA
+        </span>
+      </NavLink>
+      <span className="h-6 w-px shrink-0 bg-gilt/60" aria-hidden="true" />
+      <ul className="flex items-center gap-1">
+        {ROOMS.map((room) => {
+          const Emblem = room.emblem;
+          const active = room.id === here.id;
+          return (
+            <li key={room.id} className="shrink-0">
+              <NavLink
+                to={room.links[0].to}
+                title={`${room.name}: ${room.agent}, ${room.role}`}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'flex items-center gap-1.5 rounded-[50px] px-3 py-1.5 transition-colors',
+                  'font-display text-[11px] tracking-[0.1em] uppercase',
+                  active
+                    ? 'bg-[linear-gradient(180deg,#a8742a,#7f5010)] text-paper-white'
+                    : 'text-ink-black hover:bg-gilt-soft/60',
+                  !room.awake && !active && 'opacity-60',
+                )}
+              >
+                <Emblem size={14} strokeWidth={1.6} aria-hidden="true" />
+                <span className="hidden lg:inline">{room.agent}</span>
+              </NavLink>
+            </li>
+          );
+        })}
       </ul>
+      {guide ? (
+        <>
+          <span className="h-6 w-px shrink-0 bg-gilt/60" aria-hidden="true" />
+          <span className="hidden shrink-0 items-center gap-1 text-[13px] italic text-smoke md:flex">
+            Guided by <span className="font-semibold not-italic text-signal-blue">{guide.agent}</span>
+          </span>
+        </>
+      ) : null}
     </nav>
   );
 }

@@ -18,10 +18,12 @@ import {
   type BriefSummary,
   type ChatRequest,
   type ChatResponse,
+  type Concept,
   type CreateJobResponse,
   type Deliverable,
   type DeliverableSummary,
   type Job,
+  type LanguagePhrase,
   type Panel,
   type PanelTableRequest,
   type PanelWallRequest,
@@ -68,6 +70,8 @@ export const keys = {
   panels: ['panels'] as const,
   abtests: ['abtests'] as const,
   abtest: (id: string) => ['abtests', id] as const,
+  language: ['language'] as const,
+  concepts: ['concepts'] as const,
   jobs: ['jobs'] as const,
   job: (id: string) => ['jobs', id] as const,
 };
@@ -239,6 +243,22 @@ export function useSavedChat(personaId: string): UseQueryResult<SavedChat> {
     enabled: Boolean(personaId),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
+  });
+}
+
+export function useLanguage(): UseQueryResult<LanguagePhrase[]> {
+  return useQuery({
+    queryKey: keys.language,
+    queryFn: api.listLanguage,
+    staleTime: STALE_MEDIUM,
+  });
+}
+
+export function useConcepts(): UseQueryResult<Concept[]> {
+  return useQuery({
+    queryKey: keys.concepts,
+    queryFn: api.listConcepts,
+    staleTime: STALE_MEDIUM,
   });
 }
 

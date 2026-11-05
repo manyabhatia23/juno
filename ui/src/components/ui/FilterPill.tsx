@@ -27,7 +27,7 @@ export function FilterPill({
         'inline-flex items-center justify-center rounded-[50px] px-4 py-2',
         'text-[14px] leading-none tracking-[-0.28px] transition-colors duration-150',
         selected
-          ? 'bg-[rgba(0,122,255,0.12)] font-semibold text-signal-blue'
+          ? 'bg-[rgba(201,162,92,0.25)] font-semibold text-signal-blue'
           : 'bg-paper-white font-medium text-graphite shadow-hairline hover:text-ink-black',
         className,
       )}

@@ -1,29 +1,37 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-signal-blue: #007aff;   /* ONLY chromatic accent: CTAs, active states, links */
-  --color-ink-black: #000000;     /* headings, primary borders, button text */
-  --color-graphite: #3e3e3e;      /* body text */
-  --color-smoke: #636363;         /* muted text, metadata */
-  --color-paper-white: #ffffff;   /* card surface */
-  --color-ash-mist: #f7f7f7;      /* page canvas, glow rings */
+  /*
+   * The world palette. Token names are kept from the first design so every
+   * page re-skins at once: "signal-blue" is now the single gold accent.
+   */
+  --color-signal-blue: #8c5a12;   /* antique gold: CTAs, active states, links */
+  --color-ink-black: #2a1c10;     /* walnut ink: headings, primary borders */
+  --color-graphite: #47372a;      /* body text */
+  --color-smoke: #7b6a57;         /* muted text, metadata */
+  --color-paper-white: #fffaf0;   /* card surface: cream vellum */
+  --color-ash-mist: #f2e7d2;      /* page canvas: parchment */
+  --color-gilt: #c9a25c;          /* gilding: rules, rings, emblems */
+  --color-gilt-soft: #e8d3a4;
+  --color-walnut: #3b2616;        /* library wood */
+  --color-night: #1d2140;         /* observatory sky */
 
-  --font-display: 'Playfair Display', 'DM Serif Display', Georgia, serif;
-  --font-sans: 'Inter', -apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  --font-display: 'Cinzel', 'Trajan Pro', Georgia, serif;
+  --font-sans: 'Cormorant Garamond', 'EB Garamond', Georgia, serif;
 
-  --text-caption: 12px;    --leading-caption: 1.2;    --tracking-caption: -0.24px;
-  --text-body-sm: 14px;    --leading-body-sm: 1.3;    --tracking-body-sm: -0.28px;
-  --text-body: 16px;       --leading-body: 1.35;      --tracking-body: -0.32px;
-  --text-heading-sm: 18px; --leading-heading-sm: 1.35;--tracking-heading-sm: -0.36px;
-  --text-heading: 36px;    --leading-heading: 1;      --tracking-heading: -0.5px;
-  --text-display: 48px;    --leading-display: 1;      --tracking-display: -1px;
+  --text-caption: 12px;    --leading-caption: 1.2;    --tracking-caption: 0.12em;
+  --text-body-sm: 14px;    --leading-body-sm: 1.35;   --tracking-body-sm: 0;
+  --text-body: 16px;       --leading-body: 1.45;      --tracking-body: 0;
+  --text-heading-sm: 18px; --leading-heading-sm: 1.35;--tracking-heading-sm: 0;
+  --text-heading: 34px;    --leading-heading: 1.1;    --tracking-heading: 0.02em;
+  --text-display: 46px;    --leading-display: 1.05;   --tracking-display: 0.03em;
 
   --radius-md: 7px;   --radius-2xl: 16px; --radius-2xl-2: 22px;
   --radius-3xl: 26px; --radius-3xl-2: 30px; --radius-full: 50px;
 
-  --shadow-glow: rgb(247, 247, 247) 0px 0px 0px 5px;                 /* primary elevation */
-  --shadow-hairline: rgb(247, 247, 247) 0px 0px 0px 1px;
-  --shadow-button: rgb(255, 255, 255) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.15) 0px 0px 0px 1px, rgba(0, 0, 0, 0.06) 0px 3px 2px 0px;
+  --shadow-glow: rgba(201, 162, 92, 0.45) 0px 0px 0px 1px, rgba(90, 60, 25, 0.16) 0px 14px 32px -18px;
+  --shadow-hairline: rgba(201, 162, 92, 0.35) 0px 0px 0px 1px;
+  --shadow-button: rgba(255, 244, 214, 0.6) 0px 1px 0px 0px inset, rgba(90, 55, 15, 0.35) 0px 0px 0px 1px, rgba(60, 35, 10, 0.18) 0px 4px 10px -4px;
 }
 
 /*
@@ -32,12 +40,14 @@
  * projectors at the gradient's bottom edge.
  */
 .bg-dusk {
-  background: linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e0996d 100%);
+  background:
+    radial-gradient(120% 90% at 70% 0%, rgba(255, 226, 160, 0.55), transparent 60%),
+    linear-gradient(180deg, #6b4a2b 0%, #a0683a 45%, #c98a4a 75%, #d9a35e 100%);
 }
 
 /* Brand mark: gradient circle */
 .bg-dusk-mark {
-  background: linear-gradient(180deg, #4a7ff2 0%, #7b7ed8 30%, #c98ab5 65%, #e0996d 100%);
+  background: radial-gradient(circle at 35% 30%, #fff1c9 0%, #e1b866 40%, #9a6a22 100%);
 }
 
 /*
@@ -73,8 +83,20 @@ textarea:focus-visible,
     background-color: var(--color-ash-mist);
   }
 
+  html,
+  body {
+    background-image:
+      radial-gradient(1200px 600px at 10% -10%, rgba(255, 236, 190, 0.7), transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, rgba(232, 200, 150, 0.35), transparent 60%);
+    background-attachment: fixed;
+  }
+
   body {
     font-family: var(--font-sans);
+    font-weight: 500;
+    /* Cormorant has a small x-height; scale it to read like a 16px text face
+       without touching every hard-coded pixel size in the pages. */
+    font-size-adjust: 0.47;
     font-size: var(--text-body);
     line-height: var(--leading-body);
     letter-spacing: var(--tracking-body);
@@ -92,7 +114,88 @@ textarea:focus-visible,
     color: var(--color-ink-black);
   }
 
+  .font-display {
+    font-size-adjust: none;
+    font-weight: 500;
+  }
+
   #root {
     min-height: 100vh;
+  }
+}
+
+/* ------------------------------------------------------------------ world */
+
+/* Walking into a room: the scene settles in from a slight zoom and haze. */
+@keyframes room-enter {
+  from { opacity: 0; transform: scale(1.025); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.room-enter {
+  animation: room-enter 650ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Passing through a door on the atrium: the arch swells and the page whitens. */
+@keyframes door-through {
+  0% { transform: none; }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+.door-through {
+  animation: door-through 520ms cubic-bezier(0.5, 0, 0.75, 0) forwards;
+}
+@keyframes veil {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.veil {
+  animation: veil 520ms ease-in forwards;
+}
+
+@keyframes drift {
+  from { transform: translateX(-2%); }
+  to { transform: translateX(2%); }
+}
+.cloud-drift {
+  animation: drift 26s ease-in-out infinite alternate;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.agent-float {
+  animation: float 5s ease-in-out infinite;
+}
+
+@keyframes reveal-glow {
+  0% { transform: scale(0.4); opacity: 0; filter: blur(12px); }
+  60% { transform: scale(1.08); opacity: 1; filter: blur(0); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.reveal-glow {
+  animation: reveal-glow 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+/* Arched doorway silhouette for room cards. */
+.arch {
+  border-radius: 999px 999px 18px 18px;
+}
+
+/* Thin gilded double rule used under room titles. */
+.gilt-rule {
+  height: 6px;
+  border-top: 1px solid var(--color-gilt);
+  border-bottom: 1px solid var(--color-gilt);
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-enter, .door-through, .veil, .cloud-drift, .agent-float, .reveal-glow {
+    animation: none !important;
   }
 }
