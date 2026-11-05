@@ -132,7 +132,7 @@ textarea:focus-visible,
   to { opacity: 1; transform: none; filter: none; }
 }
 .room-enter {
-  animation: room-enter 650ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: room-enter 650ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
 
 /* Passing through a door on the atrium: the arch swells and the page whitens. */
