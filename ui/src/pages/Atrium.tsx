@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowDown, DoorOpen, Sparkles } from 'lucide-react';
 import { PageShell, PillButton } from '../components/ui';
@@ -12,6 +12,7 @@ import {
 } from '../lib/queries';
 import { AgentSeal } from '../world/AgentSeal';
 import { setGuide, useGuide } from '../world/guide';
+import { gsap, Marquee, MOTION_OK, SplitTitle } from '../world/motion';
 import { Oracle } from '../world/Oracle';
 import { roomById, ROOMS, type Room, type SceneKind } from '../world/rooms';
 import { Scene } from '../world/Scene';
@@ -122,26 +123,61 @@ function Council({ guide }: { guide: SceneKind | null }) {
 }
 
 function Hero({ title, onSeek, children }: { title: string; onSeek: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  // Scrolling down walks you into the garden: the scene swells toward the
+  // temple, the words drift up and fade, the council rises to meet you.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const mm = gsap.matchMedia();
+    mm.add(MOTION_OK, () => {
+      const scroll = { trigger: el, start: 'top top+=80', end: 'bottom top+=80', scrub: 0.6 };
+      gsap.to(el.querySelector('[data-scene]'), { scale: 1.35, yPercent: 8, ease: 'none', scrollTrigger: scroll });
+      gsap.to(el.querySelector('[data-copy]'), { y: -140, opacity: 0, ease: 'none', scrollTrigger: scroll });
+      gsap.to(el.querySelector('[data-council]'), { y: -60, ease: 'none', scrollTrigger: scroll });
+      gsap.from(el.querySelectorAll('[data-rise]'), {
+        y: 34,
+        opacity: 0,
+        duration: 1.1,
+        delay: 0.5,
+        stagger: 0.12,
+        ease: 'expo.out',
+      });
+      gsap.from(el.querySelectorAll('[data-council] li'), {
+        y: 40,
+        opacity: 0,
+        duration: 1,
+        delay: 0.8,
+        stagger: 0.07,
+        ease: 'expo.out',
+      });
+    });
+    return () => mm.revert();
+  }, []);
   return (
-    <section className="relative overflow-hidden rounded-[30px] shadow-glow">
-      <Scene kind="atrium" className="absolute inset-0 h-full w-full" />
+    <section ref={ref} className="relative overflow-hidden rounded-[30px] shadow-glow">
+      <div data-scene className="absolute inset-0 origin-[70%_60%]">
+        <Scene kind="atrium" className="h-full w-full" />
+      </div>
       <div
         className="absolute inset-0 bg-[linear-gradient(180deg,rgba(28,17,8,0.05)_0%,rgba(28,17,8,0.15)_40%,rgba(28,17,8,0.78)_100%)]"
         aria-hidden="true"
       />
       <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
-        <div className="flex max-w-[640px] flex-col gap-4">
-          <span className="font-display text-[12px] tracking-[0.3em] text-ink-black/70 uppercase">
+        <div data-copy className="flex max-w-[640px] flex-col gap-4">
+          <span data-rise className="font-display text-[12px] tracking-[0.3em] text-ink-black/70 uppercase">
             Welcome to the Agora
           </span>
-          <h1 className="font-display text-[44px] leading-[1.02] tracking-[0.04em] text-ink-black md:text-[64px]">
-            {title}
-          </h1>
-          <p className="max-w-[520px] text-[21px] italic leading-[1.35] text-ink-black/80">
+          <SplitTitle
+            text={title}
+            delay={0.2}
+            className="font-display text-[44px] leading-[1.02] tracking-[0.04em] text-ink-black md:text-[64px]"
+          />
+          <p data-rise className="max-w-[520px] text-[21px] italic leading-[1.35] text-ink-black/80">
             Six agents keep six rooms. Walk through, meet your customers, and test an idea
             before you spend on it.
           </p>
-          <div className="flex flex-wrap gap-3 pt-2">
+          <div data-rise className="flex flex-wrap gap-3 pt-2">
             <PillButton variant="primary" onClick={onSeek}>
               <Sparkles size={14} aria-hidden="true" /> Seek your guide
             </PillButton>
@@ -159,8 +195,51 @@ function Hero({ title, onSeek, children }: { title: string; onSeek: () => void; 
   );
 }
 
+// On wide screens with a mouse, the doors line up as a corridor that slides
+// sideways while the section is held in place. Phones, tablets and reduced
+// motion get the plain grid: sideways scrolling is awkward there.
+function useCorridor() {
+  const section = useRef<HTMLElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = section.current;
+    const row = track.current;
+    if (!el || !row) return undefined;
+    const mm = gsap.matchMedia();
+    mm.add(`${MOTION_OK} and (min-width: 1100px) and (pointer: fine)`, () => {
+      row.dataset.corridor = '';
+      const distance = () => Math.max(0, row.scrollWidth - row.clientWidth);
+      gsap.to(row, {
+        x: () => -distance(),
+        ease: 'none',
+        scrollTrigger: {
+          trigger: el,
+          start: 'top top+=70',
+          // Short hold: one screen of scrolling crosses the whole corridor.
+          end: () => `+=${Math.min(distance(), window.innerHeight)}`,
+          pin: true,
+          scrub: 0.8,
+          invalidateOnRefresh: true,
+        },
+      });
+      return () => {
+        delete row.dataset.corridor;
+      };
+    });
+    return () => mm.revert();
+  }, []);
+  return { section, track };
+}
+
 export default function Atrium() {
   const navigate = useNavigate();
+  const corridor = useCorridor();
+  const phrases = useLanguage().data ?? [];
+  const marquee = phrases
+    .map((p) => p.text.trim())
+    .filter((text) => text.length > 0 && text.length <= 90)
+    .slice(0, 14)
+    .map((text) => `“${text}”`);
   const status = useStatus().data;
   const notes = useDoorNotes();
   const guideId = useGuide();
@@ -187,13 +266,26 @@ export default function Atrium() {
   return (
     <PageShell bare>
       <Hero title={title} onSeek={() => setOracleOpen(true)}>
-        <div className="flex flex-col items-center gap-4">
+        <div data-council className="flex flex-col items-center gap-4">
           <span className="font-display text-[11px] tracking-[0.3em] text-paper-white/80 uppercase">
             The council
           </span>
           <Council guide={guideId} />
         </div>
       </Hero>
+
+      {marquee.length > 0 ? (
+        <section className="-mx-4 flex flex-col gap-3 md:-mx-6">
+          <span className="px-6 text-center font-display text-[11px] tracking-[0.3em] text-smoke uppercase">
+            Overheard in the Agora
+          </span>
+          <Marquee
+            items={marquee}
+            className="border-y border-gilt/50 py-5"
+            itemClassName="text-[26px] italic text-ink-black md:text-[32px]"
+          />
+        </section>
+      ) : null}
 
       {guide ? (
         <section className="flex flex-col items-center gap-3 text-center">
@@ -212,15 +304,30 @@ export default function Atrium() {
         </section>
       ) : null}
 
-      <section id="doors" className="flex scroll-mt-24 flex-col gap-8">
+      {/* GSAP wraps a pinned element in a spacer; this wrapper keeps that
+          spacer out of React's way when sibling sections mount later. */}
+      <div data-no-reveal>
+      <section
+        id="doors"
+        ref={corridor.section}
+        className="flex scroll-mt-24 flex-col gap-8"
+      >
         <div className="flex flex-col items-center gap-3 text-center">
           <span className="font-display text-[12px] tracking-[0.3em] text-smoke uppercase">
             Choose a door
           </span>
-          <h2 className="font-display text-[34px] tracking-[0.04em] text-ink-black">The rooms</h2>
+          <SplitTitle
+            as="h2"
+            text="The rooms"
+            onScroll
+            className="font-display text-[34px] tracking-[0.04em] text-ink-black"
+          />
           <div className="gilt-rule w-24" aria-hidden="true" />
         </div>
-        <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          ref={corridor.track}
+          className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3 data-[corridor]:flex data-[corridor]:overflow-visible data-[corridor]:[&>*]:w-[360px] data-[corridor]:[&>*]:shrink-0"
+        >
           {ROOMS.map((room, i) => (
             <Door
               key={room.id}
@@ -234,6 +341,7 @@ export default function Atrium() {
           ))}
         </div>
       </section>
+      </div>
 
       {leaving ? (
         <div className="veil pointer-events-none fixed inset-0 z-40 bg-paper-white" aria-hidden="true" />

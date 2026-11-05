@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { cn } from '../../lib/cn';
+import { useRevealChildren } from '../../world/motion';
 import { RoomBanner } from '../../world/RoomBanner';
 import { roomFor } from '../../world/rooms';
 import { NavCapsule } from './NavCapsule';
@@ -18,10 +19,12 @@ interface PageShellProps {
  */
 export function PageShell({ children, className, bare = false }: PageShellProps) {
   const room = roomFor(useLocation().pathname);
+  const mainRef = useRevealChildren(1);
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen overflow-x-clip pb-24">
       <NavCapsule />
       <main
+        ref={mainRef}
         className={cn(
           'room-enter mx-auto flex max-w-[1200px] flex-col gap-12 px-4 pt-8 md:px-6',
           className,

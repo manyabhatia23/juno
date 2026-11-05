@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { PageShell, Skeleton } from './components/ui';
 import { PrimeBanner } from './components/PrimeBanner';
 import { usePrimeWatcher } from './lib/queries';
+import { useSmoothScroll } from './world/motion';
 
 // Routes are code-split so each screen loads on demand.
 const Atrium = lazy(() => import('./pages/Atrium'));
@@ -33,6 +34,7 @@ export default function App() {
   // Observe background priming app-wide so calibrated personas are surfaced the
   // moment they are ready, on any route, without opening the Personas tab.
   const primeStatus = usePrimeWatcher();
+  useSmoothScroll();
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
