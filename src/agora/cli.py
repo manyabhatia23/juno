@@ -33,6 +33,7 @@ from agora.connectors.instagram import fetch_own_media
 from agora.connectors.reddit import search_reddit_with_comments
 from agora.connectors.web import search_web, web_search_requirements_error
 from agora.connectors.youtube import search_youtube_with_comments
+from agora.images import brand_portfolio
 from agora.llm import LLMError, backend_name, make_llm
 from agora.llm.base import LLM
 from agora.parallel import parallel_map
@@ -2392,6 +2393,32 @@ def _foundation_social(conn: sqlite3.Connection, query: str) -> None:
     )
 
 
+def foundation_queries(company: str, kind: str = "company", maker: str | None = None) -> list[str]:
+    """The research angles the foundation searches, one web search each.
+
+    A product ("Big Mac", "Diet Coke") gets product angles: reviews, rivals,
+    price and features, how it is marketed, who buys it and what goes wrong.
+    """
+    if kind == "product":
+        by = f" {maker}" if maker else ""
+        return [
+            f"{company} reviews what people love and hate",
+            f"{company} vs competitors alternatives comparison",
+            f"{company} price features ingredients specifications",
+            f"{company}{by} marketing campaign advertising launch",
+            f"{company} who buys it target audience sales",
+            f"{company} problems complaints recalls controversy",
+        ]
+    return [
+        f"{company} annual report results strategy market share",
+        f"{company} customer reviews complaints what customers love",
+        f"{company} competitors comparison market position",
+        f"{company} marketing campaigns advertising social media influencers",
+        f"{company} consumer trends demographics who buys",
+        f"{company} news controversy brand perception",
+    ]
+
+
 def _cmd_foundation(args: argparse.Namespace) -> int:
     """Desk research in one command: web search, brief, four frameworks, one doc.
 
@@ -2408,11 +2435,27 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
 
     print("[1/4] Web research ...")
     if web_search_requirements_error() is None:
-        query = args.query or f"{args.company} brand reviews customers competitors"
-        try:
-            _ingest_web(config, conn, query, args.limit, brand=args.company)
-        except CliError as error:
-            print(f"  Web search failed, continuing with existing evidence: {error}")
+        # One search finds a handful of pages, mostly about the latest earnings.
+        # Several angled searches give a rounded base: finances, customers,
+        # competitors, marketing, culture and the market itself.
+        if args.query:
+            queries = [args.query]
+        else:
+            subject = brand_portfolio(args.company)
+            kind = subject.get("kind") or "company"
+            if kind == "product":
+                print(
+                    f"  {args.company} is a product"
+                    + (f" by {subject['maker']}" if subject.get("maker") else "")
+                    + "; researching it as a product."
+                )
+            queries = foundation_queries(args.company, kind, subject.get("maker"))
+        for query in queries:
+            print(f"  searching: {query}")
+            try:
+                _ingest_web(config, conn, query, args.limit, brand=args.company)
+            except CliError as error:
+                print(f"  Web search failed for this angle, continuing: {error}")
     else:
         print(
             "  Skipping web search: no ANTHROPIC_API_KEY found (see 'agora doctor'). "
@@ -3304,7 +3347,10 @@ def build_parser() -> argparse.ArgumentParser:
         "name for web, the company name itself for Reddit and YouTube)",
     )
     foundation_parser.add_argument(
-        "--limit", type=int, default=10, help="max web sources (default: %(default)s)"
+        "--limit",
+        type=int,
+        default=8,
+        help="max web sources per research angle; six angles run (default: %(default)s)",
     )
     foundation_parser.add_argument(
         "--no-gate", action="store_true", dest="no_gate", help="skip the quality gate"

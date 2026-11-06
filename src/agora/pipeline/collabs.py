@@ -4,10 +4,15 @@ The model proposes creator types per persona and, for each, a few real
 Instagram creators it knows of. Code then checks what it can: persona ids must
 exist, citations must name evidence rows that were shown, and every creator's
 handle is looked up on Instagram (:func:`agora.creators.verify_instagram`).
-Only creators whose public profile exists are kept, shown with the name,
-follower count, bio and photo from that profile, never the model's. A creator
-named in the evidence itself is kept with that row's id. Search links are
-built here from the suggested terms. Ideas are saved as ``collabs.json``.
+A creator whose public profile card is found is marked confirmed, with the
+name, follower count, bio and photo from that profile. Instagram often hides
+that card from logged-out visitors, so a creator it does not confirm is kept
+but marked unconfirmed until :func:`run_dossier` researches them on the web
+(:func:`agora.creators.research_creator`), which confirms the handle and adds
+what they do, their audience, reach, recent posts, campaigns and any work for
+competitors, every item tied to a search result. A creator named in the
+evidence itself is kept with that row's id. Search links are built here from
+the suggested terms. Ideas are saved as ``collabs.json``.
 """
 
 from __future__ import annotations
@@ -20,9 +25,17 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus
 
-from agora.creators import clean_handle, verify_instagram
+from agora.creators import (
+    clean_handle,
+    engagement_rate,
+    estimate_reach,
+    parse_count,
+    research_creator,
+    verify_instagram,
+)
 from agora.llm.base import LLM
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
+from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore
@@ -96,7 +109,13 @@ def _suggested(raw: dict[str, Any]) -> list[dict[str, str]]:
             continue
         handle = clean_handle(str(creator.get("instagram") or creator.get("handle") or ""))
         if handle and all(c["handle"] != handle for c in out):
-            out.append({"handle": handle, "why": str(creator.get("why", "")).strip()[:240]})
+            out.append(
+                {
+                    "handle": handle,
+                    "name": str(creator.get("name") or "").strip()[:80],
+                    "why": str(creator.get("why", "")).strip()[:240],
+                }
+            )
         if len(out) >= _CREATORS_PER_IDEA:
             break
     return out
@@ -160,8 +179,16 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
                 named.append({"name": name, "evidence_id": row.id})
         creators = []
         for suggestion in _suggested(raw):
-            profile = profiles.get(suggestion["handle"])
-            if profile is None or any(c["handle"] == profile["handle"] for c in creators):
+            profile = profiles.get(suggestion["handle"]) or {
+                "handle": suggestion["handle"],
+                "name": suggestion.get("name") or suggestion["handle"],
+                "followers": None,
+                "bio": None,
+                "url": f"https://www.instagram.com/{suggestion['handle']}/",
+                "photo": False,
+                "verified_by": None,
+            }
+            if any(c["handle"] == profile["handle"] for c in creators):
                 continue
             mentioned = next(
                 (
@@ -173,7 +200,12 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
                 None,
             )
             creators.append(
-                {**profile, "why": suggestion["why"], "evidence_id": mentioned, "verified": True}
+                {
+                    **profile,
+                    "why": suggestion["why"],
+                    "evidence_id": mentioned,
+                    "verified": bool(profile.get("verified_by")),
+                }
             )
         platform = _PLATFORMS.get(str(raw.get("platform", "")).strip().lower(), "Instagram")
         terms = [str(t) for t in raw.get("search_terms") or [] if str(t).strip()]
@@ -194,7 +226,72 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
                 "creators": creators,
             }
         )
-    dropped = sum(len(_suggested(r)) for r in raw_ideas) - sum(len(i["creators"]) for i in ideas)
-    data = {"created_at": utcnow(), "ideas": ideas, "unverified_dropped": max(0, dropped)}
+    unconfirmed = sum(1 for i in ideas for c in i["creators"] if not c["verified"])
+    data = {"created_at": utcnow(), "ideas": ideas, "unconfirmed": unconfirmed}
     (Path(project_dir) / COLLABS_FILE).write_text(json.dumps(data, indent=2), encoding="utf-8")
     return data
+
+
+def project_competitors(conn: sqlite3.Connection, company: str) -> list[str]:
+    """Rival brands named in the project's own maps and landscape, without the client."""
+    own = re.sub(r"[^a-z0-9]", "", company.lower())
+    names: list[str] = []
+    store = DeliverableStore(conn)
+    for kind in ("perceptual_map", "competitive_landscape", "bcg"):
+        deliverable = store.latest(kind)
+        charts = ((deliverable.meta or {}).get("chart_data") or {}) if deliverable else {}
+        for chart in charts.values():
+            if not isinstance(chart, dict):
+                continue
+            for point in chart.get("points") or chart.get("units") or []:
+                if isinstance(point, dict):
+                    label = str(point.get("label") or point.get("name") or "").strip()
+                    key = re.sub(r"[^a-z0-9]", "", label.lower())
+                    if label and key and key != own and own not in key:
+                        names.append(label)
+    return list(dict.fromkeys(names))[:10]
+
+
+def run_dossier(
+    conn: sqlite3.Connection,
+    project_dir: Path,
+    idea_id: str,
+    handle: str,
+    *,
+    model: str,
+    client: Any | None = None,
+) -> dict[str, Any]:
+    """Research one creator on the web, save the dossier and return the creator.
+
+    Raises
+    ------
+    KeyError
+        When there is no such idea or creator.
+    """
+    data = load_collabs(project_dir)
+    clean = clean_handle(handle) or ""
+    idea = next((i for i in data.get("ideas") or [] if i.get("id") == idea_id), None)
+    creator = next(
+        (c for c in (idea or {}).get("creators") or [] if c.get("handle") == clean), None
+    )
+    if idea is None or creator is None:
+        raise KeyError(handle)
+    brief = BriefStore(conn).latest()
+    company = brief.company.split(":")[0].strip() if brief else ""
+    dossier = research_creator(
+        creator, company, project_competitors(conn, company), model=model, client=client
+    )
+    creator["dossier"] = dossier
+    if dossier["confirmed_by_search"] and not creator.get("verified"):
+        creator["verified"] = True
+        creator["verified_by"] = "web search"
+    count = parse_count(creator.get("followers"))
+    source = creator.get("url") if count else None
+    if count is None and dossier.get("followers"):
+        count = dossier["followers"]["count"]
+        source = dossier["followers"]["url"]
+    creator["reach"] = {**estimate_reach(count), "source_url": source} if count else None
+    # The rate is worked out against the follower count the card shows.
+    dossier["engagement"] = engagement_rate(dossier["recent_posts"], count)
+    (Path(project_dir) / COLLABS_FILE).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return creator

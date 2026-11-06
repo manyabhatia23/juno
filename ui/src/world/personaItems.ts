@@ -3,6 +3,11 @@
 // category. The point is recognition: the five-a-side player holds a
 // football, the podcast listener wears headphones, the dog owner has the dog.
 // Everything is decided in code from the profile, so it never needs a model.
+// Across the square, ``assignItems`` makes sure no two people hold the same
+// thing and that only one or two hold the company's product.
+
+import { BRAND_PROPS, NEUTRAL, PROPS, PROPS_BY_KEY, type PropEntry } from './propCatalog';
+
 
 export type HandItem =
   | 'phone'
@@ -17,15 +22,18 @@ export type HandItem =
   | 'controller'
   | 'compact'
   | 'bottle'
+  | 'icon'
   | 'none';
 export type SideItem = 'burger' | 'can' | 'cup' | 'none';
 export type FloorItem = 'dog' | 'skateboard' | 'shopping' | 'pram' | 'none';
-export type Accessory = 'headphones' | 'cap' | 'none';
+export type Accessory = 'headphones' | 'cap' | 'beanie' | 'scarf' | 'none';
 
 export type Category = 'food' | 'drinks' | 'coffee' | 'beauty' | 'sport' | 'tech' | 'retail' | 'other';
 
 export interface Items {
   hand: HandItem | null; // null: no hobby or brand item, keep the job-based prop
+  /** The catalogue key of their main prop (see propCatalog.ts), when chosen. */
+  prop?: string;
   side: SideItem;
   floor: FloorItem;
   accessory: Accessory;
@@ -107,7 +115,9 @@ const FLOOR_HOBBIES: Array<[RegExp, FloorItem, string]> = [
 
 const WORN: Array<[RegExp, Accessory, string]> = [
   [/podcast|spotify|playlist|music|concert|\bgigs?\b|festival|audiobook/, 'headphones', 'music and podcasts'],
-  [/baseball|nba|nfl|match day|season ticket|supporter|fan of/, 'cap', 'match days'],
+  [/baseball cap|\bcap\b|baseball|nba|nfl|match day|season ticket|supporter|fan of/, 'cap', 'match days'],
+  [/beanie|woolly hat|skate|snowboard/, 'beanie', ''],
+  [/scarf|scarves|knit|cold mornings|winter walks/, 'scarf', ''],
 ];
 
 const BRAND_ITEM: Record<Category, { hand: HandItem; side: SideItem } | null> = {
@@ -151,7 +161,7 @@ export function itemsFor(profile: Record<string, unknown> | undefined, category:
   for (const [pattern, item, label] of WORN) {
     if (pattern.test(interests) || (item === 'headphones' && /spotify|music|playlist/.test(media))) {
       accessory = item;
-      labels.push(label);
+      if (label) labels.push(label);
       break;
     }
   }
@@ -165,3 +175,121 @@ export function itemsFor(profile: Record<string, unknown> | undefined, category:
   }
   return { hand, side, floor, accessory, interests: labels };
 }
+
+
+// ------------------------------------------------------------ the whole square
+
+export interface SquarePerson {
+  id: string;
+  profile?: Record<string, unknown>;
+  occupation?: string | null;
+}
+
+function occupationText(person: SquarePerson): string {
+  const occ = person.profile?.occupation;
+  return text([person.occupation ?? '', occ]).toLowerCase();
+}
+
+/** Where to look for each kind of clue, strongest first. */
+function fields(profile: Record<string, unknown> | undefined): Array<[string, number]> {
+  if (!profile) return [];
+  const prefs = profile.preferences as Record<string, unknown> | undefined;
+  return [
+    [text(profile.hobbies).toLowerCase(), 4],
+    [text(profile.appearance).toLowerCase(), 3],
+    [text(prefs?.likes ?? profile.likes ?? profile.interests).toLowerCase(), 2.5],
+    [text([profile.behaviors, profile.behavior, profile.context]).toLowerCase(), 1.5],
+    [text([profile.goals, profile.media_diet]).toLowerCase(), 1],
+  ];
+}
+
+/** Every prop someone's own words earn, best first, with how strongly. */
+export function propCandidates(person: SquarePerson): Array<{ key: string; score: number }> {
+  const found: Array<{ key: string; score: number }> = [];
+  const where = fields(person.profile);
+  const job = occupationText(person);
+  PROPS.forEach((entry: PropEntry, order) => {
+    let score = 0;
+    if (entry.work) {
+      if (entry.match.test(job)) score = 0.8;
+    } else {
+      for (const [words, weight] of where) {
+        if (words && entry.match.test(words)) {
+          score = Math.max(score, weight);
+        }
+      }
+    }
+    // Earlier catalogue entries are more specific; a tiny tie-break keeps it stable.
+    if (score > 0) found.push({ key: entry.key, score: score - order * 0.0001 });
+  });
+  return found.sort((a, b) => b.score - a.score);
+}
+
+function brandMentions(person: SquarePerson, category: Category): number {
+  const entry = BRAND_PROPS[category];
+  if (!entry) return 0;
+  const all = text(person.profile).toLowerCase();
+  const pattern = new RegExp(entry.match.source, 'g');
+  return (all.match(pattern) ?? []).length;
+}
+
+/**
+ * Hand out props across the whole square. Each person gets the strongest prop
+ * their own profile earns that nobody else already has (strongest claims are
+ * settled first), so the footballer keeps the ball and the next football fan
+ * shows their second interest instead. The company's product goes beside the
+ * one or two people who talk about it most, never to everyone.
+ */
+export function assignItems(people: SquarePerson[], category: Category, seedOf: (id: string) => number): Map<string, Items> {
+  const claims = people.flatMap((person) => propCandidates(person).map((c) => ({ id: person.id, ...c })));
+  claims.sort((a, b) => b.score - a.score);
+  const chosen = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const claim of claims) {
+    if (chosen.has(claim.id) || taken.has(claim.key)) continue;
+    chosen.set(claim.id, claim.key);
+    taken.add(claim.key);
+  }
+  // Nothing in their profile we can draw: something neutral nobody else holds.
+  for (const person of people) {
+    if (chosen.has(person.id)) continue;
+    const spare = NEUTRAL.find((key) => !taken.has(key));
+    if (spare) {
+      chosen.set(person.id, spare);
+      taken.add(spare);
+    }
+  }
+  // The product: the (at most) two people who mention the category most.
+  const fans = people
+    .map((person) => ({ id: person.id, n: brandMentions(person, category) }))
+    .filter((p) => p.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 2)
+    .map((p) => p.id);
+  const brand = BRAND_PROPS[category];
+  const result = new Map<string, Items>();
+  for (const person of people) {
+    const base = itemsFor(person.profile, 'other', seedOf(person.id));
+    const key = chosen.get(person.id);
+    const entry = key ? PROPS_BY_KEY[key] : undefined;
+    let side: SideItem = 'none';
+    if (brand && fans.includes(person.id) && brand.drawn && ['burger', 'can', 'cup'].includes(brand.drawn)) {
+      side = brand.drawn as SideItem;
+    }
+    // A shopping prop already says shopping; don't add bags at their feet too.
+    const floor = entry?.key === 'shopping' && base.floor === 'shopping' ? 'none' : base.floor;
+    const labels = [entry?.label, ...base.interests.filter((l) => l !== entry?.label && !HAND_LABELS.has(l))]
+      .filter((l): l is string => Boolean(l));
+    result.set(person.id, {
+      hand: entry ? (entry.drawn ?? 'icon') : null,
+      prop: entry?.key,
+      side,
+      floor,
+      accessory: base.accessory,
+      interests: labels,
+    });
+  }
+  return result;
+}
+
+const HAND_LABELS = new Set(HAND_HOBBIES.map(([, , label]) => label));

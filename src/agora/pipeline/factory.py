@@ -10,8 +10,10 @@ they be mutually distinct and assigned round-robin across the segments.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import urlparse
 
 from agora.llm.base import LLM, LLMError, check_required_keys
 from agora.pipeline.brief import format_evidence_snippets
@@ -19,7 +21,13 @@ from agora.pipeline.persona_render import CONSUMER_PROFILE_KEYS
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.types import Brief, Evidence, Persona, Segment, new_id
 
-MAX_PERSONA_EVIDENCE = 6
+MAX_PERSONA_EVIDENCE = 12
+
+# Words too common to count as a shared pastime ("reading the news" vs "reading").
+_HOBBY_STOP = frozenset(
+    "a an and the of to in on at with for my their his her weekend weekends local "
+    "friends family time going watching playing doing making".split()
+)
 
 # The profile keys required from persona synthesis, following the shared Contract
 # (TinyTroupe agent-spec shape) plus the six consumer-insight sections (context,
@@ -43,6 +51,73 @@ PROFILE_KEYS: tuple[str, ...] = (
     "quote",
     *CONSUMER_PROFILE_KEYS,
 )
+
+
+def spread_evidence(evidence: Sequence[Evidence], limit: int) -> list[Evidence]:
+    """Up to ``limit`` items, taken round-robin across websites.
+
+    Evidence usually arrives grouped by source (five rows from one filing,
+    then four from one article). Taking them in order grounds every persona in
+    the same two pages; alternating between domains gives a wider base.
+    """
+    groups: dict[str, list[Evidence]] = {}
+    for item in evidence:
+        url = getattr(item, "url", None) or ""
+        key = (urlparse(url).hostname or "").removeprefix("www.") or item.source_type
+        groups.setdefault(key, []).append(item)
+    picked: list[Evidence] = []
+    queues = list(groups.values())
+    while queues and len(picked) < limit:
+        for queue in list(queues):
+            if len(picked) >= limit:
+                break
+            picked.append(queue.pop(0))
+            if not queue:
+                queues.remove(queue)
+    return picked
+
+
+def _hobby_words(profile: dict[str, Any]) -> set[str]:
+    """Content words of a persona's hobbies."""
+    hobbies = profile.get("hobbies")
+    if not isinstance(hobbies, list):
+        return set()
+    words: set[str] = set()
+    for hobby in hobbies:
+        for word in re.findall(r"[a-z][a-z'-]{2,}", str(hobby).lower()):
+            if word not in _HOBBY_STOP:
+                words.add(word.rstrip("s") if len(word) > 4 else word)
+    return words
+
+
+def _title(profile: dict[str, Any]) -> str:
+    occupation = profile.get("occupation")
+    title = occupation.get("title") if isinstance(occupation, dict) else occupation
+    return str(title or "").strip().lower()
+
+
+def near_duplicates(profiles: Sequence[Any]) -> list[str]:
+    """Pairs of personas that look like variations of one person.
+
+    Two personas overlap when they share an occupation title, or when their
+    ``hobbies`` share half or more of their content words. Only profiles that
+    list hobbies are compared (older outputs have none). Returns one readable
+    line per overlapping pair, so a retry can name exactly what to change;
+    empty when the set is varied.
+    """
+    found: list[str] = []
+    items = [p for p in profiles if isinstance(p, dict) and isinstance(p.get("hobbies"), list)]
+    for i, first in enumerate(items):
+        for second in items[i + 1 :]:
+            a, b = str(first.get("name") or "?"), str(second.get("name") or "?")
+            if _title(first) and _title(first) == _title(second):
+                found.append(f"{a} and {b} have the same job ({_title(first)})")
+                continue
+            ha, hb = _hobby_words(first), _hobby_words(second)
+            shared = ha & hb
+            if shared and len(shared) * 2 >= min(len(ha), len(hb)):
+                found.append(f"{a} and {b} share pastimes ({', '.join(sorted(shared)[:4])})")
+    return found
 
 
 def _missing_profile_keys(profiles: list[Any]) -> str:
@@ -217,7 +292,9 @@ def synthesize_personas(
     if not segments:
         raise ValueError("at least one segment is required to synthesize personas")
 
-    snippets, evidence_ids = format_evidence_snippets(evidence, MAX_PERSONA_EVIDENCE)
+    snippets, evidence_ids = format_evidence_snippets(
+        spread_evidence(evidence, MAX_PERSONA_EVIDENCE), MAX_PERSONA_EVIDENCE
+    )
     fenced_evidence = fence_data(snippets, "EVIDENCE")
     fenced_brief = fence_data(brief.markdown, "BRIEF")
     segment_block = "\n\n".join(
@@ -260,6 +337,25 @@ def synthesize_personas(
     if not isinstance(raw, list) or len(raw) < n:
         got = f"only {len(raw)}" if isinstance(raw, list) else f"a non-list {type(raw).__name__}"
         raise LLMError(f"persona synthesis returned {got} personas, expected {n}")
+    if overlaps := near_duplicates(raw[:n]):
+        # Variations on one person make a weak panel: ask once for a more varied
+        # set, naming the overlaps. Keep the first set if the retry is unusable.
+        retry = llm.complete_json(
+            prompt
+            + f"\n\nReturn a JSON array of exactly {n} persona objects. Your previous set "
+            "was not varied enough: "
+            + "; ".join(overlaps)
+            + ". Give every person a different job, life stage and set of hobbies.",
+            role="analyst",
+        )
+        if (
+            isinstance(retry, list)
+            and len(retry) >= n
+            and all(isinstance(p, dict) for p in retry[:n])
+            and not _missing_profile_keys(retry[:n])
+            and len(near_duplicates(retry[:n])) < len(overlaps)
+        ):
+            raw = retry
 
     personas: list[Persona] = []
     for index in range(n):

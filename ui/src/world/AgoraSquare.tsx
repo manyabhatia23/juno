@@ -10,7 +10,7 @@
 // Active personas take the front groups; drafts sit further back, faded;
 // rejected and retired personas are not in the square.
 
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, createContext, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MessageCircle, Phone, Users } from 'lucide-react';
 import { cn } from '../lib/cn';
@@ -18,10 +18,11 @@ import type { Persona, PersonaSummary } from '../lib/api';
 import { usePersona, useStatus } from '../lib/queries';
 import { HumanSeated, HumanStanding, humanLookFor, type HumanLook, type SeatPose } from './humanFigure';
 import { hash } from './personaLook';
-import { categoryOf, type Category } from './personaItems';
+import { assignItems, categoryOf, type Category, type Items } from './personaItems';
 import { exchange, type Line } from './agoraChatter';
 import { GroupConversation } from './GroupConversation';
 import { PersonaPortrait } from './PersonaPortrait';
+import { PersonaPoster } from './PersonaPoster';
 
 const W = 1200;
 const H = 480;
@@ -317,32 +318,16 @@ function Person({
   );
 }
 
+// What everyone in the square has with them, decided once for the whole
+// square so no two people hold the same thing.
+const ItemsContext = createContext<Map<string, Items>>(new Map());
+
 function useLook(persona: PersonaSummary, category: Category): HumanLook {
   const detail = usePersona(persona.id).data;
+  const items = useContext(ItemsContext).get(persona.id);
   return useMemo(
-    () => humanLookFor({ ...persona, profile: detail?.profile as Record<string, unknown> | undefined, category }),
-    [persona, detail, category],
-  );
-}
-
-/** What someone is into, as a short tag under their feet. */
-function tagOf(look: HumanLook, persona: PersonaSummary): string {
-  const first = persona.name.split(' ')[0];
-  const into = look.interests[0];
-  if (into) return `${first} · ${into}`;
-  return persona.occupation ? `${first} · ${short(persona.occupation, 22).toLowerCase()}` : first;
-}
-
-function NameTag({ placed, category, view }: { placed: Placed; category: Category; view: View }) {
-  const look = useLook(placed.persona, category);
-  const pos = onScreen(view, placed.spot.x, headTop(placed.spot) - 3);
-  return (
-    <span
-      className="ag-pin pointer-events-none absolute z-[5] -translate-x-1/2 -translate-y-full rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[#1c2a3f] shadow-[0_2px_6px_rgba(0,0,0,0.1)] ring-1 ring-black/10"
-      style={pos}
-    >
-      {tagOf(look, placed.persona)}
-    </span>
+    () => humanLookFor({ ...persona, profile: detail?.profile as Record<string, unknown> | undefined, category, items }),
+    [persona, detail, category, items],
   );
 }
 
@@ -383,34 +368,16 @@ function Said({ placed, text, view }: { placed: Placed; text: string; view: View
   );
 }
 
-function Chips({ title, items }: { title: string; items: string[] }) {
-  if (!items.length) return null;
-  return (
-    <div className="mt-3 flex flex-col gap-1.5">
-      <span className="text-[11px] font-medium tracking-[0.04em] text-smoke uppercase">{title}</span>
-      <div className="flex flex-wrap gap-1.5">
-        {items.map((item) => (
-          <span key={item} className="rounded-[8px] bg-black/[0.05] px-2 py-1 text-[12px] leading-[1.3] text-graphite">
-            {item}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /** The panel beside a table: who's here, the chosen person, and ways to talk. */
 function TablePanel({
   placed,
   table,
-  category,
   onPick,
   onClose,
   onGroup,
 }: {
   placed: Placed;
   table: Placed[];
-  category: Category;
   onPick: (id: string) => void;
   onClose: () => void;
   onGroup: (ids: string[]) => void;
@@ -418,13 +385,6 @@ function TablePanel({
   const navigate = useNavigate();
   const { persona } = placed;
   const detail = usePersona(persona.id).data;
-  const look = useLook(persona, category);
-  const profile = (detail?.profile ?? {}) as Record<string, unknown>;
-  const prefs = (profile.preferences ?? {}) as Record<string, unknown>;
-  const loves = list(prefs.likes).slice(0, 3).map((g) => short(g, 40));
-  const cares = list(profile.goals).slice(0, 2).map((g) => short(g, 44));
-  const frustrated = list(profile.pains).slice(0, 2).map((p) => short(p, 44));
-  const online = list(profile.media_diet).slice(0, 3).map((m) => short(m, 28));
   const active = persona.status === 'active';
   const together = table.filter((p) => p.persona.status === 'active');
   return (
@@ -432,7 +392,7 @@ function TablePanel({
       role="dialog"
       aria-label={`${persona.name}'s table`}
       data-agora-card
-      className="ag-bubble absolute top-3 right-3 bottom-3 z-20 flex w-[340px] flex-col overflow-y-auto rounded-[16px] bg-paper-white p-4 shadow-[0_16px_40px_rgba(0,0,0,0.2)] ring-1 ring-black/10"
+      className="ag-bubble absolute top-3 right-3 bottom-3 z-20 flex w-[380px] flex-col overflow-y-auto rounded-[16px] bg-paper-white p-4 shadow-[0_16px_40px_rgba(0,0,0,0.2)] ring-1 ring-black/10"
     >
       <button
         type="button"
@@ -461,18 +421,15 @@ function TablePanel({
           ))}
         </div>
       ) : null}
-      <div className="mt-3 flex items-center gap-3">
-        <PersonaPortrait persona={{ ...persona, profile: detail?.profile as Record<string, unknown> | undefined }} size={60} />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-[17px] font-semibold text-ink-black">{persona.name}</span>
-          <span className="text-[13px] text-smoke">{[persona.age, persona.occupation].filter(Boolean).join(' · ')}</span>
-          {look.interests.length ? (
-            <span className="text-[12.5px] text-graphite">Into {look.interests.join(', ')}</span>
-          ) : null}
-        </div>
+      <div className="mt-3">
+        <PersonaPoster
+          personaId={persona.id}
+          compact
+          portrait={<PersonaPortrait persona={{ ...persona, profile: detail?.profile as Record<string, unknown> | undefined }} size={64} />}
+        />
       </div>
-      <p className="mt-3 text-[14.5px] italic leading-[1.45] text-graphite">“{voiceOf(detail, persona, 200)}”</p>
-      <div className="mt-3 flex gap-2">
+      <div className="sticky -bottom-4 -mx-4 mt-4 flex flex-col gap-2 border-t border-black/10 bg-paper-white px-4 pt-3 pb-4">
+      <div className="flex gap-2">
         <button
           type="button"
           onClick={() => navigate(`/personas/${persona.id}`)}
@@ -494,18 +451,15 @@ function TablePanel({
         <button
           type="button"
           onClick={() => onGroup(together.length > 1 ? together.map((p) => p.persona.id) : [persona.id])}
-          className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-[9px] bg-signal-blue/10 px-3 py-2 text-[14px] font-medium text-signal-blue hover:bg-signal-blue/15"
+          className="inline-flex items-center justify-center gap-1.5 rounded-[9px] bg-signal-blue/10 px-3 py-2 text-[14px] font-medium text-signal-blue hover:bg-signal-blue/15"
         >
           <Users size={15} aria-hidden="true" />
           {together.length > 1 ? `Join ${together.map((p) => p.persona.name.split(' ')[0]).join(' and ')}` : 'Start a group conversation'}
         </button>
       ) : (
-        <p className="mt-2 text-[12px] text-smoke">Still a draft: not yet checked, so calls and group talks are off.</p>
+        <p className="text-[12px] text-smoke">Still a draft: not yet checked, so calls and group talks are off.</p>
       )}
-      <Chips title="Loves" items={loves} />
-      <Chips title="Cares about" items={cares} />
-      <Chips title="Frustrated by" items={frustrated} />
-      <Chips title="Spends time on" items={online} />
+      </div>
     </div>
   );
 }
@@ -537,9 +491,20 @@ function useConversations(seated: Placed[], profiles: Record<string, Record<stri
       return undefined;
     }
     // Zoomed in on a table: only that table talks.
-    const talking = focusIds.length
+    let talking = focusIds.length
       ? pairs.filter(([a, b]) => focusIds.includes(a.persona.id) || focusIds.includes(b.persona.id))
       : pairs;
+    if (!talking.length && focusIds.length) {
+      // Someone sitting alone still chats with whoever is nearest.
+      const active = seated.filter((p) => p.persona.status === 'active');
+      const me = active.find((p) => p.persona.id === focusIds[0]);
+      const near = me
+        ? active
+            .filter((p) => p !== me)
+            .sort((x, y) => Math.abs(x.spot.x - me.spot.x) - Math.abs(y.spot.x - me.spot.x))[0]
+        : undefined;
+      if (me && near) talking = [[me, near]];
+    }
     if (!talking.length) {
       setLine(null);
       return undefined;
@@ -595,6 +560,15 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
       .join(' ');
     return categoryOf(company, context);
   }, [company, seated, profiles]);
+  const items = useMemo(
+    () =>
+      assignItems(
+        seated.map((p) => ({ id: p.persona.id, profile: profiles[p.persona.id], occupation: p.persona.occupation })),
+        category,
+        hash,
+      ),
+    [seated, profiles, category],
+  );
   const [focus, setFocus] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const reduced = useReducedMotion();
@@ -620,6 +594,7 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
   const speaking = line ? seated.find((s) => s.persona.id === line.by) : undefined;
 
   return (
+    <ItemsContext.Provider value={items}>
     <section className="flex flex-col gap-3" aria-label="The square: personas you can talk to">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-[15px] text-graphite">
@@ -672,18 +647,12 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
                 ))}
             </svg>
           </div>
-          {seated
-            .filter((p) => p.persona.status === 'active')
-            .map((placed) => (
-              <NameTag key={placed.persona.id} placed={placed} category={category} view={view} />
-            ))}
           {hoverPlaced ? <Thought placed={hoverPlaced} view={view} /> : null}
           {speaking && line && !hoverPlaced ? <Said placed={speaking} text={line.text} view={view} /> : null}
           {focusPlaced ? (
             <TablePanel
               placed={focusPlaced}
               table={table}
-              category={category}
               onPick={setFocus}
               onClose={() => setFocus(null)}
               onGroup={(ids) => {
@@ -710,6 +679,18 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
           onClose={() => setGroup(null)}
         />
       ) : null}
+      <p className="text-[11px] text-smoke">
+        Objects drawn with icons by{' '}
+        <a href="https://game-icons.net" target="_blank" rel="noreferrer" className="underline hover:text-ink-black">
+          game-icons.net
+        </a>{' '}
+        contributors,{' '}
+        <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer" className="underline hover:text-ink-black">
+          CC BY 3.0
+        </a>
+        .
+      </p>
     </section>
+    </ItemsContext.Provider>
   );
 }

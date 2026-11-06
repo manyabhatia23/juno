@@ -545,3 +545,86 @@ def test_persona_store_list_filter_and_delete(conn: sqlite3.Connection) -> None:
 
 def test_new_id_prefixes_are_distinct() -> None:
     assert new_id("per") != new_id("per")
+
+
+# --------------------------------------------------------------------------- #
+# Variety: evidence spread across websites, and no two people alike
+# --------------------------------------------------------------------------- #
+
+
+def test_spread_evidence_alternates_websites() -> None:
+    from agora.pipeline.factory import spread_evidence
+
+    rows = [
+        Evidence(id=f"sec{i}", source_type="web", text="t", url=f"https://www.sec.gov/f{i}")
+        for i in range(4)
+    ] + [
+        Evidence(id="qz", source_type="web", text="t", url="https://qz.com/a"),
+        Evidence(id="rv", source_type="review", text="t"),
+    ]
+    assert [e.id for e in spread_evidence(rows, 4)] == ["sec0", "qz", "rv", "sec1"]
+
+
+def test_near_duplicates_names_shared_jobs_and_pastimes() -> None:
+    from agora.pipeline.factory import near_duplicates
+
+    a = make_profile("Ana", hobbies=["five-a-side football", "cooking curries"])
+    b = make_profile(
+        "Ben",
+        hobbies=["Sunday league football", "cooking"],
+        occupation={"title": "Nurse", "description": "d"},
+    )
+    c = make_profile(
+        "Cy",
+        hobbies=["restoring furniture", "birdwatching"],
+        occupation={"title": "Retired teacher", "description": "d"},
+    )
+    found = near_duplicates([a, b, c])
+    assert found == ["Ana and Ben share pastimes (cooking, football)"]
+    same_job = make_profile("Dee", hobbies=["climbing"])  # also a freelance designer
+    assert near_duplicates([a, same_job]) == ["Ana and Dee have the same job (freelance designer)"]
+    # Older outputs without hobbies are not compared.
+    assert near_duplicates([make_profile("X"), make_profile("Y")]) == []
+
+
+def test_synthesis_retries_once_when_people_are_too_alike(fake_llm: FakeLLM) -> None:
+    alike = [
+        make_profile("Dana", hobbies=["football", "gaming"]),
+        make_profile(
+            "Omar", hobbies=["football", "gaming"], occupation={"title": "Chef", "description": "d"}
+        ),
+    ]
+    varied = [
+        make_profile("Dana", hobbies=["football", "gaming"]),
+        make_profile(
+            "Omar",
+            hobbies=["pottery", "allotment"],
+            occupation={"title": "Chef", "description": "d"},
+        ),
+    ]
+    fake_llm.push(json.dumps(alike), json.dumps(varied))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+    segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
+
+    personas = synthesize_personas(fake_llm, brief, segments, n=2)
+
+    assert len(fake_llm.calls) == 2
+    assert "Dana and Omar share pastimes" in fake_llm.calls[1]["prompt"]
+    assert personas[1].profile["hobbies"] == ["pottery", "allotment"]
+    # The prompt asks for hobbies that nobody else shares.
+    assert '"hobbies"' in fake_llm.calls[0]["prompt"]
+
+
+def test_synthesis_keeps_first_set_when_retry_is_no_better(fake_llm: FakeLLM) -> None:
+    alike = [
+        make_profile("Dana", hobbies=["football"]),
+        make_profile(
+            "Omar", hobbies=["football"], occupation={"title": "Chef", "description": "d"}
+        ),
+    ]
+    fake_llm.push(json.dumps(alike), json.dumps({"oops": True}))
+    brief = Brief(id="brf_1", company="Acme", markdown="# Market Brief\n...")
+    segments = [Segment(id="seg_1", brief_id="brf_1", name="Solo", description="d", jtbd="j")]
+
+    personas = synthesize_personas(fake_llm, brief, segments, n=2)
+    assert [p.profile["hobbies"] for p in personas] == [["football"], ["football"]]

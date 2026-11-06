@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Download } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Badge,
   Card,
@@ -8,7 +8,6 @@ import {
   ErrorState,
   Eyebrow,
   FilterPill,
-  Markdown,
   PageShell,
   PageTitle,
   Skeleton,
@@ -19,7 +18,8 @@ import { formatDate } from '../lib/format';
 import { humanizeBriefMode } from '../lib/labels';
 import { useBriefLatest, useDeck } from '../lib/queries';
 import { DeckViewer } from '../world/Deck';
-import { DraftMissing } from '../world/DeckFrameworks';
+import { DraftMissing, RedrawMap } from '../world/DeckFrameworks';
+import { BriefReader } from '../world/BriefReader';
 
 // Coerce an unknown meta value to an array length without assuming element shape.
 function metaCount(value: unknown): number {
@@ -68,7 +68,8 @@ export default function Brief() {
   const navigate = useNavigate();
   const briefQ = useBriefLatest();
   const deckQ = useDeck();
-  const [view, setView] = useState<'deck' | 'text'>('deck');
+  const [params] = useSearchParams();
+  const [view, setView] = useState<'deck' | 'text'>(params.get('view') === 'text' ? 'text' : 'deck');
   const notFound = briefQ.error instanceof ApiError && briefQ.error.status === 404;
 
   let content: ReactNode;
@@ -137,6 +138,7 @@ export default function Brief() {
                 missing={deckQ.data.missing_frameworks ?? []}
                 product={deckQ.data.company ?? brief.company}
               />
+              <RedrawMap deck={deckQ.data} product={deckQ.data.company ?? brief.company} />
               <DeckViewer deck={deckQ.data} />
             </>
           ) : deckQ.isLoading ? (
@@ -145,11 +147,9 @@ export default function Brief() {
             <ErrorState message="The presentation could not be built." onRetry={() => void deckQ.refetch()} />
           )
         ) : (
-          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <Markdown demoteHeadings>{brief.markdown}</Markdown>
-            <aside className="flex flex-col gap-6 lg:sticky lg:top-24 lg:self-start">
-              {mode === 'deep' ? <ResearchTrail meta={brief.meta} /> : null}
-            </aside>
+          <div className="flex flex-col gap-10">
+            <BriefReader markdown={brief.markdown} deck={deckQ.data} />
+            {mode === 'deep' ? <ResearchTrail meta={brief.meta} /> : null}
           </div>
         )}
       </>

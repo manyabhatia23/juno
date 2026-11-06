@@ -45,8 +45,11 @@ def _more_frameworks() -> list[str]:
         json.dumps(
             {
                 "markdown": "## Summary\nPremium and trend-led.",
-                "perceptual_map": {"x_axis": "Cheap to Premium", "y_axis": "Classic to Trend-led",
-                                   "points": []},
+                "perceptual_map": {
+                    "x_axis": "Cheap to Premium",
+                    "y_axis": "Classic to Trend-led",
+                    "points": [],
+                },
             }
         ),
         json.dumps({"markdown": "## Market penetration\n- Sell more shades."}),
@@ -93,8 +96,14 @@ def test_foundation_without_key_writes_campaign_foundation(
     conn = connect(project / "agora.db")
     kinds = sorted(d.kind for d in DeliverableStore(conn).list())
     assert kinds == [
-        "ansoff", "bcg", "brand_audit", "competitive_landscape", "perceptual_map", "pestle",
-        "porter", "swot",
+        "ansoff",
+        "bcg",
+        "brand_audit",
+        "competitive_landscape",
+        "perceptual_map",
+        "pestle",
+        "porter",
+        "swot",
     ]
 
 
@@ -313,3 +322,19 @@ def test_foundation_builds_personas_when_asked(
     assert "[5/5] Building 5 customer personas" in out
     assert len(calls) == 1
     assert calls[0].n == 5 and calls[0].segments == 3 and not calls[0].skip_calibration
+
+
+def test_foundation_searches_several_angles() -> None:
+    """Without --query, research covers finances, customers, rivals, marketing and more."""
+    queries = cli.foundation_queries("Glossy")
+    assert len(queries) == 6 and len(set(queries)) == 6
+    assert all(q.startswith("Glossy ") for q in queries)
+    assert any("competitors" in q for q in queries) and any("reviews" in q for q in queries)
+
+
+def test_foundation_searches_product_angles() -> None:
+    """A product is researched as a product: reviews, rivals, price, who buys it."""
+    queries = cli.foundation_queries("Big Mac", "product", "McDonald's")
+    assert len(set(queries)) == 6 and all(q.startswith("Big Mac ") for q in queries)
+    assert any("vs competitors" in q for q in queries)
+    assert any("McDonald's" in q for q in queries)

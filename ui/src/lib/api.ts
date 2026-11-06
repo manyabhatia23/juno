@@ -535,6 +535,8 @@ export interface Brand {
   logo?: string | null;
   image?: string | null;
   from_icon?: boolean;
+  /** The second colour of the official logo (McDonald's yellow beside its red). */
+  accent2?: string | null;
   error?: string;
 }
 
@@ -594,6 +596,10 @@ export interface DeckSlide {
   source_url?: string | null;
   /** Scatter: the company's own point, drawn in its colour. */
   highlight?: string;
+  /** Scatter: brand logos to draw as the points, by label. */
+  logos?: Record<string, string>;
+  /** The act the slide belongs to ("The strategy", "Appendix"…). */
+  act?: string;
   subtitle?: string;
   caption?: string;
   note?: string | null;
@@ -605,7 +611,7 @@ export interface DeckSlide {
   factors?: { name: string; items: string[] }[];
   quotes?: string[];
   forces?: { name: string; intensity: 'low' | 'medium' | 'high' | 'unclear'; items: string[] }[];
-  points?: { label: string; x: number; y: number }[];
+  points?: { label: string; x: number; y: number; assumed?: boolean }[];
   x_axis?: string;
   y_axis?: string;
   cells?: { name: string; detail: string; items: string[] }[];
@@ -613,6 +619,8 @@ export interface DeckSlide {
 
 export interface Deck {
   company: string | null;
+  /** The company's logo, shown small on every slide. */
+  logo?: string | null;
   created_at: string | null;
   slides: DeckSlide[];
   /** Desk-research frameworks not drafted yet (deliverable kinds). */

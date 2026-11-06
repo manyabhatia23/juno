@@ -21,7 +21,7 @@ Every claim must end with at least one `[E:<id>]` citation naming an evidence ro
 above that supports it. Cite the row id exactly as shown. A claim you cannot tie
 to a row must either be left out or be written as `[assumption: what you are
 assuming]`. Never cite the brief's `[n]` markers; cite `[E:<id>]` afresh. Never
-invent a statistic, a competitor, or a quote. Where the research is silent,
+invent a statistic or a quote, or a competitor anywhere except the map points described below. Where the research is silent,
 write "Not evidenced". Do not use em dashes.
 
 ## What to produce (markdown)
@@ -41,6 +41,14 @@ from the `perceptual_map` you return.
 end" (for example "Affordable to Premium"), and `points`: one entry per brand,
 including {{product_name}} itself, with `label`, `x`, `y` (each from 0.0 to 1.0),
 and `source` (the `[E:<id>]` supporting the placement, or `[assumption: ...]`).
+
+A map with two or three brands tells a client nothing. Include {{product_name}}
+and its 5 to 6 main direct competitors (6 to 7 points in all). Use competitors
+named in the evidence first. When the evidence names fewer, add the category's
+best-known direct rivals so the map is complete, and give each of those a
+`source` of `[assumption: placed by category knowledge, not evidence]`; code
+draws assumed placements differently so nobody mistakes them for findings.
+Spread the points honestly: do not stack brands on the same spot.
 
 ## Output format
 

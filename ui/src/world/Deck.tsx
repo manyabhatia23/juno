@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2 } from 'lucide-
 import { cn } from '../lib/cn';
 import { useBrand } from '../lib/queries';
 import { useBrandOff } from './BrandTheme';
-import { CoverArt, SlideOrnament } from './DeckArt';
+import { SlideOrnament } from './DeckArt';
 import { FrameworkSlide } from './DeckFrameworks';
 import { exportUrls, type ChartSpec, type Deck, type DeckSlide, type WebImage } from '../lib/api';
 
@@ -21,9 +21,11 @@ function inkOn(hex: string): string {
 }
 
 /**
- * The company's colours for the slides only: --brand-fill (its own colour,
- * for the cover and marks), --color-brand (darkened until text is readable on
- * white) and --brand-ink (text on the fill). The rest of the app keeps navy.
+ * The company's colours for the slides only: --brand-fill (its main colour,
+ * from its logo, for the cover and marks), --brand-2 (its second logo colour,
+ * e.g. McDonald's yellow beside its red), --color-brand (darkened until text
+ * is readable on white) and --brand-ink (text on the fill). The rest of the
+ * app keeps navy.
  */
 function useDeckColours(): CSSProperties {
   const brand = useBrand().data;
@@ -31,8 +33,11 @@ function useDeckColours(): CSSProperties {
   const fill = off ? null : brand?.accent;
   const text = off ? null : brand?.accent_text;
   if (!fill) return {};
+  const second = brand?.accent2 ?? null;
   return {
     ['--brand-fill' as string]: fill,
+    // A one-colour brand (Coca-Cola red) has no second colour; marks fall back.
+    ...(second ? { ['--brand-2' as string]: second } : {}),
     ['--color-brand' as string]: text ?? fill,
     ['--brand-ink' as string]: inkOn(fill),
   };
@@ -379,7 +384,6 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
       className="relative grid h-full grid-cols-1 overflow-hidden md:grid-cols-[1.25fr_1fr]"
       style={{ background: 'var(--brand-fill, #f3ede0)', color: 'var(--brand-ink, #0f1d33)' }}
     >
-      <CoverArt className="pointer-events-none absolute -bottom-[30%] -left-[12%] w-[70%] opacity-[0.18]" />
       <div className="relative flex flex-col justify-between gap-8 p-8 md:p-14">
         <div className="flex items-center gap-3">
           {slide.logo ? (
@@ -390,13 +394,18 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
           <span className="text-[12px] font-medium tracking-[0.08em] uppercase opacity-70">Market research · prepared by Athena</span>
         </div>
         <div className="flex flex-col gap-3">
-          <h2 className="font-display text-[48px] leading-[0.95] md:text-[80px]">{slide.title}</h2>
-          <p className="text-[20px] opacity-80 md:text-[22px]">{slide.subtitle}</p>
+          <h2 className="font-display text-[48px] leading-[0.95] md:text-[80px]" style={{ color: 'inherit' }}>
+            {slide.title}
+          </h2>
+          <span className="h-1 w-16 rounded-full" style={{ background: 'var(--brand-2, var(--brand-ink, currentColor))' }} aria-hidden="true" />
+          <p className="text-[20px] opacity-85 md:text-[22px]">{slide.subtitle}</p>
         </div>
         <div className="flex flex-wrap gap-10">
           {(slide.facts ?? []).map((f) => (
             <div key={f.label} className="flex flex-col">
-              <span className="text-[40px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{f.value}</span>
+              <span className="text-[40px] leading-none font-semibold tracking-[-0.02em] tabular-nums" style={{ color: 'var(--brand-2, var(--brand-ink, inherit))' }}>
+                {f.value}
+              </span>
               <span className="mt-1 text-[13px] opacity-70">{f.label}</span>
             </div>
           ))}
@@ -410,15 +419,13 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
           </figcaption>
         </figure>
       ) : (
-        <div className="relative hidden items-center justify-center md:flex">
-          <CoverArt className="w-[85%] opacity-40" />
-        </div>
+        <span />
       )}
     </div>
   );
 }
 
-function Slide({ slide, company, total }: { slide: DeckSlide; company: string; total: number }) {
+function Slide({ slide, company, total, logo }: { slide: DeckSlide; company: string; total: number; logo?: string | null }) {
   if (slide.kind === 'title') return <TitleSlide slide={slide} />;
   return (
     <div className="relative flex h-full flex-col gap-5 overflow-y-auto bg-paper-white p-6 md:p-12">
@@ -428,20 +435,26 @@ function Slide({ slide, company, total }: { slide: DeckSlide; company: string; t
         kind={slide.kind}
         className="pointer-events-none absolute -top-2 -right-2 w-[220px] text-signal-blue opacity-[0.22] md:w-[280px]"
       />
-      <div className="relative flex items-baseline justify-between gap-4 pr-[200px]">
-        <span className="text-[12px] font-medium tracking-[0.06em] text-signal-blue uppercase">{company}</span>
+      <div className="relative flex items-center gap-3 pr-[200px]">
+        {logo ? <img src={logo} alt="" className="h-6 w-auto max-w-[90px] object-contain" /> : null}
+        <span className="text-[12px] font-medium tracking-[0.08em] text-signal-blue uppercase">
+          {slide.act || company}
+        </span>
       </div>
       <h2 className="relative max-w-[78%] font-display text-[30px] leading-[1.15] text-ink-black md:text-[40px]">
         {slide.title}
       </h2>
-      <div className="relative h-[3px] w-12 rounded-full" style={{ background: 'var(--brand-fill, #1d3f6e)' }} aria-hidden="true" />
+      <div className="relative flex gap-1" aria-hidden="true">
+        <span className="h-[3px] w-10 rounded-full" style={{ background: 'var(--brand-fill, #1d3f6e)' }} />
+        <span className="h-[3px] w-4 rounded-full opacity-50" style={{ background: 'var(--brand-2, var(--brand-fill, #e9c46a))' }} />
+      </div>
       <div className="relative flex-1">
         <SlideBody slide={slide} />
       </div>
       <div className="relative flex items-end justify-between gap-4">
         {slide.note ? <p className="text-[14px] italic text-smoke">{slide.note}</p> : <span />}
-        <span className="text-[13px] text-smoke tabular-nums">
-          {slide.number} / {total}
+        <span className="shrink-0 text-[12px] text-smoke tabular-nums">
+          {company} · Juno research · {slide.number} / {total}
         </span>
       </div>
     </div>
@@ -470,25 +483,42 @@ export function DeckViewer({ deck }: { deck: Deck }) {
   if (!slide) return null;
   return (
     <section className="flex flex-col gap-4" aria-roledescription="presentation" aria-label={`${deck.company} research`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="flex items-center gap-4">
+        {/* One line: where you are, a jump list, and a progress strip you can click. */}
+        <label className="relative flex min-w-0 items-center gap-2">
+          <span className="text-[13px] text-smoke tabular-nums">
+            {index + 1}/{total}
+          </span>
+          <select
+            value={index}
+            onChange={(event) => go(Number(event.target.value))}
+            aria-label="Go to slide"
+            className="min-w-0 max-w-[280px] cursor-pointer truncate rounded-[9px] bg-paper-white py-2 pr-8 pl-3 text-[14px] font-medium text-ink-black shadow-hairline outline-none hover:bg-ash-mist"
+          >
+            {deck.slides.map((s, i) => (
+              <option key={s.number} value={i}>
+                {s.kind === 'title' ? 'Cover' : s.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="hidden min-w-0 flex-1 items-center gap-[3px] md:flex" role="presentation">
           {deck.slides.map((s, i) => (
             <button
               key={s.number}
               type="button"
+              tabIndex={-1}
               onClick={() => go(i)}
-              aria-label={`Slide ${s.number}: ${s.title}`}
-              aria-current={i === index ? 'step' : undefined}
+              title={s.kind === 'title' ? 'Cover' : s.title}
+              aria-hidden="true"
               className={cn(
-                'rounded-full px-3 py-1 text-[13px] transition-colors',
-                i === index ? 'bg-ink-black text-paper-white' : 'bg-paper-white text-graphite shadow-hairline hover:text-ink-black',
+                'h-1.5 flex-1 rounded-full transition-colors',
+                i === index ? 'bg-ink-black' : i < index ? 'bg-ink-black/40' : 'bg-ink-black/12 hover:bg-ink-black/30',
               )}
-            >
-              {s.kind === 'title' ? 'Cover' : s.title}
-            </button>
+            />
           ))}
         </div>
-        <div className="flex gap-2">
+        <div className="ml-auto flex shrink-0 gap-2">
           <button
             type="button"
             onClick={() => document.getElementById('deck-stage')?.requestFullscreen?.()}
@@ -512,7 +542,7 @@ export function DeckViewer({ deck }: { deck: Deck }) {
       ) : null}
       <div id="deck-stage" style={colours} className="force-light brand-scope relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
         <div key={slide.number} className="room-enter aspect-auto md:aspect-video">
-          <Slide slide={slide} company={deck.company ?? ''} total={total} />
+          <Slide slide={slide} company={deck.company ?? ''} total={total} logo={deck.logo} />
         </div>
         <button
           type="button"

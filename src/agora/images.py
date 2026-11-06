@@ -25,6 +25,10 @@ import requests
 from agora.brand import USER_AGENT, BrandFetchError, _attrs, _check_public, _get
 
 OPENVERSE = "https://api.openverse.org/v1/images/"
+# Wikimedia asks every client to name itself; browser-like agents get throttled.
+WIKIMEDIA_AGENT = (
+    "JunoResearch/1.0 (marketing research app; https://github.com/manyabhatia23/agora)"
+)
 _TIMEOUT = 8
 _META_RE = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 _SHARE_KEYS = ("og:image", "og:image:url", "twitter:image", "twitter:image:src")
@@ -78,6 +82,11 @@ def find_images(query: str, n: int = 6, *, commercial: bool = False) -> list[dic
                 "license": f"CC {license_name} {version}".strip() if license_name else None,
                 "source_url": item.get("foreign_landing_url") or url,
                 "provider": item.get("provider") or item.get("source"),
+                "tags": [
+                    str(t.get("name"))[:40]
+                    for t in item.get("tags") or []
+                    if isinstance(t, dict) and t.get("name")
+                ][:20],
             }
         )
         if len(out) >= n:
@@ -144,18 +153,24 @@ def commons_file_url(name: str, width: int = 640) -> str:
 
 def _wikidata(params: dict[str, Any]) -> dict[str, Any]:
     """One Wikidata API call, retried once: it is slow under load."""
-    for attempt in range(2):
+    import time
+
+    for attempt in range(3):
         try:
             response = requests.get(
                 WIKIDATA_API,
                 params={**params, "format": "json"},
-                headers={"User-Agent": USER_AGENT},
+                headers={"User-Agent": WIKIMEDIA_AGENT},
                 timeout=20,
             )
+            if response.status_code == 429 and attempt < 2:
+                # Rate limited: wait as asked (capped), then try again.
+                time.sleep(min(10.0, float(response.headers.get("Retry-After") or 3)))
+                continue
             response.raise_for_status()
             return response.json()
         except requests.RequestException:
-            if attempt:
+            if attempt == 2:
                 raise
     return {}
 
@@ -169,15 +184,60 @@ def _claim_values(claims: dict[str, Any], prop: str) -> list[Any]:
     return values
 
 
+_PRODUCT_WORDS = re.compile(
+    r"\bbrand of\b|\bsold by\b|\bproduct\b|\bmodel\b|\bgeneration of\b|\bline of\b|"
+    r"\bsoft drink|\bbeverage\b|\bdrink\b|\bhamburger\b|\bsandwich\b|\bsnack\b|\bcereal\b|"
+    r"\bsmartphone\b|\blaptop\b|\bcar\b|\bshoe\b|\bsneaker|\bdevice\b|\bappliance\b|"
+    r"\bvacuum\b|\bconsole\b|\bcosmetic|\bfragrance\b|\bperfume\b|\bbeer\b|\bchocolate\b",
+    re.IGNORECASE,
+)
+_FIRM_WORDS = re.compile(
+    r"company|corporation|chain|conglomerate|multinational|manufacturer|retailer|firm|enterprise",
+    re.IGNORECASE,
+)
+
+
+def _entities(ids: list[str], props: str = "labels|descriptions|claims") -> dict[str, Any]:
+    if not ids:
+        return {}
+    return (
+        _wikidata(
+            {"action": "wbgetentities", "ids": "|".join(ids), "props": props, "languages": "en"}
+        ).get("entities")
+        or {}
+    )
+
+
+def _label(item: dict[str, Any]) -> str | None:
+    return ((item.get("labels") or {}).get("en") or {}).get("value")
+
+
+def _picture(item: dict[str, Any]) -> str | None:
+    pictures = [v for v in _claim_values(item.get("claims") or {}, "P18") if isinstance(v, str)]
+    return commons_file_url(pictures[0]) if pictures else None
+
+
+def _ids(claims: dict[str, Any], *props: str) -> list[str]:
+    out = []
+    for prop in props:
+        out += [v["id"] for v in _claim_values(claims, prop) if isinstance(v, dict) and v.get("id")]
+    return list(dict.fromkeys(out))
+
+
 def brand_portfolio(company: str, max_products: int = 8) -> dict[str, Any]:
-    """The company's logo, website and product lines from Wikidata, with photos.
+    """What Wikidata knows about the company or product being researched.
+
+    The name can be a company ("McDonald's") or one of its products ("Big
+    Mac", "Diet Coke"). For a product, its own photo leads and the maker's
+    logo, website and other products fill in the rest.
 
     Returns
     -------
     dict
-        ``{"wikidata", "description", "logo", "website", "products": [{"name",
-        "description", "image", "source_url"}]}``; empty when the company is not
-        found. Images are Wikimedia Commons files, credited by ``source_url``.
+        ``{"wikidata", "name", "kind" ("company"|"product"), "description",
+        "image", "maker", "logo", "logo_files", "website", "products": [{"name",
+        "description", "image", "source_url"}]}``; empty when nothing is found.
+        Images are Wikimedia Commons files, credited by ``source_url``.
     """
     try:
         found = (
@@ -192,68 +252,85 @@ def brand_portfolio(company: str, max_products: int = 8) -> dict[str, Any]:
             ).get("search")
             or []
         )
-        entity = next((e for e in found if _COMPANY_WORDS.search(e.get("description") or "")), None)
+        entity, kind = None, "company"
+        for candidate in found:
+            text = candidate.get("description") or ""
+            if _PRODUCT_WORDS.search(text) and not _FIRM_WORDS.search(text):
+                entity, kind = candidate, "product"
+                break
+            if _COMPANY_WORDS.search(text):
+                entity, kind = candidate, "company"
+                break
         if entity is None:
             return {}
         qid = entity["id"]
-        data = _wikidata(
-            {
-                "action": "wbgetentities",
-                "ids": qid,
-                "props": "claims|descriptions",
-                "languages": "en",
-            }
-        )
-        claims = data["entities"][qid].get("claims") or {}
+        subject = _entities([qid]).get(qid) or {}
+        claims = subject.get("claims") or {}
+        maker_name = None
+        firm_claims = claims
+        if kind == "product":
+            makers = _ids(claims, "P176", "P127", "P1716")
+            if makers:
+                maker = _entities(makers[:1]).get(makers[0]) or {}
+                maker_name = _label(maker)
+                firm_claims = maker.get("claims") or {}
         logos = [v for v in _claim_values(claims, "P154") if isinstance(v, str)]
+        logos += [v for v in _claim_values(firm_claims, "P154") if isinstance(v, str)]
+        logos = list(dict.fromkeys(logos))
         named = [v for v in logos if "logo" in v.lower()] or logos
         logo = min(named, key=len) if named else None
         websites = [v for v in _claim_values(claims, "P856") if isinstance(v, str)]
-        product_ids = [
-            v["id"]
-            for v in _claim_values(claims, "P1056") + _claim_values(claims, "P1830")
-            if isinstance(v, dict) and v.get("id")
-        ]
+        websites += [v for v in _claim_values(firm_claims, "P856") if isinstance(v, str)]
+        ids = [i for i in _ids(firm_claims, "P1056", "P1830") if i != qid][:30]
+        items = _entities(ids)
         products: list[dict[str, Any]] = []
-        ids = list(dict.fromkeys(product_ids))[:30]
-        if ids:
-            items = (
-                _wikidata(
-                    {
-                        "action": "wbgetentities",
-                        "ids": "|".join(ids),
-                        "props": "labels|descriptions|claims",
-                        "languages": "en",
-                    }
-                ).get("entities")
-                or {}
+        if kind == "product":
+            products.append(
+                {
+                    "name": entity.get("label") or company,
+                    "description": entity.get("description"),
+                    "image": _picture(subject),
+                    "source_url": f"https://www.wikidata.org/wiki/{qid}",
+                }
             )
-            for pid in ids:
-                item = items.get(pid) or {}
-                name = ((item.get("labels") or {}).get("en") or {}).get("value")
-                if not name:
-                    continue
-                pictures = [
-                    v for v in _claim_values(item.get("claims") or {}, "P18") if isinstance(v, str)
-                ]
-                products.append(
-                    {
-                        "name": name,
-                        "description": ((item.get("descriptions") or {}).get("en") or {}).get(
-                            "value"
-                        ),
-                        "image": commons_file_url(pictures[0]) if pictures else None,
-                        "source_url": f"https://www.wikidata.org/wiki/{pid}",
-                    }
-                )
-            # Products with a photo first, keeping Wikidata's order otherwise.
-            products.sort(key=lambda p: p["image"] is None)
-            products = products[:max_products]
+        for pid in ids:
+            item = items.get(pid) or {}
+            name = _label(item)
+            if not name:
+                continue
+            products.append(
+                {
+                    "name": name,
+                    "description": ((item.get("descriptions") or {}).get("en") or {}).get("value"),
+                    "image": _picture(item),
+                    "source_url": f"https://www.wikidata.org/wiki/{pid}",
+                }
+            )
+        # The subject first, then products with a photo, keeping Wikidata's order.
+        head, rest = (
+            products[:1] if kind == "product" else [],
+            products[1:] if kind == "product" else products,
+        )
+        rest.sort(key=lambda p: p["image"] is None)
+        products = (head + rest)[:max_products]
+        # A company's flagship: the product that carries its name (the Coca-Cola drink).
+        flagship = next(
+            (
+                p["image"]
+                for p in products
+                if p["image"] and _squash(p["name"]) in _squash(entity.get("label") or company)
+            ),
+            None,
+        )
         return {
             "wikidata": f"https://www.wikidata.org/wiki/{qid}",
             "name": entity.get("label"),
+            "kind": kind,
             "description": entity.get("description"),
+            "image": _picture(subject) if kind == "product" else flagship,
+            "maker": maker_name,
             "logo": commons_file_url(logo, 400) if logo else None,
+            "logo_files": logos[:4],
             "website": websites[0] if websites else None,
             "products": products,
         }
@@ -261,13 +338,43 @@ def brand_portfolio(company: str, max_products: int = 8) -> dict[str, Any]:
         return {}
 
 
-def hunt_brand_images(company: str, evidence_urls: list[str] | None = None) -> dict[str, Any]:
-    """Everything visual for a company's deck: portfolio, photos, article images."""
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def on_brand(photos: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    """Only photos whose title names the brand, best match first."""
+    key = _squash(name)
+    return [p for p in photos if key and key in _squash(p.get("title") or "")]
+
+
+def competitor_logos(names: list[str]) -> dict[str, str]:
+    """Each competitor's logo from Wikidata, for a positioning map drawn with
+    logos as its points. Names without a logo are left out."""
+    import time
+
+    logos: dict[str, str] = {}
+    for name in names[:8]:
+        found = brand_portfolio(name, max_products=0)
+        if found.get("logo"):
+            logos[name] = found["logo"]
+        time.sleep(0.5)  # be gentle with Wikidata
+    return logos
+
+
+def hunt_brand_images(
+    company: str, evidence_urls: list[str] | None = None, competitors: list[str] | None = None
+) -> dict[str, Any]:
+    """Everything visual for a company's deck: portfolio, photos, article images,
+    and the competitors' logos for the positioning map."""
     portfolio = brand_portfolio(company)
-    photos = find_images(company, 6)
+    photos = find_images(company, 12)
     if not photos:
         # Openverse sometimes times out; retry once with plain letters.
-        photos = find_images(re.sub(r"[^A-Za-z0-9 ]+", "", company), 6)
+        photos = find_images(re.sub(r"[^A-Za-z0-9 ]+", "", company), 12)
+    # Only pictures that are about the brand (no "can-shaped camera" lookalikes
+    # from a loose keyword match): the title must name it.
+    photos = on_brand(photos, company)[:6]
     articles = []
     for url in (evidence_urls or [])[:6]:
         image = page_image(url)
@@ -275,4 +382,43 @@ def hunt_brand_images(company: str, evidence_urls: list[str] | None = None) -> d
             articles.append(image)
         if len(articles) >= 3:
             break
-    return {"portfolio": portfolio, "photos": photos, "articles": articles}
+    others = [c for c in competitors or [] if _squash(c) != _squash(company)]
+    logos = competitor_logos(others) if others else {}
+    if portfolio.get("logo"):
+        logos[company] = portfolio["logo"]
+    return {"portfolio": portfolio, "photos": photos, "articles": articles, "logos": logos}
+
+
+_HEX6_RE = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
+
+
+def logo_colours(files: list[str]) -> list[str]:
+    """Brand colours drawn in the company's own logo files on Commons, most used first.
+
+    Logos are SVG, so their fills are read straight from the file: McDonald's
+    gives its red and its yellow, which a favicon alone (yellow arches) misses.
+    """
+    from collections import Counter
+
+    from agora.brand import _hex, _is_brand_colour, _parse_color
+
+    counts: Counter[str] = Counter()
+    # The plain "<Company> logo.svg" first: variants (regional, green) come later.
+    ordered = sorted(files, key=lambda f: ("logo" not in f.lower(), len(f)))
+    for weight, name in zip((3, 2, 1), ordered[:3], strict=False):
+        if not name.lower().endswith(".svg"):
+            continue
+        try:
+            response = requests.get(
+                commons_file_url(name).split("?")[0],
+                headers={"User-Agent": WIKIMEDIA_AGENT},
+                timeout=20,
+            )
+            response.raise_for_status()
+        except requests.RequestException:
+            continue
+        for match in _HEX6_RE.finditer(response.text[:300_000]):
+            rgb = _parse_color(match.group(0))
+            if rgb and _is_brand_colour(rgb):
+                counts[_hex(*rgb)] += weight
+    return [colour for colour, _ in counts.most_common()]

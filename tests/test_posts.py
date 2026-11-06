@@ -45,7 +45,6 @@ def searches(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
 
     def fake(query: str, n: int = 6, *, commercial: bool = False) -> list[dict[str, Any]]:
-        assert commercial, "brand posts must only use commercially usable photos"
         seen.append(query)
         if "lunch" in query:
             return [_photo("Dolphin in the rain", 1), _photo("Packed lunch box", 2)]
@@ -53,6 +52,9 @@ def searches(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(posts, "find_images", fake)
     monkeypatch.setattr(posts, "pexels_images", lambda query, n=6: [])
+    monkeypatch.setattr(posts, "page_image", lambda url: None)
+    monkeypatch.setattr(posts, "brand_portfolio", lambda company: {})
+    posts._PORTFOLIOS.clear()
     return seen
 
 
@@ -168,15 +170,23 @@ def test_post_finds_photo_once_and_keeps_it(
     post = client.get(f"/api/posts/{cid}").json()
     # The on-topic photo leads even though the library returned it second.
     assert post["image"]["title"] == "Packed lunch box"
-    assert post["image_query"] == "packed lunch box"
+    # Searched with what the post says (hook and caption), not the art direction.
+    assert post["image_query"] == "packed lunch team"
     assert [r["evidence_id"] for r in post["references"]] == ["ev_ig"]
     assert post["searches"][0]["url"] == "https://www.instagram.com/explore/tags/lunchclub/"
     calls = len(searches)
     client.get(f"/api/posts/{cid}")
     assert len(searches) == calls, "a stored photo is not searched again"
 
+    # The off-topic photo is dropped; Nora's drawing is always offered last.
+    assert [c["title"] for c in post["candidates"]] == [
+        "Packed lunch box",
+        "Illustration of the scene",
+    ]
     chosen = client.post(f"/api/posts/{cid}/photo", json={"index": 1}).json()
-    assert chosen["chosen"] == 1 and chosen["image"]["title"] == "Dolphin in the rain"
+    assert chosen["chosen"] == 1 and chosen["image"]["provider"] == "illustration"
+    drawing = client.get(chosen["image"]["url"])
+    assert drawing.status_code == 200 and drawing.headers["content-type"] == "image/png"
     assert client.post(f"/api/posts/{cid}/photo", json={"index": 9}).status_code == 400
     assert client.get("/api/posts/cpt_nope").status_code == 404
 
@@ -191,7 +201,7 @@ def test_hint_from_nora_is_searched_first(project: Path, searches: list[str]) ->
         post = posts.ensure_post(conn, project, cid)
     finally:
         conn.close()
-    assert searches[0] == "lunch hall"
+    assert "lunch hall" in searches
     assert post["image_query"] == "lunch hall"
     assert post["hashtags"] == ["ab"]
 
@@ -203,7 +213,7 @@ def test_user_search_replaces_photos(
     body = client.post(f"/api/posts/{cid}/search", json={"query": "lunch on grass"}).json()
     assert body["image_query"] == "lunch on grass"
     bad = client.post(f"/api/posts/{cid}/search", json={"query": "zebra"})
-    assert bad.status_code == 400 and "no openly licensed" in bad.json()["detail"]
+    assert bad.status_code == 400 and "no photos found" in bad.json()["detail"]
 
 
 def test_download_png_and_caption(
@@ -289,3 +299,108 @@ def test_concepts_carry_photo_words_and_hashtags() -> None:
     out = creative.generate_concepts(llm, persona, Brief(id="b", company="X", markdown="#"), n=1)
     assert out[0]["image_query"] == "friends sharing fries on a bench"
     assert out[0]["hashtags"] == ["a"]
+
+
+def test_photos_must_show_the_brand_or_the_scene(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A warehouse never stands in for a burger queue; pages and products rank first."""
+
+    def library(query: str, n: int = 6, *, commercial: bool = False) -> list[dict[str, Any]]:
+        return [
+            {**_photo("Distribution centre warehouse", 1), "tags": ["warehouse", "shelves"]},
+            {**_photo("McDonald's queue at lunch", 2), "license": "CC BY-NC 2.0"},
+            {**_photo("Fast food price board", 3), "tags": ["price", "queue"]},
+        ]
+
+    monkeypatch.setattr(posts, "find_images", library)
+    monkeypatch.setattr(posts, "pexels_images", lambda query, n=6: [])
+    monkeypatch.setattr(
+        posts,
+        "page_image",
+        lambda url: {
+            "url": "https://news.example/og.jpg",
+            "source_url": url,
+            "provider": "web page",
+        },
+    )
+    monkeypatch.setattr(
+        posts,
+        "brand_portfolio",
+        lambda company: {
+            "products": [
+                {
+                    "name": "Big Mac",
+                    "description": "hamburger sold by McDonald's",
+                    "image": "https://commons.example/bigmac.jpg",
+                    "source_url": "https://www.wikidata.org/wiki/Q1",
+                }
+            ]
+        },
+    )
+    posts._PORTFOLIOS.clear()
+    rows = [
+        Evidence(
+            id="ev_n",
+            source_type="web",
+            url="https://news.example/queues",
+            title="McDonald's queues grow as prices rise",
+            text="Customers check the price before joining the queue.",
+        )
+    ]
+    concept = {
+        "hook": "30 minutes. Check the price first, then the queue.",
+        "visual": "",
+        "caption": "",
+    }
+    found = posts.find_photos(concept, "McDonald's", evidence=rows)
+    titles = [c["title"] for c in found["candidates"]]
+    assert "Distribution centre warehouse" not in titles
+    assert titles[0] == "McDonald's queues grow as prices rise"
+    assert found["candidates"][0]["license"] == "© news.example, credit the source"
+    assert "McDonald's queue at lunch" in titles and "Big Mac" in titles
+    assert "Fast food price board" in titles  # names two scene words
+    # A person called McDonald is not the brand.
+    assert posts.relevance({"title": "Paul McDonald at Design Day"}, {"mcdonalds"}, set()) == (
+        False,
+        0,
+    )
+    assert posts.brand_words("McDonald's") == {"mcdonalds"}
+
+    monkeypatch.setattr(posts, "find_images", lambda *a, **k: [_photo("Warehouse", 9)])
+    monkeypatch.setattr(posts, "brand_portfolio", lambda company: {})
+    posts._PORTFOLIOS.clear()
+    assert posts.find_photos(concept, "McDonald's")["candidates"] == []
+
+
+def test_old_picks_are_searched_again_unless_the_user_chose(
+    project: Path, searches: list[str]
+) -> None:
+    cid = _cid(project)
+    posts.update_state(project, cid, {"candidates": [_photo("Warehouse", 7)], "chosen": 0})
+    conn = connect(project / "agora.db")
+    try:
+        post = posts.ensure_post(conn, project, cid)
+        assert post["image"]["title"] == "Packed lunch box"
+        posts.update_state(
+            project,
+            cid,
+            {"candidates": [_photo("My pick", 8)], "photo_rule": 1, "picked_by_user": True},
+        )
+        assert posts.ensure_post(conn, project, cid)["image"]["title"] == "My pick"
+    finally:
+        conn.close()
+
+
+def test_illustration_draws_the_scene_from_the_words() -> None:
+    from PIL import Image
+
+    from agora.illustrate import illustrate, pick_elements
+
+    assert pick_elements("30 minutes. Check the price first, then the queue.") == [
+        "queue",
+        "board",
+        "clock",
+    ]
+    assert pick_elements("Lunch with the team")[:1] == ["meal"]
+    assert pick_elements("nothing here") == ["meal", "counter"]
+    image = Image.open(io.BytesIO(illustrate("Order on the app", "#da291c", "#ffc72c")))
+    assert image.size == (1080, 1350)

@@ -1,5 +1,6 @@
 // Nora's posts as an Instagram profile: a grid of finished posts, each a real
-// photo found on the web (openly licensed, credited) with the hook over it,
+// picture that shows the brand or the scene (a credited photo from the web, or
+// Nora's drawing of the scene when no photo fits) with the hook over it,
 // and a viewer with the caption and hashtags, related posts from the research,
 // downloads, a different-photo search, and a box to tell Nora what to change.
 
@@ -155,6 +156,7 @@ function Avatar({ brand, size = 32 }: { brand: string; size?: number }) {
 }
 
 function credit(photo: PostPhoto): string {
+  if (photo.provider === 'illustration') return 'Drawn by Nora from the post’s scene, yours to use';
   return [photo.creator && `Photo: ${photo.creator}`, photo.license, photo.provider]
     .filter(Boolean)
     .join(' · ');
@@ -298,7 +300,8 @@ export function PostGrid({ concepts, brand, phrases }: PostGridProps) {
             {people.length === 1 ? 'persona' : 'personas'}
           </span>
           <span className="text-[15px] italic text-smoke">
-            Drafted by Nora, with openly licensed photos from the web. Ready to download.
+            Drafted by Nora. Pictures show the brand or the scene, credited to their source, or
+            Nora draws the scene when no photo fits. Ready to download.
           </span>
         </div>
       </header>
