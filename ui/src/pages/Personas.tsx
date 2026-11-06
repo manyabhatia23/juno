@@ -15,7 +15,7 @@ import {
 import { usePersona, usePersonas, usePrimeStatus, useStatus } from '../lib/queries';
 import { AgoraDesk } from '../world/AgoraDesk';
 import { AgoraSquare } from '../world/AgoraSquare';
-import { PersonaSources } from '../world/PersonaSources';
+import { PersonaFacts } from '../world/PersonaFacts';
 import { PersonaPortrait } from '../world/PersonaPortrait';
 import type { PersonaStatus, PersonaSummary } from '../lib/api';
 
@@ -58,16 +58,11 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
           {meta ? (
             <span className="text-[14px] leading-[1.3] tracking-[-0.28px] text-smoke">{meta}</span>
           ) : null}
-          {persona.segment_name ? (
-            <span className="text-[12px] leading-[1.2] tracking-[-0.24px] text-smoke">
-              {persona.segment_name}
-            </span>
-          ) : null}
         </div>
         <StatusBadge status={persona.status} />
       </div>
 
-      <PersonaSources personaId={persona.id} />
+      <PersonaFacts profile={profile} />
     </>
   );
 

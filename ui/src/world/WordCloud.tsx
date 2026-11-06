@@ -2,6 +2,8 @@
 // phrases in the language bank, sized by how often they appear and coloured by
 // the tone of the phrases they appear in. Counting happens here, in code.
 
+import { useEffect, useState } from 'react';
+import cloud from 'd3-cloud';
 import type { LanguagePhrase } from '../lib/api';
 import { cn } from '../lib/cn';
 
@@ -40,6 +42,8 @@ export interface CloudTerm {
   count: number;
   tone: Tone;
   phraseIds: string[];
+  /** Up to three of the phrases it comes from, shown on hover. */
+  phrases: string[];
 }
 
 function tokens(text: string): string[] {
@@ -62,12 +66,13 @@ function toneOf(sentiments: string[]): Tone {
 }
 
 /** Top terms (words and repeated two-word phrases) across the phrases. */
-export function cloudTerms(phrases: LanguagePhrase[], brand: string, limit = 30): CloudTerm[] {
+export function cloudTerms(phrases: LanguagePhrase[], brand: string, limit = 40): CloudTerm[] {
   const brandWords = new Set(tokens(brand));
   const keep = (w: string) => w.length >= 3 && !STOPWORDS.has(w) && !brandWords.has(w) && !/^\d+$/.test(w);
   const words = new Map<string, Set<string>>();
   const pairs = new Map<string, Set<string>>();
   const sentimentById = new Map(phrases.map((p) => [p.id, p.sentiment]));
+  const textById = new Map(phrases.map((p) => [p.id, p.text]));
 
   for (const phrase of phrases) {
     const ws = tokens(phrase.text);
@@ -90,14 +95,14 @@ export function cloudTerms(phrases: LanguagePhrase[], brand: string, limit = 30)
   // Two-word phrases said in at least two places beat their single words.
   for (const [pair, ids] of pairs) {
     if (ids.size < 2) continue;
-    terms.push({ term: pair, count: ids.size, tone: 'mixed', phraseIds: [...ids] });
+    terms.push({ term: pair, count: ids.size, tone: 'mixed', phraseIds: [...ids], phrases: [] });
     for (const part of pair.split(' ')) {
       if ((words.get(part)?.size ?? 0) <= ids.size) absorbed.add(part);
     }
   }
   for (const [word, ids] of words) {
     if (absorbed.has(word)) continue;
-    terms.push({ term: word, count: ids.size, tone: 'mixed', phraseIds: [...ids] });
+    terms.push({ term: word, count: ids.size, tone: 'mixed', phraseIds: [...ids], phrases: [] });
   }
   // Repeated terms first; one-off words only fill the gaps, longest (most
   // specific) first, so a small bank does not become a wall of trivia.
@@ -105,10 +110,14 @@ export function cloudTerms(phrases: LanguagePhrase[], brand: string, limit = 30)
   const once = terms
     .filter((t) => t.count < 2)
     .sort((a, b) => b.term.length - a.term.length || a.term.localeCompare(b.term));
-  const fill = Math.max(0, Math.min(limit, Math.max(16, repeated.length)) - repeated.length);
+  const fill = Math.max(0, Math.min(limit, Math.max(30, repeated.length)) - repeated.length);
   return [...repeated, ...once.slice(0, fill)]
     .slice(0, limit)
-    .map((t) => ({ ...t, tone: toneOf(t.phraseIds.map((id) => sentimentById.get(id) ?? '')) }));
+    .map((t) => ({
+      ...t,
+      tone: toneOf(t.phraseIds.map((id) => sentimentById.get(id) ?? '')),
+      phrases: t.phraseIds.slice(0, 3).map((id) => textById.get(id) ?? '').filter(Boolean),
+    }));
 }
 
 interface WordCloudProps {
@@ -117,53 +126,127 @@ interface WordCloudProps {
   onPick: (term: string | null) => void;
 }
 
-/** A tidy, centred flow of terms; click one to filter the phrases below. */
-export function WordCloud({ terms, active, onPick }: WordCloudProps) {
-  if (terms.length === 0) return null;
-  const max = Math.max(...terms.map((t) => t.count));
-  const min = Math.min(...terms.map((t) => t.count));
-  const size = (count: number) => {
-    if (max === min) return 24;
-    const share = (Math.sqrt(count) - Math.sqrt(min)) / (Math.sqrt(max) - Math.sqrt(min));
-    return Math.round(15 + share * 29);
+// The cloud's own drawing space; the SVG scales to whatever width it is given,
+// so resizing never needs a new layout and nothing jumps.
+const CLOUD_W = 900;
+const CLOUD_H = 380;
+const FONT = 'Inter, ui-sans-serif, system-ui, sans-serif';
+
+interface Placed {
+  term: string;
+  x: number;
+  y: number;
+  rotate: number;
+  size: number;
+}
+
+// Seeded, so the same words always land in the same cloud.
+function seeded(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  // Biggest terms in the middle, smaller ones fanning out to both sides.
-  const ordered: CloudTerm[] = [];
-  terms.forEach((t, i) => (i % 2 ? ordered.unshift(t) : ordered.push(t)));
+}
+
+/** A real word cloud (d3-cloud's spiral packing); click a word to filter the phrases below. */
+export function WordCloud({ terms, active, onPick }: WordCloudProps) {
+  const max = Math.max(...terms.map((t) => t.count), 1);
+  const min = Math.min(...terms.map((t) => t.count), 1);
+  const [placed, setPlaced] = useState<Placed[]>([]);
+  const key = terms.map((t) => `${t.term}:${t.count}`).join('|');
+
+  useEffect(() => {
+    if (terms.length === 0) return undefined;
+    const random = seeded(terms.length * 7 + 11);
+    const sizeOf = (count: number) => {
+      const share = max === min ? 0.25 : (Math.sqrt(count) - Math.sqrt(min)) / (Math.sqrt(max) - Math.sqrt(min));
+      return Math.round(17 + share * 45 + random() * 5);
+    };
+    const words = [...terms]
+      .sort((a, b) => b.count - a.count)
+      .map((t) => ({ text: t.term, size: sizeOf(t.count) }));
+    const layout = cloud<cloud.Word>()
+      .size([CLOUD_W, CLOUD_H])
+      .words(words)
+      .padding(3)
+      .spiral('archimedean')
+      .rotate(() => (random() < 0.28 ? -90 : 0))
+      .random(random)
+      .font(FONT)
+      .fontWeight(600)
+      .fontSize((d) => d.size ?? 16)
+      .on('end', (out) => {
+        setPlaced(
+          out.map((w) => ({
+            term: w.text ?? '',
+            x: w.x ?? 0,
+            y: w.y ?? 0,
+            rotate: w.rotate ?? 0,
+            size: w.size ?? 16,
+          })),
+        );
+      });
+    layout.start();
+    return () => {
+      layout.stop();
+    };
+    // `key` stands for the terms: same words, same cloud.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (terms.length === 0) return null;
+  const byTerm = new Map(terms.map((t) => [t.term, t]));
   const tones = (['negative', 'positive', 'mixed'] as Tone[]).filter((tone) =>
     terms.some((t) => t.tone === tone),
   );
 
   return (
-    <figure className="flex flex-col gap-4 rounded-[14px] bg-paper-white px-6 py-7 shadow-hairline">
-      <ul className="mx-auto flex max-w-[900px] flex-wrap items-baseline justify-center gap-x-5 gap-y-2">
-        {ordered.map((t, i) => {
+    <figure className="flex flex-col gap-4 rounded-[14px] bg-paper-white px-4 py-5 shadow-hairline md:px-6">
+      <svg
+        viewBox={`${-CLOUD_W / 2} ${-CLOUD_H / 2} ${CLOUD_W} ${CLOUD_H}`}
+        className="mx-auto block aspect-[900/380] w-full max-w-[900px]"
+        role="group"
+        aria-label="Words customers use most"
+      >
+        {placed.map((w) => {
+          const t = byTerm.get(w.term);
+          if (!t) return null;
           const selected = active === t.term;
           return (
-            <li key={t.term} style={{ transform: `translateY(${(i % 3) - 1}px)` }}>
-              <button
-                type="button"
-                onClick={() => onPick(selected ? null : t.term)}
-                title={`${t.count} phrase${t.count === 1 ? '' : 's'}`}
-                aria-pressed={selected}
-                className={cn(
-                  'rounded-[6px] px-1 leading-[1.15] transition-opacity hover:opacity-70',
-                  'focus-visible:outline-2 focus-visible:outline-offset-2',
-                  selected && 'bg-ink-black/5 underline decoration-2 underline-offset-4',
-                  active && !selected && 'opacity-40',
-                )}
-                style={{
-                  fontSize: size(t.count),
-                  color: COLOURS[t.tone],
-                  fontWeight: t.count === max ? 600 : 500,
-                }}
-              >
-                {t.term}
-              </button>
-            </li>
+            <text
+              key={w.term}
+              role="button"
+              tabIndex={0}
+              aria-pressed={selected}
+              transform={`translate(${w.x} ${w.y}) rotate(${w.rotate})`}
+              textAnchor="middle"
+              onClick={() => onPick(selected ? null : t.term)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onPick(selected ? null : t.term);
+                }
+              }}
+              className={cn('cursor-pointer outline-none transition-opacity hover:opacity-70', active && !selected && 'opacity-30')}
+              style={{
+                fontFamily: FONT,
+                fontSize: w.size,
+                fontWeight: 600,
+                fill: COLOURS[t.tone],
+                textDecoration: selected ? 'underline' : undefined,
+              }}
+            >
+              <title>
+                {`${t.count} phrase${t.count === 1 ? '' : 's'}\n${t.phrases.map((q) => `“${q}”`).join('\n')}`}
+              </title>
+              {w.term}
+            </text>
           );
         })}
-      </ul>
+      </svg>
       <figcaption className="flex flex-col items-center gap-2 text-center">
         <span className="flex flex-wrap justify-center gap-4 text-[13px] text-graphite">
           {tones.map((tone) => (
@@ -174,7 +257,7 @@ export function WordCloud({ terms, active, onPick }: WordCloudProps) {
           ))}
         </span>
         <span className="text-[13px] text-smoke">
-          Sized by how often customers use the word; colour shows the tone of the phrases it appears in.
+          Bigger means said more often; colour shows the tone. Click a word to see the phrases.
         </span>
       </figcaption>
     </figure>

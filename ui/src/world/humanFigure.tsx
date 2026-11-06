@@ -729,15 +729,19 @@ function BrandArt({ item, a, b, at }: { item: BrandItem; a: string; b: string; a
           <path d="M1 -7 L2.4 -12" stroke={a} strokeWidth="1.1" strokeLinecap="round" />
         </g>
       );
-    case 'dryer':
+    case 'vacuum':
       return (
-        <g transform={`translate(${x} ${y}) rotate(-24)`}>
-          {/* A ring-headed hair dryer: an iron loop with a coloured rim on a long handle. */}
-          <rect x="-2" y="-2" width="4" height="13" rx="1.8" fill={a} stroke={INK} strokeWidth="0.4" />
-          <rect x="-2" y="-2" width="4" height="4.4" rx="1" fill={b} />
-          <circle cx="0" cy="-7.4" r="6" fill={b} stroke={INK} strokeWidth="0.45" />
-          <circle cx="0" cy="-7.4" r="3.6" fill="#efe8da" stroke={a} strokeWidth="1" />
-          <path d="M-4.2 -10.6 A6 6 0 0 1 3 -12.6" stroke="#ffffff" strokeWidth="0.8" fill="none" opacity="0.5" />
+        <g transform={`translate(${x} ${y}) rotate(14) scale(1.35)`}>
+          {/* A cordless stick vacuum: grip and motor in the hand, a clear
+              cyclone bin, a long wand down to the floor head. */}
+          <rect x="-0.9" y="2" width="1.8" height="22" rx="0.9" fill={b} stroke={INK} strokeWidth="0.35" />
+          <path d="M-5 24 L5 24 Q6.4 24 6.4 25.6 L6.4 27 L-6.4 27 L-6.4 25.6 Q-6.4 24 -5 24 Z" fill={a} stroke={INK} strokeWidth="0.4" />
+          <rect x="-5.6" y="26.6" width="11.2" height="1" rx="0.5" fill={INK} />
+          <rect x="-2.6" y="-10" width="5.2" height="11" rx="2.4" fill="#d7e3ea" opacity="0.9" stroke={INK} strokeWidth="0.4" />
+          <path d="M-2.2 -7 H2.2 M-2.2 -4.6 H2.2 M-2.2 -2.2 H2.2" stroke="#9fb3bf" strokeWidth="0.5" />
+          <circle cx="0" cy="-12" r="3.2" fill={a} stroke={INK} strokeWidth="0.4" />
+          <circle cx="0" cy="-12" r="1.2" fill={b} />
+          <path d="M2.6 -10 Q6.6 -9 5.6 -3 L3 -2" stroke={a} strokeWidth="1.6" fill="none" strokeLinecap="round" />
         </g>
       );
     case 'phone':
@@ -1174,7 +1178,7 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
   const far = look.skirt ? tint(look.skin, 0.1) : tint(trouser, 0.16);
   const near = look.skirt ? tint(look.skin, 0.03) : trouser;
   const prop = look.prop;
-  const raised = prop === 'brand' && ['dryer', 'phone', 'compact', 'lipstick'].includes(look.brand?.item ?? '');
+  const raised = prop === 'brand' && ['phone', 'compact', 'lipstick'].includes(look.brand?.item ?? '');
   const eyesDown = ['phone', 'book', 'laptop', 'notebook', 'burger', 'controller', 'compact', 'brand'].includes(prop) && !raised;
   const drink = prop === 'can' || prop === 'cup' || prop === 'bottle' || prop === 'brandsip';
   const lap = (x: number, y: number): Pt => [x * 1 + d * 9, y];
@@ -1320,7 +1324,7 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
   const sw = look.build;
   const prop = look.prop;
   const drink = prop === 'can' || prop === 'cup' || prop === 'bottle' || prop === 'brandsip';
-  const raised = prop === 'brand' && ['dryer', 'phone', 'compact', 'lipstick'].includes(look.brand?.item ?? '');
+  const raised = prop === 'brand' && ['phone', 'compact', 'lipstick'].includes(look.brand?.item ?? '');
   const held = prop === 'camera' || prop === 'burger' || prop === 'controller' || (prop === 'brand' && !raised) || (prop === 'icon' && !propStands(look.iconProp));
   const handheld = prop === 'phone' || prop === 'compact' || raised;
   const rightHand: Pt = handheld ? [5, -34] : drink ? [6, -38] : held ? [7, -38] : prop === 'football' ? [sw + 1, -26] : [sw - 1, -4];

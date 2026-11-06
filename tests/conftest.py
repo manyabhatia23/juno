@@ -152,7 +152,6 @@ def _no_picture_hunt(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(agora.server, "brand_portfolio", lambda company: {})
     monkeypatch.setattr(agora.server, "logo_colours", lambda files: [])
-    monkeypatch.setattr(agora.server, "slide_pictures", lambda slides, company, url_of: {})
     monkeypatch.setattr(
         agora.server,
         "hunt_brand_images",

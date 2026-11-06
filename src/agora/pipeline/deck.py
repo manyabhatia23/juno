@@ -71,7 +71,8 @@ _BOUNDARY_RE = re.compile(r"[.!?][\"'”’)]?\s+")
 # Lines that only say what is missing; they are kept for the gaps slide.
 _FILLER_RE = re.compile(
     r"^(not evidenced|no evidence|direction cannot be determined|cannot be determined|"
-    r"unclear|unknown|none found|n/a)\b",
+    r"direction (?:is )?unclear|direction unknown|unclear|unknown|none found|n/a|"
+    r"data (?:is )?not (?:available|there))\b",
     re.IGNORECASE,
 )
 _META_RE = re.compile(
@@ -109,8 +110,19 @@ def split_sentences(text: str) -> list[str]:
     return out
 
 
+_HEDGE_PHRASE_RE = re.compile(
+    r"[;,.]?\s*\(?(?:the )?direction (?:is )?(?:unclear|unknown|cannot be determined)\)?",
+    re.IGNORECASE,
+)
+
+
 def is_filler(text: str) -> bool:
     """True for a line that only says something is missing."""
+    stripped = _HEDGE_PHRASE_RE.sub("", clean(text)).strip(" .;")
+    label, colon, rest = stripped.partition(":")
+    hedged = stripped != clean(text).strip(" .;")
+    if hedged and (len(stripped) < 12 or (colon and not rest.strip(" .;"))):
+        return True
     body = clean(text)
     label, _, rest = body.partition(":")
     return bool(
@@ -120,7 +132,7 @@ def is_filler(text: str) -> bool:
 
 def shorten(text: str, limit: int = _MAX_BULLET) -> str:
     """First sentence, or the text cut at a word boundary, for a slide line."""
-    text = clean(text)
+    text = _HEDGE_PHRASE_RE.sub("", clean(text)).strip()
     first = (split_sentences(text) or [""])[0]
     if len(first) <= limit:
         return first
@@ -153,21 +165,21 @@ _FIGURE_RE = re.compile(
     r"[$€£¥]\s?\d|\d+(?:\.\d+)?\s?%|(?<![A-Za-z\d./:-])(?!(?:19|20)\d\d\b)\d[\d,]*(?:\.\d+)?(?![\d/:-])"
 )
 _TAG_RE = re.compile(r"\[(?:E:[^\]]+|\d+)\]")
-UNSOURCED = " (figure not tied to a source)"
 
 
 def flagged(raw: str, limit: int = _MAX_BULLET) -> str:
-    """The first sentence of ``raw`` for a slide, marked when it states a figure
-    that carries no citation tag in that sentence.
+    """The first sentence of ``raw`` for a slide, or "" when it states a figure
+    with no citation tag in that sentence.
 
     The model writes ``[E:id]`` beside every sourced fact; the slides drop the
-    tags, so this keeps the difference visible instead of losing it.
+    tags, so this is the last chance to keep unsourced figures off them.
     """
     first = (split_sentences(_ASSUMPTION_RE.sub("", raw).strip()) or [""])[0]
     short = shorten(first, limit)
     body = _ISO_DATE_RE.sub("", clean(first))
     if short and _FIGURE_RE.search(body) and not _TAG_RE.search(first):
-        return short + UNSOURCED
+        # A figure with no source doesn't go in front of a client at all.
+        return ""
     return short
 
 
@@ -359,7 +371,6 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
 
     storyline = deliverables.latest("storyline")
     story = list((storyline.meta or {}).get("slides") or []) if storyline is not None else []
-    pictures = visuals.get("slide_images") or {}
     if story:
         # Athena's argued storyline leads; the frameworks become the appendix.
         for item in story:
@@ -368,7 +379,6 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
                 {
                     **item,
                     "kind": "story",
-                    "picture": pictures.get(item.get("id")),
                     "source_list": [
                         {
                             "id": e.id,
@@ -378,9 +388,11 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
                                 short_citation(e.title, e.url, e.source_type, [company]),
                             ),
                             "url": e.url,
+                            "domain": domain_of(e.url) or e.source_type,
                         }
                         for e in cited
                     ],
+                    "products": _product_shots(item.get("products") or [], portfolio),
                 }
             )
     else:
@@ -388,11 +400,12 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
         if headline:
             slides.append(headline)
 
-    catalog = [p for p in portfolio.get("products") or [] if p.get("name")][:24]
+    catalog = [p for p in portfolio.get("products") or [] if p.get("name")][:30]
     if catalog:
         slides.append(
             {
                 "kind": "portfolio",
+                "categories": product_lines(catalog),
                 "title": (
                     f"{company} and the {portfolio['maker']} range"
                     if portfolio.get("kind") == "product" and portfolio.get("maker")
@@ -651,6 +664,88 @@ _ACTS = {
 _APPENDIX = ("What we still don't know", "How this was built")
 
 
+_REGIONAL_RE = re.compile(
+    r"\b(?:sold |served |available )?in (?:france|japan|india|germany|israel|iceland|hong kong|"
+    r"china|taiwan|singapore|canada|australia|the philippines|philippines|korea|south korea|"
+    r"the middle east|middle east|arab|malaysia|indonesia|thailand|mexico|brazil|italy|spain|"
+    r"the netherlands|austria|switzerland|sweden|norway|finland|new zealand|south africa)\b",
+    re.IGNORECASE,
+)
+_LINES = (
+    ("Burgers", r"burger|\bmac\b|big mac|quarter pounder|cheeseburger|hamburger|mcdouble|big arch"),
+    ("Chicken and fish", r"chicken|nugget|tender|wing|fish|filet"),
+    ("Breakfast", r"breakfast|mcmuffin|griddle|hash brown|hotcake|pancake|egg"),
+    ("Desserts and shakes", r"dessert|mcflurry|sundae|shake|pie|cone|ice cream|turnover|cookie"),
+    ("Drinks and coffee", r"drink|coffee|mccaf|latte|soda|beverage|frapp|smoothie|tea\b|cola"),
+    ("Sides and wraps", r"fries|wrap|salad|side\b|snack|veggie|vegan|plant"),
+)
+
+
+def product_lines(products: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The range as product lines ("Burgers: Big Mac, Quarter Pounder…").
+
+    Regional one-offs (sold only in Japan, France, India…) are left out, and
+    items that fit no line are shown as their own tiles, which suits brands
+    whose catalogue is already a list of categories (vacuums, hair dryers).
+    """
+    core = [p for p in products if not _REGIONAL_RE.search(p.get("description") or "")]
+    lines: dict[str, list[dict[str, Any]]] = {}
+    loose: list[dict[str, Any]] = []
+    for product in core:
+        text = f"{product['name']} {product.get('description') or ''}".lower()
+        line = next((name for name, pattern in _LINES if re.search(pattern, text)), None)
+        if line:
+            lines.setdefault(line, []).append(product)
+        else:
+            loose.append(product)
+    out = []
+    for name, _ in _LINES:
+        items = lines.get(name) or []
+        if not items:
+            continue
+        pictured = next((p for p in items if p.get("image")), items[0])
+        out.append(
+            {
+                "name": name,
+                "items": [p["name"] for p in items[:4]],
+                "image": pictured.get("image"),
+                "source_url": pictured.get("source_url"),
+            }
+        )
+    if len(out) >= 2:
+        # Real product lines exist; one-offs that fit none of them are noise.
+        return out
+    out = []
+    for product in core[:8]:
+        out.append(
+            {
+                "name": product["name"][:1].upper() + product["name"][1:],
+                "items": [],
+                "image": product.get("image"),
+                "source_url": product.get("source_url"),
+            }
+        )
+    return out
+
+
+def _product_shots(names: list[str], portfolio: dict[str, Any]) -> list[dict[str, Any]]:
+    """Catalogue photos for the products a slide names."""
+    key = lambda text: re.sub(r"[^a-z0-9]", "", text.lower())  # noqa: E731
+    catalog = {key(p["name"]): p for p in portfolio.get("products") or [] if p.get("name")}
+    shots = []
+    for name in names:
+        found = catalog.get(key(name))
+        if found and found.get("image"):
+            shots.append(
+                {
+                    "name": found["name"],
+                    "image": found["image"],
+                    "source_url": found.get("source_url"),
+                }
+            )
+    return shots
+
+
 def _text_of(value: Any) -> str:
     """A profile field as plain text: occupation can be {"title", "description"}."""
     if isinstance(value, dict):
@@ -709,7 +804,7 @@ def _map_reading(markdown: str, points: list[dict[str, Any]]) -> dict[str, Any]:
                 # "**Brand**: why" -> "why"
                 text = re.sub(rf"^\W*{re.escape(point['label'])}\s*", "", text)
                 text = re.sub(r"^\([^)]*\)\s*", "", text).lstrip(":-– ")
-                reasons[point["label"]] = flagged(text, 150).replace(UNSOURCED, "")
+                reasons[point["label"]] = flagged(text, 150)
                 break
     white = _first_section(parts, "white space", "summary")
     lines_ = [

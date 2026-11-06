@@ -7,6 +7,7 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import type { DeckSlide } from '../lib/api';
 import { keys, useCreateJob, useJob } from '../lib/queries';
+import { FitArea } from './FitArea';
 
 const INTENSITY: Record<string, { label: string; level: number }> = {
   low: { label: 'Low', level: 1 },
@@ -17,35 +18,31 @@ const INTENSITY: Record<string, { label: string; level: number }> = {
 
 function Forces({ slide }: { slide: DeckSlide }) {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {(slide.forces ?? []).map((force) => {
+    <div className="grid grid-cols-3 gap-5">
+      {(slide.forces ?? []).filter((force) => force.items.length).map((force) => {
         const intensity = INTENSITY[force.intensity] ?? INTENSITY.unclear;
         return (
-          <div key={force.name} className="flex flex-col gap-2 rounded-[12px] border border-ink-black/10 bg-paper-white p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-[17px] font-semibold text-ink-black">{force.name}</h3>
+          <div key={force.name} className="flex flex-col gap-3 rounded-[18px] bg-[color-mix(in_srgb,var(--brand-fill,#1d3f6e)_7%,white)] px-6 py-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-[21px] font-bold text-ink-black">{force.name}</h3>
               <span className="flex items-center gap-1" title={`Intensity: ${intensity.label}`}>
                 {[1, 2, 3].map((n) => (
                   <span
                     key={n}
                     className={cn(
-                      'h-2.5 w-5 rounded-[2px]',
-                      n <= intensity.level ? 'bg-signal-blue' : 'bg-ink-black/10',
+                      'h-3 w-6 rounded-[2px]',
+                      n <= intensity.level ? 'bg-[var(--brand-fill,#1d3f6e)]' : 'bg-ink-black/10',
                     )}
                   />
                 ))}
-                <span className="ml-1.5 text-[13px] text-smoke">{intensity.label}</span>
+                <span className="ml-1.5 text-[15px] text-smoke">{intensity.label}</span>
               </span>
             </div>
-            {force.items.length ? (
-              force.items.map((item) => (
-                <p key={item} className="text-[15px] leading-[1.4] text-graphite">
-                  {item}
-                </p>
-              ))
-            ) : (
-              <p className="text-[15px] italic text-smoke">Nothing found in the sources.</p>
-            )}
+            {force.items.map((item) => (
+              <p key={item} className="text-[17px] leading-[1.45] text-graphite">
+                {item}
+              </p>
+            ))}
           </div>
         );
       })}
@@ -59,6 +56,15 @@ function axisEnds(axis: string | undefined): [string, string, string] {
   const m = /^(.*?)\s+(?:to|→|-|–|vs\.?)\s+(.*)$/i.exec(text);
   if (m) return [m[1], m[2], text];
   return ['Low', 'High', text];
+}
+
+/** Break a long axis label near its middle so two labels never run into each other. */
+function twoLines(text: string): string[] {
+  if (text.length <= 18) return [text];
+  const words = text.split(' ');
+  let first = '';
+  while (words.length > 1 && first.length < text.length / 2) first = `${first} ${words.shift()}`.trim();
+  return [first, words.join(' ')];
 }
 
 interface Placed {
@@ -133,7 +139,7 @@ function spread<T extends { x: number; y: number }>(
 }
 
 /** A labelled scatter: brand map (0–1 axes) or BCG (share × growth). */
-function Scatter({ slide }: { slide: DeckSlide }) {
+function Scatter({ slide, stacked = false }: { slide: DeckSlide; stacked?: boolean }) {
   const points = slide.points ?? [];
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
@@ -141,80 +147,138 @@ function Scatter({ slide }: { slide: DeckSlide }) {
   const [x0, x1] = unit ? [0, 1] : [Math.min(0, ...xs), Math.max(...xs) * 1.15 || 1];
   const [y0, y1] = unit ? [0, 1] : [Math.min(0, ...ys), Math.max(...ys) * 1.15 || 1];
   const W = 760;
-  const H = 360;
-  const pad = 30;
+  const H = stacked ? 420 : 350;
+  // The plot frame: room on the left for the y-axis words, below for the x-axis words.
+  const L = 58;
+  const R = 12;
+  const T = 10;
+  const B = 40;
   // Marks sit inside an inner margin so logos and labels never cross the frame.
-  const inner = 48;
-  const sx = (x: number) => pad + inner + ((x - x0) / (x1 - x0 || 1)) * (W - (pad + inner) * 2);
-  const sy = (y: number) => H - pad - inner - ((y - y0) / (y1 - y0 || 1)) * (H - (pad + inner) * 2);
+  const inner = 44;
+  const sx = (x: number) => L + inner + ((x - x0) / (x1 - x0 || 1)) * (W - L - R - inner * 2);
+  const sy = (y: number) => H - B - inner - ((y - y0) / (y1 - y0 || 1)) * (H - T - B - inner * 2);
   const [hover, setHover] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [xLow, xHigh, xName] = axisEnds(slide.x_axis);
   const [yLow, yHigh, yName] = axisEnds(slide.y_axis);
   const own = (label: string) =>
     !!slide.highlight && label.toLowerCase().replace(/[^a-z0-9]/g, '') === slide.highlight.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const hasLogos = !!slide.logos && Object.keys(slide.logos).length > 0;
   const dots = spread(
     points.map((p) => ({ ...p, x: sx(p.x), y: sy(p.y), tx: sx(p.x), ty: sy(p.y), raw: p })),
-    slide.logos && Object.keys(slide.logos).length ? 86 : 26,
-    { x0: pad + 20, x1: W - pad - 20, y0: pad + 20, y1: H - pad - 30 },
+    hasLogos ? 86 : 26,
+    { x0: L + 26, x1: W - R - 26, y0: T + 26, y1: H - B - 36 },
   );
   const labels = placeLabels(dots, W);
+  const reasons = slide.reasons && Object.keys(slide.reasons).length ? slide.reasons : null;
+  const toggle = (label: string) => setPicked((now) => (now === label ? null : label));
+  const midX = L + (W - L - R) / 2;
+  const midY = T + (H - T - B) / 2;
+  const reasonList = reasons ? (
+    <ul className={cn('flex flex-col gap-1.5', stacked && 'sm:grid sm:grid-cols-2 sm:gap-x-4')}>
+      {points.map((p) =>
+        reasons[p.label] ? (
+          <li key={p.label}>
+            <button
+              type="button"
+              onClick={() => toggle(p.label)}
+              className={cn(
+                'flex w-full gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition-colors',
+                picked === p.label ? 'bg-[color-mix(in_srgb,var(--brand-fill,#1d3f6e)_10%,white)]' : 'hover:bg-ink-black/4',
+              )}
+            >
+              {slide.logos?.[p.label] ? (
+                <img src={slide.logos[p.label]} alt="" className="mt-0.5 h-6 w-6 shrink-0 object-contain" />
+              ) : (
+                <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-graphite" />
+              )}
+              <span className="min-w-0 text-[14px] leading-[1.4] text-graphite">
+                <span className="font-semibold text-ink-black">{p.label}</span>
+                {p.assumed ? <span className="text-smoke"> (placed by judgement)</span> : null}: {reasons[p.label]}
+              </span>
+            </button>
+          </li>
+        ) : null,
+      )}
+    </ul>
+  ) : null;
   return (
-    <div className={cn('grid h-full gap-6', slide.reasons && Object.keys(slide.reasons).length ? 'grid-cols-[minmax(0,1fr)_320px]' : 'grid-cols-1')}>
-    <figure className="flex h-full min-h-0 flex-col gap-1">
-      <span className="text-[12px] text-smoke">↑ {yHigh}</span>
-      <div className="flex min-h-0 flex-1 gap-2">
+    <div className={cn('grid gap-8', stacked ? 'grid-cols-1' : 'h-full', !stacked && (reasons ? 'grid-cols-[minmax(0,1fr)_330px]' : 'grid-cols-1'))}>
+      <figure className={cn('flex min-w-0 flex-col gap-2', !stacked && 'h-full min-h-0')}>
         <svg
           viewBox={`0 0 ${W} ${H}`}
           preserveAspectRatio="xMidYMid meet"
-          className="h-full min-h-[240px] w-full"
+          className={cn('w-full', !stacked && 'min-h-0 flex-1')}
           role="img"
           aria-label={`${slide.title}: ${xName} by ${yName}`}
         >
-          <rect x={pad} y={pad} width={W - pad * 2} height={H - pad * 2} className="fill-ash-mist/60" rx="6" />
+          <rect x={L} y={T} width={W - L - R} height={H - T - B} className="fill-ash-mist/60" rx="6" />
           {unit ? (
             <>
-              <line x1={W / 2} y1={pad} x2={W / 2} y2={H - pad} stroke="currentColor" strokeDasharray="4 4" className="text-ink-black/20" />
-              <line x1={pad} y1={H / 2} x2={W - pad} y2={H / 2} stroke="currentColor" strokeDasharray="4 4" className="text-ink-black/20" />
+              <line x1={midX} y1={T} x2={midX} y2={H - B} stroke="currentColor" strokeDasharray="4 4" className="text-ink-black/20" />
+              <line x1={L} y1={midY} x2={W - R} y2={midY} stroke="currentColor" strokeDasharray="4 4" className="text-ink-black/20" />
             </>
           ) : null}
-          <line x1={pad} y1={H - pad} x2={W - pad} y2={H - pad} stroke="currentColor" className="text-ink-black/40" />
-          <line x1={pad} y1={pad} x2={pad} y2={H - pad} stroke="currentColor" className="text-ink-black/40" />
+          <line x1={L} y1={H - B} x2={W - R} y2={H - B} stroke="currentColor" className="text-ink-black/40" />
+          <line x1={L} y1={T} x2={L} y2={H - B} stroke="currentColor" className="text-ink-black/40" />
+          {/* Axis words sit on the axes: y along the left edge, x under the ends. */}
+          <text transform={`translate(${L - 28} ${T + 4}) rotate(-90)`} textAnchor="end" className="fill-graphite text-[13px]">
+            {twoLines(`${yHigh} ↑`).map((line, i) => (
+              <tspan key={line} x="0" dy={i ? 15 : 0}>
+                {line}
+              </tspan>
+            ))}
+          </text>
+          <text transform={`translate(${L - 28} ${H - B - 2}) rotate(-90)`} textAnchor="start" className="fill-graphite text-[13px]">
+            {twoLines(yLow).map((line, i) => (
+              <tspan key={line} x="0" dy={i ? 15 : 0}>
+                {line}
+              </tspan>
+            ))}
+          </text>
+          <text x={L + 2} y={H - B + 24} textAnchor="start" className="fill-graphite text-[13px]">
+            {xLow}
+          </text>
+          <text x={W - R} y={H - B + 24} textAnchor="end" className="fill-graphite text-[13px]">
+            {xHigh} →
+          </text>
           {dots.map((d, i) => {
             const mine = own(d.label);
-            const on = hover === d.label;
+            const on = hover === d.label || picked === d.label;
             const label = labels[i];
+            const logo = slide.logos?.[d.label];
             return (
-              <g key={d.label} onMouseEnter={() => setHover(d.label)} onMouseLeave={() => setHover(null)}>
-                <circle cx={d.x} cy={d.y} r={18} fill="transparent" />
+              <g
+                key={d.label}
+                onMouseEnter={() => setHover(d.label)}
+                onMouseLeave={() => setHover(null)}
+                onClick={() => toggle(d.label)}
+                className={reasons ? 'cursor-pointer' : undefined}
+                opacity={picked && picked !== d.label ? 0.45 : 1}
+              >
+                <circle cx={d.x} cy={d.y} r={22} fill="transparent" />
                 {Math.hypot(d.x - d.tx, d.y - d.ty) > 4 ? (
                   <>
                     <line x1={d.tx} y1={d.ty} x2={d.x} y2={d.y} stroke="currentColor" className="text-ink-black/30" />
                     <circle cx={d.tx} cy={d.ty} r={2.5} className="fill-ink-black/50" />
                   </>
                 ) : null}
-                {!slide.logos?.[d.label] && Math.abs(label.y - 4 - d.y) > 6 ? (
+                {!logo && Math.abs(label.y - 4 - d.y) > 6 ? (
                   <line x1={d.x} y1={d.y} x2={label.x} y2={label.y - 4} stroke="currentColor" className="text-ink-black/30" />
                 ) : null}
-                {slide.logos?.[d.label] ? (
+                {logo ? (
                   <g>
                     <circle
                       cx={d.x}
                       cy={d.y}
-                      r={mine ? 24 : 20}
+                      r={mine ? 24 : on ? 23 : 20}
                       className="fill-paper-white"
                       stroke={mine ? 'var(--brand-fill, #1d3f6e)' : 'currentColor'}
-                      strokeWidth={mine ? 3 : 1.5}
+                      strokeWidth={mine || on ? 3 : 1.5}
                       strokeDasharray={d.raw.assumed && !mine ? '3 2' : undefined}
-                      style={mine ? undefined : { color: 'rgba(15,29,51,0.35)' }}
+                      style={mine ? undefined : { color: on ? 'rgba(15,29,51,0.7)' : 'rgba(15,29,51,0.35)' }}
                     />
-                    <image
-                      href={slide.logos[d.label]}
-                      x={d.x - (mine ? 16 : 13)}
-                      y={d.y - (mine ? 16 : 13)}
-                      width={mine ? 32 : 26}
-                      height={mine ? 32 : 26}
-                      preserveAspectRatio="xMidYMid meet"
-                    />
+                    <image href={logo} x={d.x - (mine ? 16 : 13)} y={d.y - (mine ? 16 : 13)} width={mine ? 32 : 26} height={mine ? 32 : 26} preserveAspectRatio="xMidYMid meet" />
                   </g>
                 ) : d.raw.assumed && !mine ? (
                   <circle cx={d.x} cy={d.y} r={on ? 8 : 7} className="fill-paper-white stroke-graphite" strokeWidth={2} strokeDasharray="3 2" />
@@ -230,26 +294,19 @@ function Scatter({ slide }: { slide: DeckSlide }) {
                   />
                 )}
                 <text
-                  x={slide.logos?.[d.label] ? d.x : label.x}
-                  y={slide.logos?.[d.label] ? d.y + (mine ? 40 : 35) : label.y}
-                  textAnchor={slide.logos?.[d.label] ? 'middle' : label.anchor}
-                  className={cn('fill-ink-black', slide.logos?.[d.label] ? 'text-[12px]' : 'text-[14px]', mine && 'font-semibold')}
+                  x={logo ? d.x : label.x}
+                  y={logo ? d.y + (mine ? 40 : 35) : label.y}
+                  textAnchor={logo ? 'middle' : label.anchor}
+                  className={cn('fill-ink-black', logo ? 'text-[13px]' : 'text-[14px]', (mine || on) && 'font-semibold')}
                 >
                   {d.label}
-                  {on ? ` (${d.raw.x}, ${d.raw.y})` : ''}
                 </text>
               </g>
             );
           })}
         </svg>
-      </div>
-      <figcaption className="flex flex-col gap-1.5 text-[12px] text-smoke">
-        <span className="flex justify-between gap-4">
-          <span>↓ {yLow} · ← {xLow}</span>
-          <span>{xHigh} →</span>
-        </span>
         {points.some((p) => p.assumed) ? (
-          <span className="flex flex-wrap items-center gap-4">
+          <span className="flex shrink-0 flex-wrap items-center gap-4 text-[13px] text-smoke">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-graphite" /> placed from the sources
             </span>
@@ -258,52 +315,35 @@ function Scatter({ slide }: { slide: DeckSlide }) {
             </span>
           </span>
         ) : null}
-      </figcaption>
-      {slide.takeaway ? (
-        <p className="mt-1 rounded-[12px] bg-[#1f1a17] px-4 py-2.5 text-[14px] leading-[1.4] text-white">
-          <span className="font-bold" style={{ color: 'var(--brand-2, #e9c46a)' }}>What it tells us: </span>
-          {slide.takeaway}
-        </p>
+        {slide.takeaway ? (
+          <p className="shrink-0 rounded-[14px] bg-[#1f1a17] px-5 py-3 text-[15px] leading-[1.45] text-white">
+            <span className="font-bold" style={{ color: 'var(--brand-2, #e9c46a)' }}>What it tells us: </span>
+            {slide.takeaway}
+          </p>
+        ) : null}
+      </figure>
+      {reasons ? (
+        <aside className="flex min-h-0 flex-col gap-2.5">
+          <span className="text-[13px] font-semibold tracking-[0.06em] text-smoke uppercase">Why each brand sits there</span>
+          {stacked ? reasonList : <FitArea className="flex-1" min={0.6} watch={slide.number}>{reasonList}</FitArea>}
+        </aside>
       ) : null}
-    </figure>
-    {slide.reasons && Object.keys(slide.reasons).length ? (
-      <aside className="flex min-h-0 flex-col gap-2 overflow-hidden">
-        <span className="text-[12px] font-semibold tracking-[0.06em] text-smoke uppercase">Why each brand sits there</span>
-        <ul className="flex flex-col gap-2">
-          {points.map((p) =>
-            slide.reasons?.[p.label] ? (
-              <li key={p.label} className="flex gap-2.5">
-                {slide.logos?.[p.label] ? (
-                  <img src={slide.logos[p.label]} alt="" className="mt-0.5 h-6 w-6 shrink-0 object-contain" />
-                ) : (
-                  <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-graphite" />
-                )}
-                <span className="min-w-0 text-[12.5px] leading-[1.35] text-graphite">
-                  <span className="font-semibold text-ink-black">{p.label}</span>
-                  {p.assumed ? <span className="text-smoke"> (placed by judgement)</span> : null}: {slide.reasons[p.label]}
-                </span>
-              </li>
-            ) : null,
-          )}
-        </ul>
-      </aside>
-    ) : null}
     </div>
   );
 }
 
 function Matrix({ slide }: { slide: DeckSlide }) {
   return (
-    <div className="grid grid-cols-1 gap-[2px] overflow-hidden rounded-[12px] bg-ink-black/10 md:grid-cols-2">
+    <div className="grid grid-cols-2 gap-5">
       {(slide.cells ?? []).map((cell) => (
-        <div key={cell.name} className="flex flex-col gap-2 bg-paper-white p-5">
-          <h3 className="text-[17px] font-semibold text-ink-black">{cell.name}</h3>
-          <span className="text-[13px] text-smoke">{cell.detail}</span>
-          {cell.items.map((item) => (
-            <p key={item} className="line-clamp-2 text-[15px] leading-[1.4] text-graphite">
-              {item}
-            </p>
-          ))}
+        <div key={cell.name} className="flex flex-col gap-2.5 rounded-[18px] bg-[color-mix(in_srgb,var(--brand-fill,#1d3f6e)_7%,white)] px-7 py-6">
+          <h3 className="text-[22px] font-bold text-ink-black">{cell.name}</h3>
+          <span className="text-[15px] text-smoke">{cell.detail}</span>
+          <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[17px] leading-[1.45] text-graphite marker:text-[var(--brand-fill,#1d3f6e)]">
+            {cell.items.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
         </div>
       ))}
     </div>
@@ -311,9 +351,9 @@ function Matrix({ slide }: { slide: DeckSlide }) {
 }
 
 /** Body for the framework slide kinds; null for anything else. */
-export function FrameworkSlide({ slide }: { slide: DeckSlide }) {
+export function FrameworkSlide({ slide, stacked = false }: { slide: DeckSlide; stacked?: boolean }) {
   if (slide.kind === 'forces') return <Forces slide={slide} />;
-  if (slide.kind === 'scatter') return <Scatter slide={slide} />;
+  if (slide.kind === 'scatter') return <Scatter slide={slide} stacked={stacked} />;
   if (slide.kind === 'matrix') return <Matrix slide={slide} />;
   return null;
 }

@@ -274,10 +274,14 @@ export function useProjects(): UseQueryResult<ProjectSummary[]> {
 
 // Switching or starting a company changes what every endpoint returns, so the
 // whole cache is dropped and refetched.
-export function useStartProject(): UseMutationResult<ProjectSummary, Error, string> {
+export function useStartProject(): UseMutationResult<
+  ProjectSummary,
+  Error,
+  { company: string; market?: string | null }
+> {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (company: string) => api.startProject(company),
+    mutationFn: ({ company, market }) => api.startProject(company, market),
     onSuccess: () => {
       void client.resetQueries();
     },

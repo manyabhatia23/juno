@@ -98,7 +98,6 @@ export default function Brief() {
   } else {
     const brief = briefQ.data;
     const mode = typeof brief.meta.mode === 'string' ? brief.meta.mode : '';
-    const seedId = typeof brief.meta.seed_id === 'string' ? brief.meta.seed_id : '';
     content = (
       <>
         <header className="flex flex-col gap-3">
@@ -110,11 +109,6 @@ export default function Brief() {
             <span className="text-[12px] tracking-[-0.24px] text-smoke">
               {formatDate(brief.created_at)}
             </span>
-            {seedId ? (
-              <span className="text-[12px] tracking-[-0.24px] text-smoke">
-                deepened from {seedId}
-              </span>
-            ) : null}
           </div>
         </header>
         <div className="flex flex-wrap items-center gap-2">

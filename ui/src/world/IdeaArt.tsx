@@ -1,413 +1,446 @@
-// Nora's ideas drawn as engraved plates, in the same line language as the room
-// backdrops (ruled sky, hatched shade, fluted columns), with the brand's own
-// colours on the things that matter. The scene is picked from the idea's
-// words: a counter and menu board, a queue, a phone with the app, a car at the
-// drive-thru, a family table, a burger box, fries, a cup… Drawn in code, so
-// every idea gets a picture that fits instead of a stranger's photo.
+// A sketch of the post itself: what the photo would show, drawn in clean modern
+// line art on a soft tint of the brand, with the brand's colours on the things
+// that matter. The scene comes from the idea's words and what the brand sells:
+// a hand holding a burger in the car, a phone showing a deal, friends at a
+// table, a drive-thru window, lunch at a desk, a vacuum in a hallway.
 
-import { useId, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
-type Fill = 'hl' | 'hm' | 'dl' | 'dm' | 'dd' | 'vm' | 'xm' | 'xd';
+const INK = '#231f1c';
+const SKIN = '#f3d9c3';
 
 interface Plate {
-  f: (fill: Fill) => string;
-  ink: string;
-  paper: string;
   brand: string;
   second: string;
+  tint: string;
 }
 
-function Hatches({ id, ink }: { id: (fill: Fill) => string; ink: string }) {
-  const line = (fill: Fill, gap: number, width: number, angle: number) => (
-    <pattern key={fill} id={id(fill)} width={gap} height={gap} patternUnits="userSpaceOnUse" patternTransform={`rotate(${angle})`}>
-      <line x1="0" y1={gap / 2} x2={gap} y2={gap / 2} stroke={ink} strokeWidth={width} />
-    </pattern>
-  );
-  const cross = (fill: Fill, gap: number, width: number) => (
-    <pattern key={fill} id={id(fill)} width={gap} height={gap} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <line x1="0" y1={gap / 2} x2={gap} y2={gap / 2} stroke={ink} strokeWidth={width} />
-      <line x1={gap / 2} y1="0" x2={gap / 2} y2={gap} stroke={ink} strokeWidth={width} />
-    </pattern>
-  );
+/** Mix a #rrggbb colour towards white. */
+function soften(hex: string, keep: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return '#f4f1ea';
+  const n = parseInt(m[1], 16);
+  const mix = (v: number) => Math.round(v * keep + 255 * (1 - keep));
+  return `rgb(${mix(n >> 16)}, ${mix((n >> 8) & 255)}, ${mix(n & 255)})`;
+}
+
+/** Everything inside draws as ink outlines unless it sets its own fill. */
+function Ink({ children, width = 2.6 }: { children: ReactNode; width?: number }) {
   return (
-    <>
-      {line('hl', 5, 0.45, 0)}
-      {line('hm', 3.2, 0.55, 0)}
-      {line('dl', 4.5, 0.5, -45)}
-      {line('dm', 3, 0.6, -45)}
-      {line('dd', 2.1, 0.8, -45)}
-      {line('vm', 3.2, 0.6, 90)}
-      {cross('xm', 3.8, 0.5)}
-      {cross('xd', 2.5, 0.7)}
-    </>
+    <g fill="none" stroke={INK} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round">
+      {children}
+    </g>
   );
 }
 
-// --------------------------------------------------------------- the stage
+// ------------------------------------------------------------------ objects
 
-function Sky({ p }: { p: Plate }) {
+function Burger({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <path d="M-52 -6 Q-50 -44 0 -44 Q50 -44 52 -6 Z" fill="#eebc72" />
+        <path d="M-26 -30 l5 -2 M-4 -36 l5 -1 M18 -28 l5 2" />
+        <path d="M-56 -4 Q-40 8 -26 -2 Q-12 8 2 -2 Q16 8 30 -2 Q44 8 56 -4" fill="#8fb85a" />
+        <rect x="-52" y="6" width="104" height="13" rx="6.5" fill="#6d4128" />
+        <path d="M-46 6 L46 6 L30 16 L10 7 Z" fill={p.second} />
+        <path d="M-50 22 L50 22 Q50 40 30 40 L-30 40 Q-50 40 -50 22 Z" fill="#eebc72" />
+      </Ink>
+    </g>
+  );
+}
+
+function Fries({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        {[-22, -12, -2, 8, 18].map((fx, i) => (
+          <rect key={fx} x={fx} y={-46 + (i % 2) * 8} width="8" height="46" rx="2" fill="#f2c452" />
+        ))}
+        <path d="M-30 -12 Q0 2 30 -12 L22 44 L-22 44 Z" fill={p.brand} />
+      </Ink>
+    </g>
+  );
+}
+
+function Cup({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <path d="M6 -40 L14 -72" />
+        <path d="M-24 -36 L24 -36 L18 40 L-18 40 Z" fill="#fffdf8" />
+        <path d="M-22.5 -14 L22.5 -14 L20 16 L-20 16 Z" fill={p.brand} />
+        <rect x="-28" y="-44" width="56" height="9" rx="4" fill="#fffdf8" />
+      </Ink>
+    </g>
+  );
+}
+
+function Can({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <path d="M-26 -52 L26 -52 L30 -42 L30 46 L26 54 L-26 54 L-30 46 L-30 -42 Z" fill={p.brand} />
+        <path d="M-30 -8 Q0 -30 30 -6 L30 14 Q0 -8 -30 14 Z" fill="#fffdf8" />
+        <path d="M-18 -60 L18 -60 L26 -52 L-26 -52 Z" fill="#dfe3e6" />
+      </Ink>
+    </g>
+  );
+}
+
+function CoffeeCup({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <path d="M-30 -36 L30 -36 L22 50 L-22 50 Z" fill="#fffdf8" />
+        <circle cx="0" cy="6" r="15" fill={p.brand} />
+        <rect x="-35" y="-48" width="70" height="13" rx="5" fill={p.second} />
+        <path d="M-12 -62 q-6 -8 0 -14 q6 -6 0 -14 M12 -62 q-6 -8 0 -14 q6 -6 0 -14" />
+      </Ink>
+    </g>
+  );
+}
+
+/** A cordless stick vacuum on its dock against the wall. */
+function StickVacuum({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <path d="M-2 -60 L-2 112" strokeWidth="7" stroke={INK} />
+        <path d="M-2 -60 L-2 112" strokeWidth="3.4" stroke="#c7ccd2" />
+        <path d="M-40 112 L34 112 Q44 112 44 124 L44 132 L-52 132 L-52 124 Q-52 112 -40 112 Z" fill={p.brand} />
+        <circle cx="-34" cy="134" r="6" fill={INK} />
+        <circle cx="28" cy="134" r="6" fill={INK} />
+        <rect x="-22" y="-142" width="40" height="84" rx="16" fill="#d8e5ec" />
+        <path d="M-20 -122 H16 M-20 -104 H16 M-20 -86 H16" />
+        <circle cx="-2" cy="-156" r="24" fill={p.brand} />
+        <circle cx="-2" cy="-156" r="10" fill="#fffdf8" />
+        <path d="M20 -148 Q50 -142 46 -100 L18 -92" strokeWidth="7" stroke={INK} />
+        <path d="M20 -148 Q50 -142 46 -100 L18 -92" strokeWidth="3.4" stroke={p.second} />
+      </Ink>
+    </g>
+  );
+}
+
+/** A hair dryer with a slim handle and a round barrel, side on. */
+function HairDryer({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <path d="M-58 -62 L58 -62 Q72 -62 72 -46 Q72 -30 58 -30 L-58 -30 Q-72 -30 -72 -46 Q-72 -62 -58 -62 Z" fill={p.brand} />
+        <path d="M58 -62 Q72 -62 72 -46 Q72 -30 58 -30 Q46 -46 58 -62 Z" fill="#fffdf8" />
+        <path d="M-40 -30 L-24 86 Q-20 96 -8 94 Q2 92 0 80 L-12 -30 Z" fill={p.second} />
+        <path d="M-6 94 q8 30 44 34" />
+        <path d="M86 -60 h26 M90 -46 h34 M86 -32 h26" />
+      </Ink>
+    </g>
+  );
+}
+
+/** A tall air purifier with a loop on top. */
+function Purifier({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <path d="M-36 -40 Q-44 -130 0 -136 Q44 -130 36 -40 L24 -40 Q32 -118 0 -122 Q-32 -118 -24 -40 Z" fill={p.brand} />
+        <rect x="-40" y="-40" width="80" height="150" rx="14" fill="#fffdf8" />
+        {[-20, -6, 8, 22, 36, 50, 64, 78].map((ly) => (
+          <path key={ly} d={`M-28 ${ly} H28`} />
+        ))}
+        <path d="M-66 -96 q-14 8 -6 22 M72 -96 q14 8 6 22 M-56 -120 q-12 6 -6 16 M62 -120 q12 6 6 16" stroke={p.second} />
+      </Ink>
+    </g>
+  );
+}
+
+function BeautyBottle({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <rect x="-36" y="-30" width="72" height="120" rx="14" fill={p.second} />
+        <rect x="-24" y="4" width="48" height="52" rx="4" fill="#fffdf8" />
+        <path d="M-14 22 H14 M-14 36 H14" />
+        <rect x="-16" y="-54" width="32" height="24" fill={p.brand} />
+        <rect x="-8" y="-94" width="16" height="40" rx="8" fill="#fffdf8" />
+      </Ink>
+    </g>
+  );
+}
+
+function ShoppingBag({ p, x, y, s = 1 }: { p: Plate; x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <Ink>
+        <path d="M-58 -44 L58 -44 L70 96 L-70 96 Z" fill={p.brand} />
+        <path d="M-26 -44 Q-26 -96 0 -96 Q26 -96 26 -44" strokeWidth="4" />
+        <rect x="-32" y="4" width="64" height="38" rx="4" fill="#fffdf8" />
+      </Ink>
+    </g>
+  );
+}
+
+/** The brand's own product, by what it sells and what the idea talks about. */
+function HeroProduct({ p, category, text, x, y, s = 1 }: { p: Plate; category: string; text: string; x: number; y: number; s?: number }) {
+  if (category === 'tech') {
+    if (/purifier|air quality|filter|cadr|pollen|allerg/i.test(text)) return <Purifier p={p} x={x} y={y} s={s} />;
+    if (/hair|airwrap|dryer|styl|supersonic|blow/i.test(text)) return <HairDryer p={p} x={x} y={y} s={s} />;
+    return <StickVacuum p={p} x={x} y={y} s={s} />;
+  }
+  if (category === 'drinks') return <Can p={p} x={x} y={y} s={s} />;
+  if (category === 'coffee') return <CoffeeCup p={p} x={x} y={y} s={s} />;
+  if (category === 'beauty') return <BeautyBottle p={p} x={x} y={y} s={s} />;
+  if (category === 'food') return <Burger p={p} x={x} y={y} s={s} />;
+  return <ShoppingBag p={p} x={x} y={y} s={s} />;
+}
+
+function Head({ x, y, r = 30, hair, tone = SKIN }: { x: number; y: number; r?: number; hair: string; tone?: string }) {
+  return (
+    <Ink>
+      <circle cx={x} cy={y} r={r} fill={tone} />
+      <path d={`M${x - r} ${y - 2} Q${x - r} ${y - r - 8} ${x} ${y - r - 6} Q${x + r} ${y - r - 8} ${x + r} ${y - 2} Q${x + r * 0.5} ${y - r * 0.55} ${x - r} ${y - 2} Z`} fill={hair} />
+      <path d={`M${x - r * 0.3} ${y + r * 0.42} Q${x} ${y + r * 0.62} ${x + r * 0.3} ${y + r * 0.42}`} />
+    </Ink>
+  );
+}
+
+// ------------------------------------------------------------------- scenes
+
+/** Food in hand at the wheel: a windscreen, a steering wheel, a hand with lunch. */
+function InCar({ p, category, text }: SceneProps) {
   return (
     <g>
-      <rect width="400" height="300" fill={p.f('hl')} />
-      <rect width="400" height="90" fill={p.f('hm')} opacity="0.7" />
-      <circle cx="300" cy="78" r="26" fill={p.paper} stroke={p.ink} strokeWidth="0.9" />
-      {Array.from({ length: 20 }, (_, i) => {
-        const a = (i / 20) * Math.PI * 2;
-        return <line key={i} x1={300 + Math.cos(a) * 31} y1={78 + Math.sin(a) * 31} x2={300 + Math.cos(a) * (i % 2 ? 40 : 46)} y2={78 + Math.sin(a) * (i % 2 ? 40 : 46)} stroke={p.ink} strokeWidth="0.6" />;
-      })}
+      <rect x="0" y="0" width="400" height="500" fill="#fffdf8" />
+      <Ink>
+        <path d="M-10 60 Q200 10 410 60 L410 250 L-10 250 Z" fill={p.tint} />
+        <path d="M30 190 Q70 150 120 190 Q170 160 210 195 Q270 150 330 195 L330 250 L30 250 Z" fill={soften(p.brand, 0.14)} />
+        <path d="M-10 250 L410 250 L410 500 L-10 500 Z" fill="#efe9dd" />
+        <circle cx="110" cy="400" r="104" strokeWidth="11" />
+        <circle cx="110" cy="400" r="26" fill={p.brand} />
+        <path d="M84 400 L12 400 M136 400 L208 400 M110 426 L110 500" strokeWidth="9" />
+      </Ink>
+      <HeroProduct p={p} category={category} text={text} x={272} y={268} s={category === 'food' ? 1.08 : 0.68} />
+      <Ink>
+        {/* The hand holding it from below. */}
+        <path d="M216 500 L232 372 Q236 340 268 336 L306 334 Q330 334 338 354 L350 400 L358 500 Z" fill={SKIN} />
+        <path d="M250 340 Q252 322 268 320 M286 336 Q288 318 304 318 M318 340 Q324 324 338 326" />
+      </Ink>
     </g>
   );
 }
 
-function Floor({ p }: { p: Plate }) {
-  const lines: ReactNode[] = [];
-  for (let i = -8; i <= 8; i += 1) lines.push(<line key={`r${i}`} x1={200 + i * 18} y1="330" x2={200 + i * 60} y2="500" />);
-  for (let y = 340, step = 8; y < 500; step *= 1.25, y += step) lines.push(<line key={`h${y}`} x1="0" y1={y} x2="400" y2={y} />);
+/** A hand holding a phone with the offer on its screen. */
+function PhoneDeal({ p, category, text }: SceneProps) {
   return (
     <g>
-      <rect y="330" width="400" height="170" fill={p.paper} />
-      <g stroke={p.ink} strokeWidth="0.5" opacity="0.7">{lines}</g>
-      <line x1="0" y1="330" x2="400" y2="330" stroke={p.ink} strokeWidth="1.2" />
+      <rect x="0" y="0" width="400" height="500" fill={p.tint} />
+      <Ink>
+        <circle cx="72" cy="86" r="30" fill={soften(p.second, 0.45)} stroke="none" />
+        <circle cx="336" cy="170" r="20" fill={soften(p.brand, 0.3)} stroke="none" />
+        <rect x="112" y="40" width="176" height="348" rx="28" fill={INK} />
+        <rect x="124" y="56" width="152" height="316" rx="18" fill="#fffdf8" />
+        <rect x="124" y="56" width="152" height="56" rx="16" fill={p.brand} />
+        <path d="M144 84 H210" stroke="#fffdf8" strokeWidth="5" />
+        <rect x="170" y="48" width="60" height="7" rx="3.5" fill={INK} stroke="none" />
+      </Ink>
+      <HeroProduct p={p} category={category} text={text} x={200} y={category === 'tech' ? 222 : 190} s={category === 'food' ? 0.78 : 0.34} />
+      <Ink>
+        <path d="M144 262 H256 M144 282 H226" />
+        <rect x="144" y="306" width="112" height="40" rx="20" fill={p.second} />
+        <path d="M176 326 H224" strokeWidth="4" />
+        {/* Fingers round the phone's edge, palm below. */}
+        <path d="M60 500 Q58 410 92 362 L112 330 Q122 316 132 328 Q138 340 128 356 L116 376 M288 300 Q306 296 310 312 Q312 326 296 332 M288 340 Q308 338 312 354 Q314 368 296 372 M288 380 Q306 380 308 396 Q308 410 292 410 L290 450 L300 500 Z" fill={SKIN} />
+      </Ink>
     </g>
   );
 }
 
-function Column({ p, x, w = 30 }: { p: Plate; x: number; w?: number }) {
-  return (
-    <g stroke={p.ink}>
-      <rect x={x} y="40" width={w} height="460" fill={p.paper} strokeWidth="1" />
-      <rect x={x + w * 0.6} y="40" width={w * 0.4} height="460" fill={p.f('vm')} stroke="none" />
-      {[0.22, 0.42, 0.6].map((t) => <line key={t} x1={x + w * t} y1="46" x2={x + w * t} y2="494" strokeWidth="0.5" />)}
-      <rect x={x - 5} y="28" width={w + 10} height="12" fill={p.paper} strokeWidth="1" />
-      <rect x={x - 5} y="28" width={w + 10} height="12" fill={p.f('hm')} />
-    </g>
-  );
-}
-
-// ----------------------------------------------------------------- objects
-
-function MenuBoard({ p }: { p: Plate }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1">
-      <rect x="92" y="96" width="216" height="104" rx="4" fill={p.paper} />
-      <rect x="92" y="96" width="216" height="22" fill={p.brand} />
-      <rect x="92" y="96" width="216" height="22" fill={p.f('dl')} opacity="0.5" />
-      {[0, 1, 2].map((col) => (
-        <g key={col}>
-          <rect x={104 + col * 68} y="126" width="56" height="34" rx="3" fill={p.f('xm')} />
-          <line x1={104 + col * 68} y1="170" x2={146 + col * 68} y2="170" strokeWidth="1.6" />
-          <rect x={150 + col * 68} y="164" width="12" height="10" rx="2" fill={p.second} />
-          <line x1={104 + col * 68} y1="182" x2={136 + col * 68} y2="182" strokeWidth="0.7" />
-        </g>
-      ))}
-    </g>
-  );
-}
-
-function Counter({ p }: { p: Plate }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1">
-      <rect x="60" y="262" width="280" height="70" fill={p.paper} />
-      <rect x="60" y="262" width="280" height="12" fill={p.brand} />
-      <rect x="60" y="274" width="280" height="58" fill={p.f('dm')} />
-      <rect x="250" y="236" width="40" height="26" rx="3" fill={p.paper} />
-      <rect x="254" y="240" width="32" height="15" fill={p.f('xd')} />
-    </g>
-  );
-}
-
-function Person({ p, x, y, s = 1, tone = 'dm' as Fill }: { p: Plate; x: number; y: number; s?: number; tone?: Fill }) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${s})`} stroke={p.ink} strokeWidth="1">
-      <ellipse cx="2" cy="2" rx="22" ry="5" fill={p.f('hm')} stroke="none" />
-      <path d="M-16 0 L-12 -58 Q0 -68 12 -58 L17 0Z" fill={p.paper} />
-      <path d="M2 -62 L17 0 L5 0Z" fill={p.f(tone)} stroke="none" />
-      <path d="M-5 -52 L-8 0 M4 -54 L3 0" strokeWidth="0.5" fill="none" />
-      <circle cx="0" cy="-74" r="11" fill={p.paper} />
-      <path d="M0 -85 A11 11 0 0 1 0 -63Z" fill={p.f('dm')} stroke="none" />
-    </g>
-  );
-}
-
-function Queue({ p }: { p: Plate }) {
+/** Friends round a table, sharing food or talking over the product. */
+function Friends({ p, category, text }: SceneProps) {
+  const food = category === 'food' || category === 'drinks' || category === 'coffee';
   return (
     <g>
-      <Person p={p} x={120} y={410} s={1.05} />
-      <Person p={p} x={178} y={392} s={0.92} tone="dd" />
-      <Person p={p} x={228} y={378} s={0.82} />
-      <Person p={p} x={268} y={366} s={0.72} tone="dd" />
-    </g>
-  );
-}
-
-function Phone({ p }: { p: Plate }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1.2">
-      {/* the hand */}
-      <path d="M150 470 C140 420 146 380 168 360 L246 360 C262 380 266 430 258 470Z" fill={p.paper} />
-      <path d="M150 470 C140 420 146 380 168 360 L180 360 C164 392 162 430 170 470Z" fill={p.f('dl')} stroke="none" />
-      <rect x="160" y="200" width="88" height="176" rx="12" fill="#2a2420" />
-      <rect x="167" y="214" width="74" height="148" rx="4" fill={p.paper} />
-      <rect x="167" y="214" width="74" height="26" fill={p.brand} />
-      <rect x="175" y="250" width="58" height="34" rx="4" fill={p.f('xm')} />
-      <line x1="175" y1="294" x2="226" y2="294" strokeWidth="1.4" />
-      <line x1="175" y1="304" x2="212" y2="304" strokeWidth="0.7" />
-      <rect x="175" y="324" width="58" height="22" rx="11" fill={p.second} />
-      <circle cx="204" cy="207" r="2" fill={p.paper} stroke="none" />
-    </g>
-  );
-}
-
-function Car({ p }: { p: Plate }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1.2">
-      {/* drive-thru window */}
-      <rect x="250" y="200" width="110" height="130" fill={p.paper} />
-      <rect x="250" y="200" width="110" height="16" fill={p.brand} />
-      <rect x="262" y="228" width="60" height="50" fill={p.f('xd')} />
-      <rect x="262" y="278" width="60" height="6" fill={p.second} />
-      {/* car */}
-      <ellipse cx="160" cy="418" rx="128" ry="8" fill={p.f('hm')} stroke="none" />
-      <path d="M40 410 L44 360 Q48 344 70 340 L110 300 Q118 292 132 292 L220 292 Q236 292 246 304 L272 340 Q292 344 296 362 L298 410Z" fill={p.paper} />
-      <path d="M120 304 L214 304 L238 340 L100 340Z" fill={p.f('xm')} />
-      <line x1="164" y1="304" x2="164" y2="340" />
-      <path d="M44 380 L298 380" strokeWidth="0.6" />
-      <rect x="44" y="384" width="254" height="24" fill={p.f('dm')} stroke="none" />
-      {[94, 248].map((cx) => (
-        <g key={cx}>
-          <circle cx={cx} cy="410" r="24" fill="#2a2420" />
-          <circle cx={cx} cy="410" r="10" fill={p.paper} />
-        </g>
-      ))}
-      {/* an arm reaching for the bag */}
-      <path d="M238 330 L262 300" strokeWidth="5" stroke={p.ink} />
-      <rect x="258" y="282" width="18" height="22" rx="2" fill={p.brand} />
-    </g>
-  );
-}
-
-function Table({ p, food = true }: { p: Plate; food?: boolean }) {
-  return (
-    <g>
-      <Person p={p} x={110} y={372} s={0.95} />
-      <Person p={p} x={290} y={372} s={0.95} tone="dd" />
-      <Person p={p} x={200} y={350} s={0.7} />
-      <g stroke={p.ink} strokeWidth="1.1">
-        <ellipse cx="200" cy="378" rx="150" ry="36" fill={p.paper} />
-        <ellipse cx="200" cy="378" rx="150" ry="36" fill={p.f('hl')} />
-        <path d="M60 384 L60 470 M340 384 L340 470 M200 414 L200 480" strokeWidth="3" />
-        {food ? (
-          <>
-            <BurgerBox p={p} x={140} y={364} s={0.55} />
-            <FriesCarton p={p} x={214} y={356} s={0.5} />
-            <Cup p={p} x={262} y={354} s={0.5} />
-          </>
-        ) : (
-          // Papers and a phone: the table talk is about the product, not lunch.
-          <>
-            <rect x="150" y="364" width="44" height="14" transform="rotate(-6 172 371)" fill={p.paper} />
-            <rect x="214" y="362" width="18" height="26" rx="3" transform="rotate(8 223 375)" fill={p.brand} />
-          </>
-        )}
-      </g>
-    </g>
-  );
-}
-
-function BurgerBox({ p, x = 150, y = 330, s = 1 }: { p: Plate; x?: number; y?: number; s?: number }) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${s})`} stroke={p.ink} strokeWidth="1.2">
-      <ellipse cx="50" cy="62" rx="62" ry="10" fill={p.f('hm')} stroke="none" />
-      <path d="M0 20 L100 20 L92 60 L8 60Z" fill={p.brand} />
-      <path d="M0 20 L100 20 L92 60 L8 60Z" fill={p.f('dl')} opacity="0.55" />
-      <path d="M-6 20 L50 -26 L106 20Z" fill={p.paper} />
-      <path d="M50 -26 L106 20 L72 20Z" fill={p.f('dm')} stroke="none" />
-      <path d="M30 40 Q50 28 70 40" fill="none" stroke={p.second} strokeWidth="4" />
-    </g>
-  );
-}
-
-function FriesCarton({ p, x = 280, y = 360, s = 1 }: { p: Plate; x?: number; y?: number; s?: number }) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${s})`} stroke={p.ink} strokeWidth="1.1">
-      {[6, 14, 22, 30, 38, 46].map((fx, i) => (
-        <rect key={fx} x={fx} y={-28 + (i % 3) * 6} width="7" height="46" fill={p.second} />
-      ))}
-      <path d="M0 4 L56 4 L50 64 L6 64Z" fill={p.brand} />
-      <path d="M0 4 L56 4 L50 64 L6 64Z" fill={p.f('dl')} opacity="0.5" />
-      <path d="M0 4 Q28 18 56 4" fill="none" />
-    </g>
-  );
-}
-
-function Cup({ p, x = 300, y = 350, s = 1 }: { p: Plate; x?: number; y?: number; s?: number }) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${s})`} stroke={p.ink} strokeWidth="1.1">
-      <line x1="34" y1="-22" x2="26" y2="8" strokeWidth="3" />
-      <rect x="2" y="6" width="44" height="8" rx="2" fill={p.paper} />
-      <path d="M4 14 L44 14 L38 80 L10 80Z" fill={p.paper} />
-      <path d="M8 34 L40 34 L38 58 L10 58Z" fill={p.brand} />
-      <path d="M30 14 L44 14 L38 80 L32 80Z" fill={p.f('dm')} stroke="none" />
-    </g>
-  );
-}
-
-function Clock({ p }: { p: Plate }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1.2">
-      <circle cx="200" cy="150" r="54" fill={p.paper} />
-      <circle cx="200" cy="150" r="54" fill={p.f('hl')} />
-      <circle cx="200" cy="150" r="46" fill={p.paper} />
-      {Array.from({ length: 12 }, (_, i) => {
-        const a = (i / 12) * Math.PI * 2;
-        return <line key={i} x1={200 + Math.cos(a) * 38} y1={150 + Math.sin(a) * 38} x2={200 + Math.cos(a) * 44} y2={150 + Math.sin(a) * 44} strokeWidth={i % 3 ? 0.8 : 2} />;
-      })}
-      <path d="M200 150 L200 118 M200 150 L224 162" strokeWidth="3" strokeLinecap="round" />
-      <path d="M200 150 L200 104 A46 46 0 0 1 240 127Z" fill={p.brand} opacity="0.75" stroke="none" />
-    </g>
-  );
-}
-
-function Ball({ p }: { p: Plate }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1.1">
-      <ellipse cx="318" cy="440" rx="30" ry="5" fill={p.f('hm')} stroke="none" />
-      <circle cx="318" cy="410" r="28" fill={p.paper} />
-      <polygon points="318,398 330,406 326,420 310,420 306,406" fill="#2a2420" />
-      <path d="M318 398 L318 384 M330 406 L344 400 M326 420 L334 432 M310 420 L302 432 M306 406 L292 400" strokeWidth="0.8" />
-      <path d="M318 382 A28 28 0 0 1 346 410 L330 410Z" fill={p.f('dm')} stroke="none" />
-    </g>
-  );
-}
-
-function Laptop({ p }: { p: Plate }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1.2">
-      <rect x="70" y="300" width="260" height="14" fill={p.paper} />
-      <rect x="70" y="314" width="260" height="120" fill={p.f('dl')} stroke="none" />
-      <path d="M120 300 L136 210 L264 210 L280 300Z" fill="#2a2420" />
-      <path d="M142 220 L258 220 L270 292 L130 292Z" fill={p.paper} />
-      <rect x="150" y="232" width="50" height="10" fill={p.brand} stroke="none" />
-      <line x1="150" y1="256" x2="246" y2="256" strokeWidth="0.7" />
-      <line x1="146" y1="270" x2="236" y2="270" strokeWidth="0.7" />
-    </g>
-  );
-}
-
-function Bag({ p }: { p: Plate }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1.2">
-      <ellipse cx="315" cy="452" rx="40" ry="6" fill={p.f('hm')} stroke="none" />
-      <path d="M285 360 L345 360 L352 450 L278 450Z" fill={p.paper} />
-      <path d="M285 360 L345 360 L352 450 L278 450Z" fill={p.f('xm')} opacity="0.4" />
-      <path d="M296 360 Q315 332 334 360" fill="none" strokeWidth="2" />
-      <rect x="290" y="392" width="50" height="22" fill={p.brand} />
-      <path d="M330 360 L345 360 L352 450 L338 450Z" fill={p.f('dm')} stroke="none" />
-    </g>
-  );
-}
-
-function Temple({ p }: { p: Plate }) {
-  const columns = [130, 160, 190, 220, 250];
-  return (
-    <g stroke={p.ink} strokeWidth="0.8" opacity="0.85">
-      <rect x="122" y="214" width="156" height="70" fill={p.f('xd')} />
-      {columns.map((x) => (
-        <g key={x}>
-          <rect x={x} y="214" width="18" height="70" fill={p.paper} />
-          <rect x={x + 11} y="214" width="7" height="70" fill={p.f('vm')} stroke="none" />
-        </g>
-      ))}
-      <rect x="114" y="200" width="172" height="14" fill={p.paper} />
-      <polygon points="108,200 200,160 292,200" fill={p.paper} />
-      <polygon points="126,196 200,168 274,196" fill={p.f('dm')} />
-      <rect x="104" y="284" width="192" height="8" fill={p.paper} />
-      <rect x="96" y="292" width="208" height="8" fill={p.paper} />
-    </g>
-  );
-}
-
-// ------------------------------------------------------------------ scenes
-
-type Hero = 'phone' | 'car' | 'table' | 'queue' | 'laptop' | 'burger' | 'product';
-type Back = 'menu' | 'clock' | 'temple';
-type Prop = 'fries' | 'cup' | 'ball' | 'bag' | 'burger' | null;
-
-const HEROES: [RegExp, Hero][] = [
-  [/\bapp\b|phone|order ahead|mobile|scan|notification|reward|points|deal on/i, 'phone'],
-  [/drive|car\b|commute|truck|parking|road/i, 'car'],
-  [/family|kids|table|dinner|share|friends|together|group/i, 'table'],
-  [/queue|line\b|wait|crowd|counter|cashier/i, 'queue'],
-  [/desk|office|laptop|work|shift|meeting/i, 'laptop'],
-];
-const BACKS: [RegExp, Back][] = [
-  [/clock|minute|quick|fast|lunch break|time|hour/i, 'clock'],
-  [/price|\$|value|cheap|budget|menu|deal|cost|afford/i, 'menu'],
-];
-const PROPS: [RegExp, Exclude<Prop, null>][] = [
-  [/football|match|game|five-a-side|team|sport|soccer/i, 'ball'],
-  [/fries/i, 'fries'],
-  [/coffee|drink|cup|soda|shake|coke|latte/i, 'cup'],
-  [/bag|delivery|takeaway|takeout|to go/i, 'bag'],
-  [/burger|meal|food|bite|mac\b|nugget|sandwich/i, 'burger'],
-];
-
-/** The scene for an idea, from its words. Exported for tests and the download. */
-const FOODISH = new Set(['food', 'drinks', 'coffee']);
-
-export function sceneFor(text: string, category = 'food'): { hero: Hero; back: Back; prop: Prop } {
-  const food = FOODISH.has(category);
-  // Food brands default to a meal; everyone else to their own product on a plinth.
-  let hero = HEROES.find(([re]) => re.test(text))?.[1] ?? (category === 'food' ? 'burger' : 'product');
-  if (!food && hero === 'queue') hero = 'product';
-  const back = BACKS.find(([re]) => re.test(text))?.[1] ?? (hero === 'queue' ? 'menu' : 'temple');
-  let prop: Prop = PROPS.find(([re]) => re.test(text))?.[1] ?? (food ? 'fries' : null);
-  if (!food && (prop === 'fries' || prop === 'burger' || prop === 'cup')) prop = null;
-  if (category === 'drinks' || category === 'coffee') prop = prop === 'fries' ? 'cup' : prop;
-  if (hero === 'burger' && prop === 'burger') prop = 'cup';
-  if (hero === 'table') prop = null;
-  return { hero, back: !food && back === 'menu' ? 'temple' : back, prop };
-}
-
-/** The brand's own product on a hatched plinth, by what it sells. */
-function Product({ p, category }: { p: Plate; category: string }) {
-  return (
-    <g stroke={p.ink} strokeWidth="1.3">
-      <rect x="130" y="380" width="140" height="70" fill={p.f('dm')} />
-      <rect x="120" y="370" width="160" height="12" fill={p.paper} />
-      {category === 'tech' ? (
-        // A sleek device: a ring head on a slim handle, like a hair dryer or fan.
-        <g>
-          <rect x="190" y="262" width="22" height="108" rx="10" fill={p.brand} />
-          <circle cx="201" cy="232" r="46" fill={p.paper} />
-          <circle cx="201" cy="232" r="46" fill={p.f('hl')} />
-          <circle cx="201" cy="232" r="26" fill={p.second} />
-          <circle cx="201" cy="232" r="14" fill={p.paper} />
-          <path d="M191 300 h22" />
-        </g>
-      ) : category === 'drinks' || category === 'coffee' ? (
-        <g>
-          <path d="M175 240 q0 -14 26 -14 q26 0 26 14 v122 q0 8 -26 8 q-26 0 -26 -8 z" fill={p.brand} />
-          <rect x="175" y="280" width="52" height="34" fill={p.paper} />
-          <path d="M180 297 q21 -10 42 0" stroke={p.brand} strokeWidth="3" fill="none" />
-        </g>
-      ) : category === 'beauty' ? (
-        <g>
-          <rect x="180" y="270" width="44" height="100" rx="8" fill={p.second} />
-          <rect x="180" y="270" width="44" height="100" rx="8" fill={p.f('hl')} />
-          <rect x="190" y="244" width="24" height="26" fill={p.brand} />
-          <rect x="196" y="214" width="12" height="30" rx="6" fill={p.paper} />
-        </g>
+      <rect x="0" y="0" width="400" height="500" fill={p.tint} />
+      <Ink>
+        <rect x="40" y="48" width="120" height="86" rx="4" fill="#fffdf8" />
+        <path d="M100 48 V134 M40 90 H160" />
+        <path d="M250 130 q0 -30 30 -48 q30 18 30 48 Z" fill="#a9c28a" />
+        <path d="M280 130 V150 M262 150 H298" />
+      </Ink>
+      <Ink>
+        <path d="M18 400 Q24 268 96 262 Q168 268 174 400 Z" fill={p.brand} />
+        <path d="M144 400 Q150 240 208 236 Q266 240 272 400 Z" fill={p.second} />
+        <path d="M232 400 Q238 268 308 262 Q378 268 384 400 Z" fill={soften(p.brand, 0.45)} />
+      </Ink>
+      <Head x={96} y={214} hair="#2c2019" />
+      <Head x={208} y={186} hair="#5a3b22" tone="#d9a77e" />
+      <Head x={308} y={214} hair="#1c1512" tone="#a56f47" />
+      <Ink>
+        <path d="M-10 372 L410 372 L410 500 L-10 500 Z" fill="#d9b98e" />
+        <path d="M-10 396 H410" />
+      </Ink>
+      {food ? (
+        <>
+          <Burger p={p} x={120} y={352} s={0.62} />
+          <Fries p={p} x={222} y={344} s={0.72} />
+          <Cup p={p} x={312} y={342} s={0.68} />
+        </>
       ) : (
-        // A branded box or shopping bag for everything else.
-        <g>
-          <path d="M160 290 h82 l8 80 h-98 z" fill={p.brand} />
-          <path d="M183 290 q0 -34 18 -34 q18 0 18 34" fill="none" strokeWidth="3" />
-          <rect x="176" y="318" width="50" height="22" fill={p.paper} />
-        </g>
+        <>
+          <HeroProduct p={p} category={category} text={text} x={200} y={category === 'tech' ? 320 : 340} s={0.34} />
+          <Ink>
+            <rect x="60" y="346" width="70" height="20" rx="3" fill="#fffdf8" />
+            <rect x="282" y="340" width="28" height="44" rx="6" fill={INK} />
+          </Ink>
+        </>
       )}
     </g>
   );
+}
+
+/** A drive-thru window: the bag handed over from the hatch. */
+function DriveThru({ p, category, text }: SceneProps) {
+  return (
+    <g>
+      <rect x="0" y="0" width="400" height="500" fill={p.tint} />
+      <Ink>
+        <rect x="-10" y="40" width="420" height="52" fill={p.brand} />
+        <path d="M-10 92 L410 92 L410 360 L-10 360 Z" fill="#fffdf8" />
+        <rect x="46" y="124" width="210" height="150" rx="6" fill={soften(p.second, 0.25)} />
+        <path d="M46 274 H256" strokeWidth="9" />
+        <rect x="290" y="130" width="74" height="110" rx="4" fill={p.tint} />
+        <path d="M304 156 H350 M304 180 H350 M304 204 H336" />
+        <path d="M-10 360 H410 V500 H-10 Z" fill="#c8c2b6" />
+        <path d="M0 430 H70 M120 430 H190 M240 430 H310 M360 430 H410" strokeWidth="5" stroke="#fffdf8" />
+        <path d="M126 274 L126 234 Q128 212 150 212 L174 214 Q182 218 180 228 L180 274 Z" fill={SKIN} />
+      </Ink>
+      <Head x={150} y={174} r={27} hair="#2c2019" />
+      <Ink>
+        <path d="M124 208 Q150 222 176 208 L186 262 L114 262 Z" fill={p.brand} />
+      </Ink>
+      {category === 'food' || category === 'drinks' || category === 'coffee' ? (
+        <g>
+          <Ink>
+            <path d="M172 276 L240 276 L250 360 L164 360 Z" fill="#c79a66" />
+            <path d="M172 276 L240 276 L236 296 L176 296 Z" fill="#b3844f" />
+          </Ink>
+          <Fries p={p} x={206} y={262} s={0.5} />
+        </g>
+      ) : (
+        <HeroProduct p={p} category={category} text={text} x={210} y={330} s={0.4} />
+      )}
+    </g>
+  );
+}
+
+/** A desk: laptop open, lunch or the product beside it. */
+function Desk({ p, category, text }: SceneProps) {
+  const food = category === 'food' || category === 'drinks' || category === 'coffee';
+  return (
+    <g>
+      <rect x="0" y="0" width="400" height="500" fill={p.tint} />
+      <Ink>
+        <circle cx="320" cy="92" r="42" fill="#fffdf8" />
+        <path d="M320 60 V92 L344 104" />
+        <rect x="40" y="56" width="108" height="78" rx="3" fill="#fffdf8" />
+        <path d="M58 82 H128 M58 104 H110" />
+        <path d="M-10 356 H410 V500 H-10 Z" fill="#dfc7a2" />
+        <path d="M-10 380 H410" />
+        <rect x="72" y="176" width="224" height="150" rx="10" fill={INK} />
+        <rect x="84" y="188" width="200" height="126" rx="4" fill="#fffdf8" />
+        <path d="M104 216 H220 M104 240 H262 M104 264 H200" />
+        <rect x="104" y="280" width="60" height="16" rx="4" fill={p.brand} />
+        <path d="M46 326 H322 L344 358 H24 Z" fill="#d7dade" />
+      </Ink>
+      {food ? (
+        <>
+          <Burger p={p} x={292} y={396} s={0.72} />
+          <Cup p={p} x={70} y={400} s={0.62} />
+        </>
+      ) : (
+        <HeroProduct p={p} category={category} text={text} x={330} y={category === 'tech' ? 300 : 380} s={0.4} />
+      )}
+    </g>
+  );
+}
+
+/** At the counter: the menu board above, people waiting in line. */
+function Counter({ p, category, text }: SceneProps) {
+  const food = category === 'food' || category === 'drinks' || category === 'coffee';
+  return (
+    <g>
+      <rect x="0" y="0" width="400" height="500" fill={p.tint} />
+      <Ink>
+        <rect x="46" y="36" width="308" height="104" rx="6" fill={p.brand} />
+        <rect x="66" y="56" width="78" height="42" rx="4" fill="#fffdf8" />
+        <rect x="160" y="56" width="78" height="42" rx="4" fill="#fffdf8" />
+        <rect x="254" y="56" width="78" height="42" rx="4" fill="#fffdf8" />
+        <path d="M72 114 H134 M168 114 H230 M262 114 H324" stroke="#fffdf8" />
+        <path d="M-10 262 H410 V340 H-10 Z" fill="#fffdf8" />
+        <path d="M-10 340 H410 V500 H-10 Z" fill="#e6dccb" />
+      </Ink>
+      <Head x={212} y={196} r={26} hair="#2c2019" tone="#d9a77e" />
+      <Ink>
+        <path d="M172 262 Q176 226 212 224 Q248 226 252 262 Z" fill={p.second} />
+      </Ink>
+      {food ? <Fries p={p} x={306} y={224} s={0.72} /> : <HeroProduct p={p} category={category} text={text} x={306} y={category === 'tech' ? 228 : 216} s={0.28} />}
+      <Ink>
+        <path d="M30 500 Q34 392 92 386 Q150 392 154 500 Z" fill={soften(p.brand, 0.55)} />
+        <path d="M190 500 Q194 410 246 404 Q298 410 302 500 Z" fill={p.brand} />
+      </Ink>
+      <Head x={92} y={350} r={36} hair="#5a3b22" />
+      <Head x={246} y={372} r={32} hair="#1c1512" tone="#a56f47" />
+    </g>
+  );
+}
+
+/** The product alone, large, on a simple surface. */
+function Still({ p, category, text, drink, ball, bag }: SceneProps & { drink: boolean; ball: boolean; bag: boolean }) {
+  const food = category === 'food';
+  return (
+    <g>
+      <rect x="0" y="0" width="400" height="500" fill={p.tint} />
+      <circle cx="200" cy="220" r="150" fill={soften(p.second, 0.32)} />
+      <path d="M-10 384 H410 V500 H-10 Z" fill={soften(p.brand, 0.16)} />
+      <path d="M-10 384 H410" stroke={INK} strokeWidth="2.6" />
+      {food ? (
+        <>
+          <Burger p={p} x={176} y={320} s={1.56} />
+          {drink ? <Cup p={p} x={330} y={330} s={1.05} /> : <Fries p={p} x={332} y={332} s={1.05} />}
+        </>
+      ) : (
+        <HeroProduct p={p} category={category} text={text} x={200} y={category === 'tech' ? 244 : 290} s={category === 'tech' ? 0.9 : 1.2} />
+      )}
+      {ball ? (
+        <Ink>
+          <circle cx="60" cy="390" r="36" fill="#fffdf8" />
+          <path d="M60 372 L76 384 L70 402 L50 402 L44 384 Z" fill={INK} />
+        </Ink>
+      ) : null}
+      {bag && food ? <ShoppingBag p={p} x={56} y={330} s={0.5} /> : null}
+    </g>
+  );
+}
+
+interface SceneProps {
+  p: Plate;
+  category: string;
+  text: string;
+}
+
+type Hero = 'phone' | 'car' | 'table' | 'queue' | 'desk' | 'window' | 'still';
+
+const HEROES: [RegExp, Hero][] = [
+  [/drive[- ]?thr|window|pull(s|ed)? up/i, 'window'],
+  [/\b(in|on|through|open|from) the app\b|\bapp deal|phone|order ahead|notification|screen|scan\b/i, 'phone'],
+  [/\bcar\b|commute|truck|parking|\bvan\b|steering|road|front seat/i, 'car'],
+  [/family|kids|table|dinner|friends|together|group|team|colleagues/i, 'table'],
+  [/queue|\bline\b|counter|cashier|menu board|\bmenu\b/i, 'queue'],
+  [/desk|office|laptop|meeting|shift|\bwork\b/i, 'desk'],
+];
+
+/** The scene for an idea, from its words and what the brand sells. */
+export function sceneFor(text: string): Hero {
+  return HEROES.find(([re]) => re.test(text))?.[1] ?? 'still';
 }
 
 export interface IdeaArtProps {
@@ -420,45 +453,28 @@ export interface IdeaArtProps {
   title?: string;
 }
 
-/** An engraved plate of the idea's scene, 4:5, in the brand's colours. */
+/** A sketch of the post's picture, 4:5, in the brand's colours. */
 export function IdeaArt({ text, category = 'food', brand, second, className, title }: IdeaArtProps) {
-  const uid = useId().replace(/:/g, '');
-  const id = (fill: Fill) => `${uid}-${fill}`;
-  const p: Plate = {
-    f: (fill) => `url(#${id(fill)})`,
-    ink: '#2a2118',
-    paper: '#f7f1e3',
-    brand: brand || '#1d3f6e',
-    second: second || '#e9c46a',
-  };
-  const { hero, back, prop } = sceneFor(text, category);
+  const main = brand || '#1d3f6e';
+  const p: Plate = { brand: main, second: second || '#e9c46a', tint: soften(main, 0.08) };
+  const props: SceneProps = { p, category, text };
+  const hero = sceneFor(text);
   return (
-    <svg viewBox="0 0 400 500" className={className} role="img" aria-label={title ?? 'Illustration of the idea'} xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <Hatches id={id} ink={p.ink} />
-      </defs>
-      <rect width="400" height="500" fill={p.paper} />
-      <Sky p={p} />
-      {back === 'temple' && hero !== 'car' ? <Temple p={p} /> : null}
-      <Floor p={p} />
-      {back === 'menu' ? <MenuBoard p={p} /> : null}
-      {back === 'clock' && hero !== 'car' ? <Clock p={p} /> : null}
-      {hero === 'queue' ? <Counter p={p} /> : null}
-      {hero === 'phone' ? <Phone p={p} /> : null}
-      {hero === 'car' ? <Car p={p} /> : null}
-      {hero === 'table' ? <Table p={p} food={FOODISH.has(category)} /> : null}
-      {hero === 'queue' ? <Queue p={p} /> : null}
-      {hero === 'laptop' ? <Laptop p={p} /> : null}
-      {hero === 'burger' ? <BurgerBox p={p} x={120} y={330} s={1.6} /> : null}
-      {hero === 'product' ? <Product p={p} category={category} /> : null}
-      {prop === 'fries' ? <FriesCarton p={p} x={300} y={370} s={0.95} /> : null}
-      {prop === 'cup' ? <Cup p={p} x={310} y={350} s={1} /> : null}
-      {prop === 'ball' ? <Ball p={p} /> : null}
-      {prop === 'bag' ? <Bag p={p} /> : null}
-      {prop === 'burger' && hero !== 'burger' ? <BurgerBox p={p} x={282} y={392} s={0.7} /> : null}
-      <Column p={p} x={0} w={26} />
-      <Column p={p} x={374} w={26} />
-      <rect x="0.5" y="0.5" width="399" height="499" fill="none" stroke={p.ink} strokeWidth="1" />
+    <svg viewBox="0 0 400 500" className={className} role="img" aria-label={title ?? 'Sketch of the post'} xmlns="http://www.w3.org/2000/svg">
+      {hero === 'phone' ? <PhoneDeal {...props} /> : null}
+      {hero === 'car' ? <InCar {...props} /> : null}
+      {hero === 'table' ? <Friends {...props} /> : null}
+      {hero === 'queue' ? <Counter {...props} /> : null}
+      {hero === 'desk' ? <Desk {...props} /> : null}
+      {hero === 'window' ? <DriveThru {...props} /> : null}
+      {hero === 'still' ? (
+        <Still
+          {...props}
+          drink={/coffee|drink|cup|soda|shake|coke|latte/i.test(text)}
+          ball={/football|match|five-a-side|sport|soccer/i.test(text)}
+          bag={/\bbag\b|delivery|takeaway|takeout|to go/i.test(text)}
+        />
+      ) : null}
     </svg>
   );
 }

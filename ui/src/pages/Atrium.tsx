@@ -121,22 +121,24 @@ function Door({
 /** The team: each agent as a card with what they have done so far. */
 function Team({ onGo, notes }: { onGo: (room: Room) => void; notes: Partial<Record<SceneKind, string>> }) {
   return (
-    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
       {ROOMS.map((room, i) => (
         <li key={room.id} className="room-enter min-w-0" style={{ animationDelay: `${i * 60}ms` } as CSSProperties}>
           <button
             type="button"
             onClick={() => onGo(room)}
             title={`Go to ${room.label}`}
-            className="group flex h-full w-full min-w-0 flex-col items-center gap-2 rounded-[16px] bg-paper-white px-3 pt-5 pb-4 text-center shadow-hairline transition-transform duration-300 hover:-translate-y-1"
+            className="group flex h-full w-full min-w-0 items-center gap-3 rounded-[14px] bg-paper-white/80 px-3 py-2.5 text-left shadow-hairline transition-transform duration-300 hover:-translate-y-0.5"
           >
-            <span className="agent-float" style={{ animationDelay: `${i * 0.4}s` }}>
-              <AgentSeal room={room} size={96} />
+            <span className="agent-float shrink-0" style={{ animationDelay: `${i * 0.4}s` }}>
+              <AgentSeal room={room} size={64} />
             </span>
-            <span className="mt-1 text-[16px] font-semibold text-ink-black">{room.agent}</span>
-            <span className="text-[13px] text-smoke">{room.id === 'atrium' ? 'Coordinator' : room.label}</span>
-            <span className="line-clamp-2 min-h-[2.6em] break-words text-[12px] leading-[1.3] text-graphite">
+            <span className="flex min-w-0 flex-col">
+              <span className="text-[15px] font-semibold text-ink-black">{room.agent}</span>
+              <span className="text-[12px] text-smoke">{room.id === 'atrium' ? 'Coordinator' : room.label}</span>
+              <span className="line-clamp-2 min-h-[2.6em] break-words text-[11.5px] leading-[1.3] text-graphite">
               {room.awake ? (notes[room.id] ?? ' ') : 'Still being built'}
+              </span>
             </span>
           </button>
         </li>
@@ -162,6 +164,8 @@ function useReturning(): boolean {
 /** The deck's headline: the recommended route, or its first finding. */
 function useHeadline(): string | null {
   const deck = useDeck().data;
+  const story = deck?.slides.find((s) => s.kind === 'story');
+  if (story) return story.title;
   const slide = deck?.slides.find((s) => s.kind === 'headline');
   if (!slide) return null;
   return slide.callout || ((slide.items ?? [])[0] as string | undefined) || null;
@@ -193,17 +197,15 @@ function Ready() {
     },
   ];
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-1.5">
       <span className="text-[13px] font-medium text-smoke">What’s ready</span>
-      <ul className="flex flex-col divide-y divide-ink-black/10 overflow-hidden rounded-[14px] bg-paper-white shadow-hairline">
+      <ul className="flex flex-col divide-y divide-ink-black/8">
         {rows.map((row) => (
           <li key={row.to}>
-            <Link to={row.to} className="group flex items-center gap-4 px-5 py-4 hover:bg-ash-mist/60">
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[16px] font-semibold text-ink-black">{row.title}</span>
-                <span className="truncate text-[14px] text-smoke">{row.note}</span>
-              </span>
-              <ArrowRight size={16} className="shrink-0 text-smoke transition-transform group-hover:translate-x-0.5 group-hover:text-ink-black" aria-hidden="true" />
+            <Link to={row.to} className="group flex items-baseline gap-3 py-2.5">
+              <span className="w-[104px] shrink-0 text-[15px] font-semibold text-ink-black">{row.title}</span>
+              <span className="min-w-0 flex-1 truncate text-[14px] text-smoke group-hover:text-ink-black">{row.note}</span>
+              <ArrowRight size={14} className="shrink-0 self-center text-smoke transition-transform group-hover:translate-x-0.5 group-hover:text-ink-black" aria-hidden="true" />
             </Link>
           </li>
         ))}
@@ -216,9 +218,11 @@ interface HeroProps {
   title: string;
   company: string | null;
   researching: boolean;
+  /** Status hasn't loaded yet: hold the space instead of showing the wrong hero. */
+  loading?: boolean;
 }
 
-function Hero({ title, company, researching }: HeroProps) {
+function Hero({ title, company, researching, loading = false }: HeroProps) {
   const returning = useReturning();
   const navigate = useNavigate();
   const [newCompany, setNewCompany] = useState(false);
@@ -261,11 +265,13 @@ function Hero({ title, company, researching }: HeroProps) {
       <div
         data-copy
         className={cn(
-          'relative grid grid-cols-1 gap-10 px-6 py-12 md:px-12 md:py-16',
+          'relative grid min-h-[480px] grid-cols-1 gap-10 px-6 py-12 md:px-12 md:py-16',
           studying && 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-end',
         )}
       >
-        {studying ? (
+        {loading ? (
+          <div className="min-h-[420px]" aria-busy="true" />
+        ) : studying ? (
           <>
             <div className="flex min-w-0 flex-col gap-6">
               <span data-rise className="inline-flex items-center gap-2 text-[14px] font-medium text-smoke">
@@ -282,15 +288,14 @@ function Hero({ title, company, researching }: HeroProps) {
                 <p data-rise className="max-w-[600px] text-[19px] leading-[1.45] text-graphite">
                   The team is on it. Each room fills in as its agent finishes.
                 </p>
-              ) : headline ? (
-                <div data-rise className="flex max-w-[640px] flex-col gap-2 border-l-2 pl-5" style={{ borderColor: accent ?? 'var(--color-gilt)' }}>
-                  <span className="text-[13px] font-medium text-smoke">The headline</span>
-                  <p className="text-[20px] leading-[1.4] text-ink-black md:text-[22px]">{headline}</p>
-                </div>
               ) : (
-                <p data-rise className="max-w-[600px] text-[19px] leading-[1.45] text-graphite">
-                  Research, customers and content for {title}, in one place.
-                </p>
+                // A fixed slot, so the hero doesn't jump when the deck arrives.
+                <div data-rise className="flex min-h-[92px] max-w-[640px] flex-col gap-2 border-l-2 pl-5" style={{ borderColor: accent ?? 'var(--color-gilt)' }}>
+                  <span className="text-[13px] font-medium text-smoke">{headline ? 'The headline' : 'In one place'}</span>
+                  <p className="line-clamp-2 text-[20px] leading-[1.4] text-ink-black md:text-[22px]">
+                    {headline ?? `Research, customers and content for ${title}.`}
+                  </p>
+                </div>
               )}
               <div data-rise className="flex flex-wrap items-center gap-3">
                 <button
@@ -422,7 +427,7 @@ export default function Atrium() {
 
   return (
     <PageShell bare>
-      <Hero title={title} company={company} researching={active?.job_status === 'running'} />
+      <Hero title={title} company={company} researching={active?.job_status === 'running'} loading={!status} />
 
       <section className="flex flex-col gap-4">
         <div className="flex items-baseline justify-between gap-4">

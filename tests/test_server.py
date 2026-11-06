@@ -1290,14 +1290,23 @@ def test_projects_start_switch_and_list(tmp_path: Path, monkeypatch: pytest.Monk
     assert status["company"] == "Glossier Inc"
     assert status["evidence"] == 0
 
+    assert "--market" not in argv  # no market chosen: Juno decides
+
     # Starting the same name again switches instead of starting twice.
     again = client.post("/api/projects", json={"company": "glossier inc"}).json()
     assert again["id"] == "glossier-inc" and len(launched) == 1
+
 
     assert client.post("/api/projects/proj/activate").json()["active"]
     assert client.get("/api/status").json()["company"] == "Acme"
     assert {r["id"] for r in client.get("/api/projects").json()} == {"proj", "glossier-inc"}
     assert client.post("/api/projects/nope/activate").status_code == 404
+
+    # A chosen market goes to the research job and the goal.
+    client.post("/api/projects", json={"company": "Nykaa", "market": " India "})
+    argv, _ = launched[-1]
+    assert argv[argv.index("--market") + 1] == "India"
+    assert argv[argv.index("--goal") + 1].endswith(", in India")
 
 
 def test_projects_reject_blank_company(tmp_path: Path) -> None:

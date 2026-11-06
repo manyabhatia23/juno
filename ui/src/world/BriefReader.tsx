@@ -1,14 +1,13 @@
-// The full brief, made readable: each main section sits beside a picture of
-// what it says. Headline numbers are pulled out of the text in code (with the
-// sentence they came from), competitors get the positioning map, customers get
-// the segments, the evidence sections fold away, and photos of the brand break
-// up the reading. Nothing here is written by a model; it rearranges the brief.
+// The full brief, made readable at any width: headline numbers are pulled out
+// of the text in code (with the sentence they came from), competitors get the
+// positioning map, customers get the top people, and the evidence sections fold
+// away. Nothing here is written by a model; it rearranges the brief.
 
 import { useMemo, type ReactNode } from 'react';
 import { Markdown } from '../components/ui';
 import { cn } from '../lib/cn';
-import type { Deck, DeckSlide, WebImage } from '../lib/api';
-import { BarChart } from './Deck';
+import type { Deck, DeckSlide } from '../lib/api';
+import { BarChart, useDeckColours } from './Deck';
 import { FrameworkSlide } from './DeckFrameworks';
 
 interface Section {
@@ -59,38 +58,28 @@ function figuresIn(text: string, limit = 4): Figure[] {
 
 function Figures({ figures }: { figures: Figure[] }) {
   return (
-    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
       {figures.map((f) => (
-        <li key={f.value + f.label} className="flex flex-col gap-1.5 rounded-[14px] bg-paper-white p-4 shadow-hairline">
-          <span className="font-display text-[34px] leading-none text-ink-black tabular-nums">{f.value}</span>
-          <span className="line-clamp-3 text-[13px] leading-[1.4] text-graphite">{f.label}</span>
+        <li key={f.value + f.label} className="flex min-w-0 flex-col gap-1.5 rounded-[14px] bg-paper-white p-4 shadow-hairline">
+          <span className="font-display text-[32px] leading-[1.05] break-words text-ink-black tabular-nums">{f.value}</span>
+          <span className="text-[14px] leading-[1.4] text-graphite">{f.label}</span>
         </li>
       ))}
     </ul>
   );
 }
 
-function Photo({ image }: { image: WebImage }) {
-  return (
-    <figure className="overflow-hidden rounded-[14px] bg-paper-white shadow-hairline">
-      <img src={image.url} alt={image.title ?? ''} loading="lazy" className="aspect-[4/3] w-full object-cover" />
-      <figcaption className="px-3 py-2 text-[11px] text-smoke">
-        <a href={image.source_url} target="_blank" rel="noreferrer" className="hover:underline">
-          {[image.creator, image.license].filter(Boolean).join(' · ') || new URL(image.source_url).hostname}
-        </a>
-      </figcaption>
-    </figure>
-  );
-}
-
-function Segments({ slide }: { slide: DeckSlide }) {
-  const items = (slide.items ?? []) as { name: string; need: string; personas: number }[];
+function People({ slide }: { slide: DeckSlide }) {
+  const items = ((slide.items ?? []) as { id: string; name: string; occupation?: string | null; quote?: string }[]).slice(0, 3);
   return (
     <ul className="flex flex-col gap-2.5">
-      {items.map((s) => (
-        <li key={s.name} className="rounded-[14px] bg-paper-white p-4 shadow-hairline">
-          <span className="text-[15px] font-semibold text-ink-black">{s.name}</span>
-          <p className="mt-1 text-[13px] italic leading-[1.4] text-smoke">{s.need}</p>
+      {items.map((p) => (
+        <li key={p.id} className="rounded-[14px] bg-paper-white p-4 shadow-hairline">
+          <span className="text-[15px] font-semibold text-ink-black">
+            {p.name.split(' ')[0]}
+            {p.occupation ? <span className="font-normal text-smoke">, {p.occupation}</span> : null}
+          </span>
+          {p.quote ? <p className="mt-1 text-[14px] leading-[1.4] text-graphite italic">“{p.quote}”</p> : null}
         </li>
       ))}
     </ul>
@@ -99,59 +88,47 @@ function Segments({ slide }: { slide: DeckSlide }) {
 
 function Visual({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-[11px] font-semibold tracking-[0.06em] text-smoke uppercase">{title}</span>
+    <div className="flex min-w-0 flex-col gap-2">
+      <span className="text-[13px] font-medium text-smoke">{title}</span>
       {children}
     </div>
   );
 }
 
+interface SectionVisual {
+  node: ReactNode;
+  /** Wide visuals (the map) sit under the text at full width, never squeezed beside it. */
+  wide?: boolean;
+}
+
 /** What to show beside a section, chosen from its heading and its text. */
-function useVisuals(sections: Section[], deck: Deck | undefined): Map<string, ReactNode> {
+function useVisuals(sections: Section[], deck: Deck | undefined): Map<string, SectionVisual> {
   return useMemo(() => {
-    const out = new Map<string, ReactNode>();
+    const out = new Map<string, SectionVisual>();
     const slides = deck?.slides ?? [];
-    const scatter = slides.find((s) => s.kind === 'scatter');
-    const segments = slides.find((s) => s.kind === 'segments');
+    const scatter = slides.find((s) => s.kind === 'scatter' && s.title === 'Where the brands sit');
+    const people = slides.find((s) => s.kind === 'people');
     const chart = slides.find((s) => s.kind === 'chart');
-    const cover = slides.find((s) => s.kind === 'title');
-    const portfolio = slides.find((s) => s.kind === 'portfolio');
-    const photos: WebImage[] = [
-      ...(cover?.image ? [cover.image] : []),
-      ...((portfolio?.products ?? [])
-        .filter((p) => p.image)
-        .map((p) => ({ url: p.image as string, title: p.name, source_url: p.source_url, creator: p.name, license: 'Wikimedia Commons' }))),
-    ];
-    let photo = 0;
+    let mapped = false;
     for (const [index, section] of sections.entries()) {
-      // The opening section's numbers are already "At a glance": show a picture.
-      if (index === 0 && photos.length) {
-        out.set(section.id, <Photo image={photos[0]} />);
-        photo = 1;
-        continue;
-      }
+      // The opening section's numbers are already "At a glance".
+      if (index === 0) continue;
       const t = section.title.toLowerCase();
       if (/evidence|sources|method|limitation/.test(t)) {
-        if (chart?.charts?.[0]) out.set(section.id, <Visual title="Where the evidence comes from"><BarChart spec={chart.charts[0]} /></Visual>);
+        if (chart?.charts?.[0]) out.set(section.id, { node: <Visual title="Where the evidence comes from"><BarChart spec={chart.charts[0]} /></Visual> });
         continue;
       }
-      if (/compet|satisf|position|rival|landscape/.test(t) && scatter) {
-        out.set(section.id, <Visual title={scatter.title}><div className="h-[300px]"><FrameworkSlide slide={scatter} /></div></Visual>);
+      if (/compet|position|rival|landscape/.test(t) && scatter && !mapped) {
+        mapped = true;
+        out.set(section.id, { wide: true, node: <Visual title={scatter.title}><FrameworkSlide slide={scatter} stacked /></Visual> });
         continue;
       }
-      if (/customer|segment|consumer|audience|who /.test(t) && segments) {
-        out.set(section.id, <Visual title="Who the customers are"><Segments slide={segments} /></Visual>);
+      if (/customer|segment|consumer|audience|who /.test(t) && people) {
+        out.set(section.id, { node: <Visual title="Who the customers are"><People slide={people} /></Visual> });
         continue;
       }
-      const figures = figuresIn(section.body);
-      if (figures.length >= 2) {
-        out.set(section.id, <Visual title="The numbers"><Figures figures={figures} /></Visual>);
-        continue;
-      }
-      if (photos.length) {
-        out.set(section.id, <Photo image={photos[photo % photos.length]} />);
-        photo += 1;
-      }
+      const figures = figuresIn(section.body, 3);
+      if (figures.length >= 2) out.set(section.id, { node: <Visual title="The numbers"><Figures figures={figures} /></Visual> });
     }
     return out;
   }, [sections, deck]);
@@ -163,25 +140,26 @@ export function BriefReader({ markdown, deck }: { markdown: string; deck: Deck |
   const { intro, sections } = useMemo(() => split(markdown), [markdown]);
   const visuals = useVisuals(sections, deck);
   const headline = useMemo(() => figuresIn(sections[0]?.body ?? intro, 4), [sections, intro]);
+  const colours = useDeckColours();
 
   return (
-    <div className="flex flex-col gap-12">
+    <div className="flex min-w-0 flex-col gap-10 break-words md:gap-12" style={colours}>
       {headline.length ? (
-        <section className="flex flex-col gap-3 rounded-[20px] bg-ash-mist p-6">
-          <span className="text-[11px] font-semibold tracking-[0.06em] text-smoke uppercase">At a glance</span>
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="flex flex-col gap-4 rounded-[20px] bg-paper-white p-5 shadow-hairline md:p-7">
+          <span className="text-[13px] font-medium text-smoke">At a glance</span>
+          <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
             {headline.map((f) => (
-              <li key={f.value + f.label} className="flex flex-col gap-1.5">
-                <span className="font-display text-[40px] leading-none text-ink-black tabular-nums">{f.value}</span>
-                <span className="line-clamp-3 text-[13px] leading-[1.4] text-graphite">{f.label}</span>
+              <li key={f.value + f.label} className="flex min-w-0 flex-col gap-1.5">
+                <span className="font-display text-[34px] leading-[1.05] break-words text-ink-black tabular-nums md:text-[40px]">{f.value}</span>
+                <span className="text-[14px] leading-[1.4] text-graphite">{f.label}</span>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <nav aria-label="Sections" className="hidden lg:block">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-[190px_minmax(0,1fr)]">
+        <nav aria-label="Sections" className="hidden min-w-0 lg:block">
           <ol className="sticky top-20 flex flex-col gap-1.5 border-l border-gilt pl-4 text-[13px]">
             {sections.map((s) => (
               <li key={s.id}>
@@ -192,18 +170,19 @@ export function BriefReader({ markdown, deck }: { markdown: string; deck: Deck |
             ))}
           </ol>
         </nav>
-        <div className="flex flex-col gap-14">
+        <div className="flex min-w-0 flex-col gap-12 md:gap-14">
           {intro ? <Markdown demoteHeadings>{intro}</Markdown> : null}
           {sections.map((s) => {
             const visual = visuals.get(s.id);
             const fold = FOLD_RE.test(s.title);
-            const body = <Markdown demoteHeadings className="max-w-none">{s.body}</Markdown>;
+            const body = <Markdown demoteHeadings className="max-w-none min-w-0 overflow-x-auto">{s.body}</Markdown>;
+            const side = visual && !visual.wide ? visual.node : null;
             return (
-              <section key={s.id} id={s.id} className="scroll-mt-24">
-                <h2 className="mb-4 font-display text-[28px] leading-[1.2] text-ink-black md:text-[32px]">{s.title}</h2>
-                <div className={cn('grid grid-cols-1 gap-8', visual ? 'xl:grid-cols-[minmax(0,1fr)_340px]' : null)}>
+              <section key={s.id} id={s.id} className="min-w-0 scroll-mt-24">
+                <h2 className="mb-4 font-display text-[26px] leading-[1.2] text-ink-black md:text-[32px]">{s.title}</h2>
+                <div className={cn('grid grid-cols-1 gap-8', side ? 'xl:grid-cols-[minmax(0,1fr)_300px]' : null)}>
                   {fold ? (
-                    <details className="group rounded-[14px] bg-paper-white px-5 py-3 shadow-hairline">
+                    <details className="group min-w-0 rounded-[14px] bg-paper-white px-5 py-3 shadow-hairline">
                       <summary className="cursor-pointer text-[14px] font-medium text-graphite">
                         Notes on the evidence <span className="text-smoke">(open to read)</span>
                       </summary>
@@ -212,8 +191,9 @@ export function BriefReader({ markdown, deck }: { markdown: string; deck: Deck |
                   ) : (
                     body
                   )}
-                  {visual ? <aside className="xl:sticky xl:top-20 xl:self-start">{visual}</aside> : null}
+                  {side ? <aside className="min-w-0 xl:self-start">{side}</aside> : null}
                 </div>
+                {visual?.wide ? <div className="mt-8 min-w-0">{visual.node}</div> : null}
               </section>
             );
           })}
