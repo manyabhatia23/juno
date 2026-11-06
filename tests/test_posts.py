@@ -54,6 +54,11 @@ def searches(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(posts, "pexels_images", lambda query, n=6: [])
     monkeypatch.setattr(posts, "page_image", lambda url: None)
     monkeypatch.setattr(posts, "brand_portfolio", lambda company: {})
+    monkeypatch.setattr(
+        posts,
+        "_official_photos",
+        lambda project_dir: [_photo("Dolphin in the rain", 1), _photo("Packed lunch box", 2)],
+    )
     posts._PORTFOLIOS.clear()
     return seen
 
@@ -174,9 +179,7 @@ def test_post_finds_photo_once_and_keeps_it(
     assert post["image_query"] == "packed lunch team"
     assert [r["evidence_id"] for r in post["references"]] == ["ev_ig"]
     assert post["searches"][0]["url"] == "https://www.instagram.com/explore/tags/lunchclub/"
-    calls = len(searches)
-    client.get(f"/api/posts/{cid}")
-    assert len(searches) == calls, "a stored photo is not searched again"
+    assert searches == [], "open photo libraries are searched only when the user asks"
 
     # The off-topic photo is dropped; Nora's drawing is always offered last.
     assert [c["title"] for c in post["candidates"]] == [
@@ -301,74 +304,47 @@ def test_concepts_carry_photo_words_and_hashtags() -> None:
     assert out[0]["hashtags"] == ["a"]
 
 
-def test_photos_must_show_the_brand_or_the_scene(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A warehouse never stands in for a burger queue; pages and products rank first."""
+def test_photos_come_from_the_brand_unless_the_user_searches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a search only the brand's own pictures are used; a warehouse never
+    stands in for a burger queue."""
+    searched: list[str] = []
 
     def library(query: str, n: int = 6, *, commercial: bool = False) -> list[dict[str, Any]]:
+        searched.append(query)
         return [
             {**_photo("Distribution centre warehouse", 1), "tags": ["warehouse", "shelves"]},
             {**_photo("McDonald's queue at lunch", 2), "license": "CC BY-NC 2.0"},
-            {**_photo("Fast food price board", 3), "tags": ["price", "queue"]},
         ]
 
     monkeypatch.setattr(posts, "find_images", library)
     monkeypatch.setattr(posts, "pexels_images", lambda query, n=6: [])
     monkeypatch.setattr(
         posts,
-        "page_image",
-        lambda url: {
-            "url": "https://news.example/og.jpg",
-            "source_url": url,
-            "provider": "web page",
-        },
+        "_official_photos",
+        lambda project_dir: [
+            {**_photo("Big Mac", 3), "provider": "product photo", "page_title": "Big Mac"}
+        ],
     )
-    monkeypatch.setattr(
-        posts,
-        "brand_portfolio",
-        lambda company: {
-            "products": [
-                {
-                    "name": "Big Mac",
-                    "description": "hamburger sold by McDonald's",
-                    "image": "https://commons.example/bigmac.jpg",
-                    "source_url": "https://www.wikidata.org/wiki/Q1",
-                }
-            ]
-        },
-    )
-    posts._PORTFOLIOS.clear()
-    rows = [
-        Evidence(
-            id="ev_n",
-            source_type="web",
-            url="https://news.example/queues",
-            title="McDonald's queues grow as prices rise",
-            text="Customers check the price before joining the queue.",
-        )
-    ]
     concept = {
         "hook": "30 minutes. Check the price first, then the queue.",
         "visual": "",
         "caption": "",
     }
-    found = posts.find_photos(concept, "McDonald's", evidence=rows)
-    titles = [c["title"] for c in found["candidates"]]
+    found = posts.find_photos(concept, "McDonald's")
+    assert [c["title"] for c in found["candidates"]] == ["Big Mac"]
+    assert searched == []
+    asked = posts.find_photos(concept, "McDonald's", "queue")
+    titles = [c["title"] for c in asked["candidates"]]
+    assert searched and "McDonald's queue at lunch" in titles
     assert "Distribution centre warehouse" not in titles
-    assert titles[0] == "McDonald's queues grow as prices rise"
-    assert found["candidates"][0]["license"] == "© news.example, credit the source"
-    assert "McDonald's queue at lunch" in titles and "Big Mac" in titles
-    assert "Fast food price board" in titles  # names two scene words
     # A person called McDonald is not the brand.
     assert posts.relevance({"title": "Paul McDonald at Design Day"}, {"mcdonalds"}, set()) == (
         False,
         0,
     )
     assert posts.brand_words("McDonald's") == {"mcdonalds"}
-
-    monkeypatch.setattr(posts, "find_images", lambda *a, **k: [_photo("Warehouse", 9)])
-    monkeypatch.setattr(posts, "brand_portfolio", lambda company: {})
-    posts._PORTFOLIOS.clear()
-    assert posts.find_photos(concept, "McDonald's")["candidates"] == []
 
 
 def test_old_picks_are_searched_again_unless_the_user_chose(

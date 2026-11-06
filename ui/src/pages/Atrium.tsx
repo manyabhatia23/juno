@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, DoorOpen, MessageCircle, Presentation } from 'lucide-react';
 import { PageShell } from '../components/ui';
@@ -20,7 +20,7 @@ import {
   ResearchProgress,
   useActiveProject,
 } from '../world/JunoDesk';
-import { gsap, Marquee, MOTION_OK, SplitTitle } from '../world/motion';
+import { gsap, Marquee, MOTION_OK, SplitTitle, useCorridor } from '../world/motion';
 import { ROOMS, type Room, type SceneKind } from '../world/rooms';
 import { openTeamChat } from '../lib/agentChat';
 import { Scene } from '../world/Scene';
@@ -118,7 +118,7 @@ function Door({
   );
 }
 
-/** The team: each agent as a card with what they have done so far. */
+/** The Team: each agent as a card with what they have done so far. */
 function Team({ onGo, notes }: { onGo: (room: Room) => void; notes: Partial<Record<SceneKind, string>> }) {
   return (
     <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
@@ -171,45 +171,47 @@ function useHeadline(): string | null {
   return slide.callout || ((slide.items ?? [])[0] as string | undefined) || null;
 }
 
-/** What is ready to use, each a way into its room, with one line of status. */
-function Ready() {
+/** A note pinned to the board: the latest real thing from one room. */
+function Note({ to, from, children, foot, tilt }: { to: string; from: string; children: ReactNode; foot: string; tilt: number }) {
+  return (
+    <Link
+      to={to}
+      style={{ '--tilt': `${tilt}deg` } as CSSProperties}
+      className="group relative flex rotate-[var(--tilt)] flex-col gap-1.5 rounded-[6px] bg-paper-white px-4 pt-4 pb-3 shadow-[0_6px_16px_rgba(60,45,20,0.14)] transition-transform duration-300 hover:rotate-0 hover:-translate-y-0.5"
+    >
+      <span className="absolute -top-1.5 left-1/2 h-3.5 w-3.5 -translate-x-1/2 rounded-full bg-signal-blue shadow-[0_2px_3px_rgba(0,0,0,0.3)] ring-2 ring-paper-white/70" aria-hidden="true" />
+      <span className="text-[12px] font-semibold text-smoke">{from}</span>
+      <span className="text-[16px] leading-[1.3] font-semibold text-ink-black">{children}</span>
+      <span className="flex items-center gap-1 text-[12.5px] text-smoke group-hover:text-ink-black">
+        {foot} <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+      </span>
+    </Link>
+  );
+}
+
+/** The notice board: what each room has pinned up most recently, in its own words. */
+function NoticeBoard() {
   const status = useStatus().data;
   const deck = useDeck().data;
   const concepts = useConcepts().data;
-  const slides = deck?.slides.length ?? 0;
+  const headline = useHeadline();
   const people = status?.personas.active ?? 0;
   const posts = concepts?.length ?? 0;
-  const rows: { to: string; title: string; note: string }[] = [
-    {
-      to: '/brief',
-      title: 'Presentation',
-      note: slides ? `${plural(slides, 'slide')}, from ${plural(status?.evidence ?? 0, 'source')}` : 'Being written',
-    },
-    {
-      to: '/personas',
-      title: 'Customers',
-      note: people ? `${plural(people, 'person', 'people')} ready to interview` : 'Arrive once the research lands',
-    },
-    {
-      to: '/scriptorium',
-      title: 'Posts',
-      note: posts ? `${plural(posts, 'post')} ready to download` : 'Drafted from what customers say',
-    },
-  ];
+  const newest = concepts?.[0]?.hook;
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-[13px] font-medium text-smoke">What’s ready</span>
-      <ul className="flex flex-col divide-y divide-ink-black/8">
-        {rows.map((row) => (
-          <li key={row.to}>
-            <Link to={row.to} className="group flex items-baseline gap-3 py-2.5">
-              <span className="w-[104px] shrink-0 text-[15px] font-semibold text-ink-black">{row.title}</span>
-              <span className="min-w-0 flex-1 truncate text-[14px] text-smoke group-hover:text-ink-black">{row.note}</span>
-              <ArrowRight size={14} className="shrink-0 self-center text-smoke transition-transform group-hover:translate-x-0.5 group-hover:text-ink-black" aria-hidden="true" />
-            </Link>
-          </li>
-        ))}
-      </ul>
+    <div className="force-light flex flex-col gap-4 rounded-[16px] bg-[#efe6d3] p-5 ring-1 ring-[#d9caa9]" aria-label="Notice board">
+      <span className="font-display text-[20px] text-ink-black">Notice Board</span>
+      <div className="flex flex-col gap-4">
+        <Note to="/brief" from="Athena pinned" tilt={-0.8} foot={deck?.slides.length ? `${plural(deck.slides.length, 'slide')} in the presentation` : 'The presentation'}>
+          {headline ?? 'The presentation is being written.'}
+        </Note>
+        <Note to="/personas" from="From the Agora" tilt={0.6} foot="Go talk to them">
+          {people ? `${plural(people, 'customer')} free to talk today.` : 'Customers arrive once the research lands.'}
+        </Note>
+        <Note to="/scriptorium" from="Nora’s latest idea" tilt={-0.4} foot={posts ? `${plural(posts, 'post idea')} to look through` : 'Nora’s room'}>
+          {newest ?? 'Nothing drafted yet. Ask Nora for a few ideas.'}
+        </Note>
+      </div>
     </div>
   );
 }
@@ -323,7 +325,7 @@ function Hero({ title, company, researching, loading = false }: HeroProps) {
               </div>
             </div>
             <div data-rise className="min-w-0">
-              <Ready />
+              <NoticeBoard />
             </div>
           </>
         ) : (
@@ -357,42 +359,6 @@ function Hero({ title, company, researching, loading = false }: HeroProps) {
       </div>
     </section>
   );
-}
-
-// On wide screens with a mouse, the doors line up as a corridor that slides
-// sideways while the section is held in place. Phones, tablets and reduced
-// motion get the plain grid: sideways scrolling is awkward there.
-function useCorridor() {
-  const section = useRef<HTMLElement>(null);
-  const track = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = section.current;
-    const row = track.current;
-    if (!el || !row) return undefined;
-    const mm = gsap.matchMedia();
-    mm.add(`${MOTION_OK} and (min-width: 1100px) and (pointer: fine)`, () => {
-      row.dataset.corridor = '';
-      const distance = () => Math.max(0, row.scrollWidth - row.clientWidth);
-      gsap.to(row, {
-        x: () => -distance(),
-        ease: 'none',
-        scrollTrigger: {
-          trigger: el,
-          start: 'top top+=70',
-          // Short hold: one screen of scrolling crosses the whole corridor.
-          end: () => `+=${Math.min(distance(), window.innerHeight)}`,
-          pin: true,
-          scrub: 0.8,
-          invalidateOnRefresh: true,
-        },
-      });
-      return () => {
-        delete row.dataset.corridor;
-      };
-    });
-    return () => mm.revert();
-  }, []);
-  return { section, track };
 }
 
 export default function Atrium() {
@@ -431,7 +397,7 @@ export default function Atrium() {
 
       <section className="flex flex-col gap-4">
         <div className="flex items-baseline justify-between gap-4">
-          <h2 className="font-display text-[26px] text-ink-black md:text-[30px]">The team</h2>
+          <h2 className="font-display text-[26px] text-ink-black md:text-[30px]">The Team</h2>
           <span className="text-[14px] text-smoke">Click anyone to go to their room</span>
         </div>
         <Team onGo={enter} notes={notes} />
@@ -471,7 +437,7 @@ export default function Atrium() {
           </span>
           <SplitTitle
             as="h2"
-            text="The rooms"
+            text="The Rooms"
             onScroll
             className="font-display text-[34px] text-ink-black"
           />

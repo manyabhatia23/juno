@@ -375,6 +375,25 @@ def _page_images(evidence: list[Any], brand: set[str], scene: set[str]) -> list[
     return out
 
 
+def _official_photos(project_dir: Path | None) -> list[dict[str, Any]]:
+    """Product pictures published on the company's own website."""
+    official = (_project_meta(project_dir).get("visuals") or {}).get("official") or {}
+    return [
+        {
+            "url": item["image"],
+            "thumbnail": item["image"],
+            "title": item["name"],
+            "page_title": item["name"],
+            "creator": None,
+            "license": None,
+            "source_url": item.get("source_url") or official.get("page") or item["image"],
+            "provider": "product photo",
+        }
+        for item in official.get("items") or []
+        if item.get("image")
+    ]
+
+
 def _product_photos(portfolio: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         {
@@ -447,33 +466,23 @@ def find_photos(
 ) -> dict[str, Any]:
     """Pictures that really show the brand or the scene; returns ``{"query", "candidates"}``.
 
-    Sources, best first: share images of the evidence pages about this post
-    (credited to the page), the brand's own product photos from Wikidata, open
-    library photos (Openverse) and Pexels when a key is set. A picture is kept
+    Sources: the pictures on the company's own website. Open libraries (Openverse,
+    Pexels with a key) are searched only when the user asks with ``query``. A picture is kept
     only when its title, tags or page name the brand, or name at least two of
     the scene's words; everything else is dropped, however good it looks.
     An empty list means the post gets Nora's illustration instead.
     """
     brand = brand_words(company)
     scene = scene_words(concept, query)
-    pool: list[dict[str, Any]] = []
-    if evidence:
-        pool += _page_images(evidence, brand, scene)
-    if company:
-        pool += _product_photos(_portfolio(company, project_dir))
+    # The brand's own website pictures; anything else only if the user searches.
+    pool: list[dict[str, Any]] = _official_photos(project_dir)
     said = f"{concept.get('hook', '')} {concept.get('caption', '')} {concept.get('visual', '')}"
     words = keywords(query, 4) if query else [w for w in keywords(said, 12) if w in scene][:4]
-    searches = list(
-        dict.fromkeys(
-            ([f"{company} {w}" for w in words[:3]] + [company] if company else [])
-            + ([query] if query else [" ".join(words[:2])] if words else [])
-        )
-    )
-    for q in searches:
-        if q.strip():
-            pool += find_images(q, _CANDIDATES * 2)
-    if query or words:
-        pool += pexels_images(query or " ".join(words[:3]))
+    if query:
+        for q in dict.fromkeys([f"{company} {w}" for w in words[:3]] + [query]):
+            if q.strip():
+                pool += find_images(q, _CANDIDATES * 2)
+        pool += pexels_images(query)
     scored: dict[str, tuple[float, dict[str, Any]]] = {}
     for image in pool:
         url = image.get("url")

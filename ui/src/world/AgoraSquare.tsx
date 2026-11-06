@@ -10,7 +10,7 @@
 // Active personas take the front groups; drafts sit further back, faded;
 // rejected and retired personas are not in the square.
 
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, createContext, useContext } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, createContext, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MessageCircle, Phone, Users } from 'lucide-react';
 import { cn } from '../lib/cn';
@@ -211,33 +211,75 @@ function useReducedMotion(): boolean {
 }
 
 const STYLE = `
-.ag-person { cursor: pointer; outline: none; }
-.ag-lift { transition: transform 220ms ease; }
-.ag-person:hover .ag-lift, .ag-person:focus-visible .ag-lift { transform: translateY(-3px); }
-.ag-halo { opacity: 0; transition: opacity 200ms ease; }
-.ag-person:hover .ag-halo, .ag-person:focus-visible .ag-halo, .ag-person[aria-pressed='true'] .ag-halo { opacity: 1; }
-.ag-stage { transform-origin: 0 0; }
-.ag-pin { transition: left 650ms cubic-bezier(.22,.8,.24,1), top 650ms cubic-bezier(.22,.8,.24,1), opacity 200ms ease; }
+.ag-person, .ag-person * { cursor: pointer; outline: none !important; }
+.ag-person { transition: opacity 420ms ease, filter 420ms ease; }
+.ag-person:hover:not(.ag-away), .ag-person:focus-visible:not(.ag-away) { filter: drop-shadow(0 0 7px rgba(255, 226, 160, 0.95)) brightness(1.04); }
+.ag-away { opacity: 0.42; filter: blur(1.6px) saturate(0.75); }
+.ag-away:hover { opacity: 0.8; filter: none; }
+.ag-pool { opacity: 0; transition: opacity 420ms ease; }
+.ag-person[aria-pressed='true'] .ag-pool { opacity: 1; }
+.ag-body { transition: transform 420ms ease; }
+.ag-listen .ag-body { transform: rotate(calc(var(--lean) * 0.8)); }
+.ag-pin { transition: left 620ms cubic-bezier(.22,.8,.24,1), top 620ms cubic-bezier(.22,.8,.24,1), opacity 200ms ease; }
 @media (prefers-reduced-motion: no-preference) {
-  .ag-stage { transition: transform 650ms cubic-bezier(.22,.8,.24,1); }
+  .ag-speak .ag-body { animation: ag-talk 1.5s ease-in-out infinite; }
   .ag-bubble { animation: ag-pop 260ms ease-out both; }
+  .ag-panel { animation: ag-panel 420ms cubic-bezier(.22,.8,.24,1) both; }
 }
+@keyframes ag-talk { 0%, 100% { transform: rotate(0deg); } 30% { transform: rotate(var(--lean)); } 60% { transform: rotate(calc(var(--lean) * 0.25)); } 80% { transform: rotate(calc(var(--lean) * 0.8)); } }
 @keyframes ag-pop { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
+@keyframes ag-panel { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
 `;
 
-/** Where the camera is: zoom ``z`` and offset (fractions of the frame). */
+/** What the camera sees: a window onto the scene, in scene units. */
 interface View {
-  z: number;
-  tx: number;
-  ty: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
-const WIDE: View = { z: 1, tx: 0, ty: 0 };
+const WIDE: View = { x: 0, y: 0, w: W, h: H };
 
-/** A point in scene units, as a percentage of the frame under ``view``. */
-function onScreen(view: View, x: number, y: number, minTop = 0): { left: string; top: string } {
-  const top = `${((y / H) * view.z + view.ty) * 100}%`;
-  return { left: `${((x / W) * view.z + view.tx) * 100}%`, top: minTop ? `max(${top}, ${minTop}px)` : top };
+/** Where a scene point lands in the stage, in pixels. */
+function onStage(view: View, stage: { w: number; h: number }, x: number, y: number): { x: number; y: number } {
+  const scale = Math.max(stage.w / view.w, stage.h / view.h);
+  return {
+    x: (x - view.x) * scale + (stage.w - view.w * scale) / 2,
+    y: (y - view.y) * scale + (stage.h - view.h * scale) / 2,
+  };
+}
+
+/** Glides the camera to ``target``; everything drawn stays crisp at any zoom. */
+function useCamera(target: View, reduced: boolean): View {
+  const [view, setView] = useState(target);
+  const now = useRef(target);
+  useEffect(() => {
+    const from = now.current;
+    if (reduced) {
+      now.current = target;
+      setView(target);
+      return undefined;
+    }
+    let frame = 0;
+    const start = performance.now();
+    const tick = (time: number) => {
+      const t = Math.min(1, (time - start) / 620);
+      const eased = 1 - (1 - t) ** 3;
+      const next = {
+        x: from.x + (target.x - from.x) * eased,
+        y: from.y + (target.y - from.y) * eased,
+        w: from.w + (target.w - from.w) * eased,
+        h: from.h + (target.h - from.h) * eased,
+      };
+      now.current = next;
+      setView(next);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [target, reduced]);
+  return view;
 }
 
 function hipOf(spot: Spot): number {
@@ -254,19 +296,37 @@ function tableOf(placed: Placed, seated: Placed[]): Placed[] {
   return partner ? [placed, partner].sort((a, b) => a.spot.x - b.spot.x) : [placed];
 }
 
-/** Move in on a table, leaving the right third of the frame for the panel. */
-function viewFor(table: Placed[]): View {
-  const z = table.length > 1 ? 1.75 : 1.85;
-  const cx = table.reduce((sum, p) => sum + p.spot.x + (p.spot.kind === 'stand' ? 0 : (p.spot.turn < 0 ? -14 : 14) * p.spot.scale), 0) / table.length;
-  const cy = table.reduce((sum, p) => sum + hipOf(p.spot) - 30 * p.spot.scale, 0) / table.length;
-  const clamp = (v: number) => Math.min(0, Math.max(1 - z, v));
-  return { z, tx: clamp(0.33 - (cx / W) * z), ty: clamp(0.55 - (cy / H) * z) };
+function feetOf(spot: Spot): number {
+  return hipOf(spot) + (spot.kind === 'stand' ? 92 : 62) * spot.scale;
+}
+
+/** Frame a table in the stage, with headroom for what they say, wherever they sit. */
+function viewFor(table: Placed[], stage: { w: number; h: number }): View {
+  const left = Math.min(...table.map((p) => p.spot.x - 74 * p.spot.scale));
+  const right = Math.max(...table.map((p) => p.spot.x + 74 * p.spot.scale));
+  const top = Math.min(...table.map((p) => headTop(p.spot))) - 86;
+  const bottom = Math.max(...table.map((p) => feetOf(p.spot))) + 10;
+  const aspect = stage.w && stage.h ? stage.w / stage.h : 1.2;
+  const needW = right - left + 50;
+  const needH = bottom - top;
+  const w = Math.min(W, Math.max(needW, needH * aspect));
+  const h = w / aspect;
+  const inside = (value: number, room: number) => (room <= 0 ? room / 2 : Math.min(room, Math.max(0, value)));
+  return {
+    x: inside((left + right) / 2 - w / 2, W - w),
+    y: inside((top + bottom) / 2 - h / 2, H - h),
+    w,
+    h,
+  };
 }
 
 function Person({
   placed,
   category,
   selected,
+  speaking,
+  listening,
+  away,
   motion,
   onOpen,
   onHover,
@@ -274,6 +334,9 @@ function Person({
   placed: Placed;
   category: Category;
   selected: boolean;
+  speaking: boolean;
+  listening: boolean;
+  away: boolean;
   motion: boolean;
   onOpen: () => void;
   onHover: (on: boolean) => void;
@@ -293,7 +356,8 @@ function Person({
   return (
     <g
       transform={`translate(${spot.x} ${hipY}) scale(${spot.scale})`}
-      className="ag-person"
+      className={cn('ag-person', speaking && 'ag-speak', listening && 'ag-listen', away && 'ag-away')}
+      style={{ '--lean': `${spot.turn < 0 ? -1.5 : 1.5}deg` } as CSSProperties}
       role="button"
       tabIndex={0}
       aria-label={`${label}${look.interests.length ? `, into ${look.interests.join(' and ')}` : ''}. Open to talk${persona.status === 'active' ? ' or call' : ''}.`}
@@ -306,9 +370,9 @@ function Person({
       onBlur={() => onHover(false)}
       opacity={persona.status === 'draft' ? 0.6 : 1}
     >
-      <ellipse className="ag-halo" cx={standing ? 0 : (spot.turn < 0 ? -12 : 12)} cy={standing ? 86 : 53} rx={standing ? 26 : 38} ry="6" fill="none" stroke="var(--color-signal-blue)" strokeWidth="1.8" />
+      <ellipse className="ag-pool" cx={standing ? 0 : (spot.turn < 0 ? -12 : 12)} cy={standing ? 88 : 56} rx={standing ? 40 : 56} ry="9" fill="#fff0c4" />
       <rect x={standing ? -34 : spot.turn < 0 ? -56 : -36} y="-106" width={standing ? 68 : 92} height={standing ? 196 : 164} fill="transparent" />
-      <g className="ag-lift">
+      <g className="ag-body">
         {standing ? (
           <HumanStanding look={look} turn={spot.turn} motion={motion} begin={begin} />
         ) : (
@@ -332,14 +396,17 @@ function useLook(persona: PersonaSummary, category: Category): HumanLook {
   );
 }
 
+type At = (x: number, y: number) => { x: number; y: number };
+
 /** Hover: a thought in their own words, and who they are. */
-function Thought({ placed, view }: { placed: Placed; view: View }) {
+function Thought({ placed, at, stageWidth }: { placed: Placed; at: At; stageWidth: number }) {
   const { persona, spot } = placed;
   const detail = usePersona(persona.id).data;
+  const point = at(spot.x, headTop(spot) - 16);
   return (
     <div
       className="ag-bubble pointer-events-none absolute z-10 w-[250px] -translate-x-1/2 -translate-y-full rounded-[14px] bg-white px-3.5 py-2.5 text-left shadow-[0_8px_24px_rgba(30,30,30,0.16)] ring-1 ring-black/10"
-      style={onScreen(view, spot.x, headTop(spot) - 16, 96)}
+      style={{ left: Math.min(stageWidth - 133, Math.max(133, point.x)), top: Math.max(96, point.y) }}
     >
       <p className="text-[13px] italic leading-[1.4] text-[#1c2a3f]">“{voiceOf(detail, persona, 120)}”</p>
       <p className="mt-1.5 text-[11.5px] font-medium text-[#5e6878]">
@@ -349,22 +416,25 @@ function Thought({ placed, view }: { placed: Placed; view: View }) {
   );
 }
 
-/** A line said aloud to a companion. */
-function Said({ placed, text, view }: { placed: Placed; text: string; view: View }) {
+/** A line said aloud to a companion, with a tail pointing at whoever is speaking. */
+function Said({ placed, text, at, stageWidth }: { placed: Placed; text: string; at: At; stageWidth: number }) {
   const { spot } = placed;
   const right = spot.turn < 0;
-  const pos = onScreen(view, spot.x + (right ? -10 : 10), headTop(spot) - 16, 64);
+  const point = at(spot.x + (right ? -6 : 6), headTop(spot) - 14);
+  const room = 290;
+  const left = right ? Math.min(stageWidth - 8, Math.max(room, point.x + 22)) : Math.min(stageWidth - room, Math.max(8, point.x - 22));
   return (
     <div
       key={text}
       className={cn(
-        'ag-bubble ag-pin pointer-events-none absolute z-10 max-w-[230px] -translate-y-full rounded-[14px] bg-white px-3 py-1.5 text-[12.5px] leading-[1.35] text-[#1c2a3f]',
-        'shadow-[0_4px_14px_rgba(0,0,0,0.12)] ring-1 ring-black/10',
-        right ? '-translate-x-full rounded-br-[4px]' : 'rounded-bl-[4px]',
+        'ag-bubble ag-pin pointer-events-none absolute z-10 w-max max-w-[280px] -translate-y-full rounded-[16px] bg-white px-3.5 py-2 text-[14px] leading-[1.35] text-[#1c2a3f]',
+        'shadow-[0_6px_18px_rgba(0,0,0,0.14)] ring-1 ring-black/8',
+        right && '-translate-x-full',
       )}
-      style={pos}
+      style={{ left, top: Math.max(74, point.y) }}
     >
       {text}
+      <span className={cn('absolute -bottom-1.5 h-3 w-3 rotate-45 bg-white', right ? 'right-5' : 'left-5')} aria-hidden="true" />
     </div>
   );
 }
@@ -393,7 +463,7 @@ function TablePanel({
       role="dialog"
       aria-label={`${persona.name}'s table`}
       data-agora-card
-      className="ag-bubble absolute top-3 right-3 bottom-3 z-20 flex w-[380px] flex-col overflow-y-auto rounded-[16px] bg-paper-white p-4 shadow-[0_16px_40px_rgba(0,0,0,0.2)] ring-1 ring-black/10"
+      className="ag-panel flex min-w-0 flex-col bg-paper-white p-5"
     >
       <button
         type="button"
@@ -437,7 +507,7 @@ function TablePanel({
           }
         />
       </div>
-      <div className="sticky -bottom-4 -mx-4 mt-4 flex flex-col gap-2 border-t border-black/10 bg-paper-white px-4 pt-3 pb-4">
+      <div className="mt-auto flex flex-col gap-2 pt-5">
       <div className="flex gap-2">
         <button
           type="button"
@@ -595,7 +665,22 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
 
   const focusPlaced = seated.find((s) => s.persona.id === focus);
   const table = focusPlaced ? tableOf(focusPlaced, seated) : [];
-  const view = focusPlaced ? viewFor(table) : WIDE;
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState({ w: 0, h: 0 });
+  const wideHeight = useRef(0);
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return undefined;
+    const measure = () => setStage({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [seated.length > 0]);
+  if (!focus && stage.h) wideHeight.current = stage.h;
+  const target = useMemo(() => (focusPlaced ? viewFor(table, stage) : WIDE), [focus, stage, seated]);
+  const view = useCamera(target, reduced);
+  const at: At = (x, y) => onStage(target, stage, x, y);
   const line = useConversations(seated, profiles, Boolean(group || (hover && !focus)), table.map((p) => p.persona.id));
 
   useEffect(() => {
@@ -634,42 +719,68 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
       {seated.map((placed) => (
         <ProfileSource key={placed.persona.id} id={placed.persona.id} onProfile={onProfile} />
       ))}
-      <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+      <div className={cn('@container', !focus && '-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0')}>
+        <style>{STYLE}</style>
         <div
-          className="force-light relative min-w-[760px] overflow-hidden rounded-[16px] ring-1 ring-black/10"
-          style={{ aspectRatio: `${W} / ${H}` }}
+          className={cn(
+            'force-light relative grid overflow-clip rounded-[16px] bg-paper-white ring-1 ring-black/10',
+            focus ? 'grid-cols-1 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(340px,1fr)]' : 'min-w-[760px] grid-cols-1',
+          )}
           onMouseDown={(event) => {
             const target = event.target as Element;
             if (focus && !target.closest('[data-agora-card]') && !target.closest('.ag-person')) setFocus(null);
           }}
         >
-          <style>{STYLE}</style>
+          {/* The scene stays in view beside the panel, however long the profile gets. */}
           <div
-            className="ag-stage absolute inset-0"
-            style={{ transform: `translate(${view.tx * 100}%, ${view.ty * 100}%) scale(${view.z})` }}
+            ref={stageRef}
+            className={cn('relative min-w-0 overflow-hidden', focus && 'aspect-[4/3] @3xl:sticky @3xl:top-20 @3xl:aspect-auto @3xl:self-start')}
+            style={focus ? { height: Math.max(420, Math.min(wideHeight.current || 520, 620)) } : { aspectRatio: `${W} / ${H}` }}
           >
-            <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full" role="group" aria-label="People in the square">
+            <svg
+              viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+              preserveAspectRatio="xMidYMid slice"
+              className="absolute inset-0 h-full w-full"
+              role="group"
+              aria-label="People in the square"
+            >
               <Backdrop />
               {/* Further back first, so nearer people overlap them. */}
               {[...seated]
                 .sort((a, b) => a.spot.y * a.spot.scale - b.spot.y * b.spot.scale)
-                .map((placed) => (
-                  <Person
-                    key={placed.persona.id}
-                    placed={placed}
-                    category={category}
-                    selected={focus === placed.persona.id}
-                    motion={!reduced}
-                    onOpen={() => setFocus(focus === placed.persona.id ? null : placed.persona.id)}
-                    onHover={(on) => setHover(on ? placed.persona.id : null)}
-                  />
-                ))}
+                .map((placed) => {
+                  const here = table.some((p) => p.persona.id === placed.persona.id);
+                  return (
+                    <Person
+                      key={placed.persona.id}
+                      placed={placed}
+                      category={category}
+                      selected={focus === placed.persona.id}
+                      speaking={line?.by === placed.persona.id}
+                      listening={Boolean(line) && line?.by !== placed.persona.id && (here || placed.spot.partner !== undefined && seated.find((p) => p.spot === SPOTS[placed.spot.partner!])?.persona.id === line?.by)}
+                      away={Boolean(focus) && !here}
+                      motion={!reduced}
+                      onOpen={() => setFocus(focus === placed.persona.id ? null : placed.persona.id)}
+                      onHover={(on) => setHover(on ? placed.persona.id : null)}
+                    />
+                  );
+                })}
             </svg>
+            {hoverPlaced ? <Thought placed={hoverPlaced} at={at} stageWidth={stage.w} /> : null}
+            {speaking && line && !hoverPlaced ? <Said placed={speaking} text={line.text} at={at} stageWidth={stage.w} /> : null}
+            {active > 1 && !focus ? (
+              <button
+                type="button"
+                onClick={() => setGroup([])}
+                className="absolute right-4 bottom-4 z-10 inline-flex items-center gap-2 rounded-full bg-paper-white/95 px-4 py-2 text-[13px] font-medium text-ink-black shadow-[0_6px_18px_rgba(0,0,0,0.15)] ring-1 ring-black/10 hover:bg-paper-white"
+              >
+                <Users size={14} aria-hidden="true" /> Gather a group and talk with them
+              </button>
+            ) : null}
           </div>
-          {hoverPlaced ? <Thought placed={hoverPlaced} view={view} /> : null}
-          {speaking && line && !hoverPlaced ? <Said placed={speaking} text={line.text} view={view} /> : null}
           {focusPlaced ? (
             <TablePanel
+              key={focusPlaced.persona.id}
               placed={focusPlaced}
               table={table}
               onPick={setFocus}
@@ -679,15 +790,6 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
                 setFocus(null);
               }}
             />
-          ) : null}
-          {active > 1 && !focus ? (
-            <button
-              type="button"
-              onClick={() => setGroup([])}
-              className="absolute right-4 bottom-4 z-10 inline-flex items-center gap-2 rounded-full bg-paper-white/95 px-4 py-2 text-[13px] font-medium text-ink-black shadow-[0_6px_18px_rgba(0,0,0,0.15)] ring-1 ring-black/10 hover:bg-paper-white"
-            >
-              <Users size={14} aria-hidden="true" /> Gather a group and talk with them
-            </button>
           ) : null}
         </div>
       </div>

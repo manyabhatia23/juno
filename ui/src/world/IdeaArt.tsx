@@ -1,8 +1,10 @@
 // A sketch of the post itself: what the photo would show, drawn in clean modern
 // line art on a soft tint of the brand, with the brand's colours on the things
-// that matter. The scene comes from the idea's words and what the brand sells:
-// a hand holding a burger in the car, a phone showing a deal, friends at a
-// table, a drive-thru window, lunch at a desk, a vacuum in a hallway.
+// that matter. The drawing follows the idea's own words. A hook told in beats
+// ("Thirty minutes. Check the price first. Then queue.") or across a week
+// ("Packed lunch Monday. Out with the team Thursday.") becomes a storyboard with
+// a frame per beat; otherwise one scene: teammates in kit at a table, a hand
+// holding a burger in the car, a phone showing a deal, a vacuum in a hallway.
 
 import type { ReactNode } from 'react';
 
@@ -203,7 +205,249 @@ function Head({ x, y, r = 30, hair, tone = SKIN }: { x: number; y: number; r?: n
   );
 }
 
-// ------------------------------------------------------------------- scenes
+// ------------------------------------------------------------- story frames
+// Small drawings, centred on (0, 0) and about 100 wide, one per beat of a post.
+
+function Lunchbox({ p }: { p: Plate }) {
+  return (
+    <Ink>
+      <path d="M-20 -46 Q-20 -64 0 -64 Q20 -64 20 -46" />
+      <rect x="-50" y="-46" width="100" height="84" rx="10" fill={p.second} />
+      <rect x="-40" y="-34" width="48" height="60" rx="5" fill="#fffdf8" />
+      <path d="M-34 -8 Q-16 -26 2 -8 L2 2 L-34 2 Z" fill="#eebc72" />
+      <path d="M-34 8 H2" />
+      <circle cx="28" cy="-12" r="12" fill="#c8483a" />
+      <path d="M28 -24 q2 -7 8 -8" />
+      <rect x="16" y="8" width="24" height="16" rx="4" fill="#8fb85a" />
+    </Ink>
+  );
+}
+
+function ClockFace({ p, minutes }: { p: Plate; minutes: number | null }) {
+  return (
+    <g>
+      <Ink>
+        <circle cx="0" cy="-16" r="50" fill="#fffdf8" />
+        <circle cx="0" cy="-16" r="50" stroke={p.brand} strokeWidth="6" />
+        {[0, 90, 180, 270].map((deg) => (
+          <path key={deg} d="M0 -56 V-48" transform={`rotate(${deg} 0 -16)`} />
+        ))}
+        <path d="M0 -16 V-48" strokeWidth="3.5" />
+        <path d="M0 -16 L0 22" strokeWidth="3.5" stroke={p.brand} />
+        <circle cx="0" cy="-16" r="3.5" fill={INK} />
+      </Ink>
+      {minutes ? (
+        <text x="0" y="62" textAnchor="middle" fontSize="24" fontWeight="700" fill={INK} fontFamily="inherit">
+          {minutes} min
+        </text>
+      ) : null}
+    </g>
+  );
+}
+
+function PricePhone({ p }: { p: Plate }) {
+  return (
+    <Ink>
+      <rect x="-36" y="-70" width="72" height="136" rx="11" fill="#2b2622" />
+      <rect x="-30" y="-60" width="60" height="116" rx="5" fill="#fffdf8" />
+      <path d="M-22 -46 H22 M-22 -32 H12" stroke="#b9b0a4" />
+      <path d="M-22 -14 H22" />
+      <rect x="-22" y="-6" width="44" height="36" rx="6" fill={p.brand} />
+      <path d="M0 2 V22 M7 6 Q0 1 -6 6 Q-8 11 0 12 Q8 13 6 18 Q0 23 -7 18" stroke="#fffdf8" strokeWidth="2.4" />
+      <path d="M-16 42 l6 6 l10 -11" stroke={p.brand} strokeWidth="3.5" />
+    </Ink>
+  );
+}
+
+function QueueLine({ p }: { p: Plate }) {
+  return (
+    <g>
+      <Ink>
+        <rect x="-52" y="-74" width="104" height="30" rx="4" fill={p.brand} />
+        <path d="M-42 -59 H-16 M-8 -59 H16 M24 -59 H42" stroke="#fffdf8" />
+        <path d="M-56 -30 H56 V-14 H-56 Z" fill="#fffdf8" />
+        <path d="M-40 66 Q-40 34 -22 32 Q-4 34 -4 66 Z" fill={soften(p.brand, 0.55)} />
+        <path d="M-4 66 Q-4 16 14 14 Q32 16 32 66 Z" fill={p.second} />
+        <path d="M18 66 Q18 40 34 38 Q50 40 50 66 Z" fill={p.brand} />
+      </Ink>
+      <Head x={-22} y={14} r={15} hair="#5a3b22" />
+      <Head x={14} y={-4} r={15} hair="#1c1512" tone="#a56f47" />
+      <Head x={34} y={22} r={14} hair="#2c2019" tone="#d9a77e" />
+    </g>
+  );
+}
+
+function TeamMeal({ p }: { p: Plate }) {
+  return (
+    <g>
+      <Ink>
+        <path d="M-58 22 Q-58 -8 -36 -10 Q-14 -8 -14 22 Z" fill={p.brand} />
+        <path d="M-22 22 Q-22 -16 0 -18 Q22 -16 22 22 Z" fill={p.second} />
+        <path d="M14 22 Q14 -8 36 -10 Q58 -8 58 22 Z" fill={p.brand} />
+      </Ink>
+      <Head x={-36} y={-28} r={16} hair="#5a3b22" />
+      <Head x={0} y={-36} r={16} hair="#1c1512" tone="#a56f47" />
+      <Head x={36} y={-28} r={16} hair="#2c2019" tone="#d9a77e" />
+      <Ink>
+        <rect x="-62" y="22" width="124" height="44" rx="5" fill="#fffdf8" />
+      </Ink>
+      <Burger p={p} x={-32} y={32} s={0.34} />
+      <Fries p={p} x={2} y={36} s={0.32} />
+      <Burger p={p} x={36} y={32} s={0.34} />
+    </g>
+  );
+}
+
+function BalancePhone({ p }: { p: Plate }) {
+  return (
+    <Ink>
+      <rect x="-36" y="-70" width="72" height="136" rx="11" fill="#2b2622" />
+      <rect x="-30" y="-60" width="60" height="116" rx="5" fill="#fffdf8" />
+      <circle cx="0" cy="-24" r="20" fill={soften(p.brand, 0.14)} />
+      <path d="M-9 -24 l7 7 l12 -14" stroke={p.brand} strokeWidth="4" />
+      <path d="M-20 12 H20" strokeWidth="5" />
+      <path d="M-20 28 H4 M-20 40 H12" stroke="#b9b0a4" />
+      <path d="M44 -28 q8 10 0 20 M52 -36 q14 18 0 36" stroke={p.brand} />
+    </Ink>
+  );
+}
+
+const WEEKDAY_RE = /\b(mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/i;
+
+function frameObject(words: string, p: Plate, category: string, text: string): ReactNode {
+  if (/\b(packed|lunch ?box|sandwich)\b/i.test(words)) return <Lunchbox p={p} />;
+  if (/\b(balance|bank|contactless|pay(?:ment)?)\b/i.test(words)) return <BalancePhone p={p} />;
+  if (/\b(team|mates|friends|colleagues|together|lads|family)\b/i.test(words)) return <TeamMeal p={p} />;
+  if (/\b(minutes?|hours?|clock|break|time)\b/i.test(words)) return <ClockFace p={p} minutes={minutesIn(words)} />;
+  if (/\b(price|prices|check|cost|total|deal|app|phone)\b/i.test(words)) return <PricePhone p={p} />;
+  if (/\b(queue|line|wait|counter)\b/i.test(words)) return <QueueLine p={p} />;
+  return <HeroProduct p={p} category={category} text={text} x={0} y={0} s={category === 'tech' ? 0.3 : 0.8} />;
+}
+
+const NUMBER_WORDS: Record<string, number> = { five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, sixty: 60 };
+
+function minutesIn(words: string): number | null {
+  const match = /(\d+|five|ten|fifteen|twenty|thirty|forty|sixty)[ -]minutes?/i.exec(words);
+  if (!match) return null;
+  return Number(match[1]) || NUMBER_WORDS[match[1].toLowerCase()] || null;
+}
+
+export interface Beat {
+  label: string;
+  words: string;
+}
+
+/** A hook's beats: one per day it names, else one per short sentence. */
+export function beatsOf(hook: string, caption: string): Beat[] {
+  const sentences = (text: string) => text.split(/(?<=[.!?])\s+/).map((t) => t.trim()).filter(Boolean);
+  const days = [...sentences(hook), ...sentences(caption)]
+    .map((words) => ({ words, day: WEEKDAY_RE.exec(words)?.[1] }))
+    .filter((row): row is { words: string; day: string } => Boolean(row.day))
+    .map((row) => ({ label: row.day.slice(0, 3).toUpperCase(), words: row.words }));
+  if (days.length >= 2) return days.slice(0, 3);
+  const said = sentences(hook);
+  if (said.length >= 2 && said.length <= 3 && said.every((t) => t.split(/\s+/).length <= 7)) {
+    return said.map((words, i) => ({ label: String(i + 1), words }));
+  }
+  return [];
+}
+
+/** The storyboard: a frame per beat across the top of the picture. */
+function Storyboard({ p, category, text, beats }: SceneProps & { beats: Beat[] }) {
+  const gap = 10;
+  const width = (400 - 28 - gap * (beats.length - 1)) / beats.length;
+  const zoom = beats.length === 2 ? 1.3 : 0.86;
+  return (
+    <g>
+      <rect x="0" y="0" width="400" height="500" fill={p.tint} />
+      {beats.map((beat, i) => {
+        const x = 14 + i * (width + gap);
+        return (
+          <g key={beat.label + beat.words}>
+            <Ink>
+              <rect x={x} y="50" width={width} height="262" rx="14" fill="#fffdf8" />
+            </Ink>
+            <rect x={x + 10} y="60" width={beat.label.length > 1 ? 50 : 30} height="26" rx="13" fill={p.brand} />
+            <text x={x + 10 + (beat.label.length > 1 ? 25 : 15)} y="78" textAnchor="middle" fontSize="15" fontWeight="700" fill={readableOn(p.brand)} fontFamily="inherit">
+              {beat.label}
+            </text>
+            <g transform={`translate(${x + width / 2} 202) scale(${zoom})`}>{frameObject(beat.words, p, category, text)}</g>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+function readableOn(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return '#fffdf8';
+  const n = parseInt(m[1], 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6 ? INK : '#fffdf8';
+}
+
+/** A whole team in kit at one table, trays down, the price board in plain view. */
+function TeamTable({ p, category, text }: SceneProps) {
+  const food = category === 'food';
+  const players = [
+    { x: 58, y: 212, hair: '#5a3b22', tone: SKIN, n: 7 },
+    { x: 130, y: 192, hair: '#1c1512', tone: '#a56f47', n: 4 },
+    { x: 200, y: 182, hair: '#2c2019', tone: '#d9a77e', n: 9 },
+    { x: 270, y: 192, hair: '#7a4a24', tone: SKIN, n: 11 },
+    { x: 342, y: 212, hair: '#1c1512', tone: '#8a5a3a', n: 2 },
+  ];
+  return (
+    <g>
+      <rect x="0" y="0" width="400" height="500" fill={p.tint} />
+      <Ink>
+        <rect x="40" y="22" width="320" height="104" rx="6" fill={p.brand} />
+        {[62, 166, 270].map((x) => (
+          <g key={x}>
+            <rect x={x} y="38" width="68" height="40" rx="4" fill="#fffdf8" />
+            <path d={`M${x + 8} 92 H${x + 44}`} stroke="#fffdf8" />
+            <path d={`M${x + 8} 106 H${x + 30}`} stroke={p.second} strokeWidth="4" />
+          </g>
+        ))}
+      </Ink>
+      {players.map((player) => (
+        <g key={player.n}>
+          <Ink>
+            <path d={`M${player.x - 38} 320 Q${player.x - 38} ${player.y + 32} ${player.x} ${player.y + 28} Q${player.x + 38} ${player.y + 32} ${player.x + 38} 320 Z`} fill={p.second} />
+          </Ink>
+          <text x={player.x} y={player.y + 76} textAnchor="middle" fontSize="24" fontWeight="700" fill={INK} fontFamily="inherit">
+            {player.n}
+          </text>
+          <Head x={player.x} y={player.y} r={27} hair={player.hair} tone={player.tone} />
+        </g>
+      ))}
+      <Ink>
+        <rect x="-10" y="300" width="420" height="44" rx="4" fill="#fffdf8" />
+        <path d="M-10 344 H410 V500 H-10 Z" fill="#e6dccb" />
+        {[50, 150, 250, 350].map((x) => (
+          <rect key={x} x={x - 38} y="290" width="76" height="20" rx="4" fill={soften(p.brand, 0.3)} />
+        ))}
+      </Ink>
+      {food ? (
+        <>
+          <Burger p={p} x={50} y={280} s={0.42} />
+          <Fries p={p} x={150} y={272} s={0.38} />
+          <Burger p={p} x={250} y={280} s={0.42} />
+          <Cup p={p} x={350} y={272} s={0.42} />
+        </>
+      ) : (
+        <HeroProduct p={p} category={category} text={text} x={200} y={272} s={0.3} />
+      )}
+      {/\b(football|five-a-side|training|match|soccer|kit)\b/i.test(text) ? (
+        <Ink>
+          <circle cx="360" cy="382" r="20" fill="#fffdf8" />
+          <path d="M360 372 l9 7 l-3 11 h-12 l-3 -11 Z" fill={INK} />
+        </Ink>
+      ) : null}
+    </g>
+  );
+}
+
+// ------------------------------------------------------------------ scenes
 
 /** Food in hand at the wheel: a windscreen, a steering wheel, a hand with lunch. */
 function InCar({ p, category, text }: SceneProps) {
@@ -427,9 +671,10 @@ interface SceneProps {
   text: string;
 }
 
-type Hero = 'phone' | 'car' | 'table' | 'queue' | 'desk' | 'window' | 'still';
+type Hero = 'team' | 'phone' | 'car' | 'table' | 'queue' | 'desk' | 'window' | 'still';
 
 const HEROES: [RegExp, Hero][] = [
+  [/five-a-side|teammates|\bsquad\b|training kit|\bon the team\b/i, 'team'],
   [/drive[- ]?thr|window|pull(s|ed)? up/i, 'window'],
   [/\b(in|on|through|open|from) the app\b|\bapp deal|phone|order ahead|notification|screen|scan\b/i, 'phone'],
   [/\bcar\b|commute|truck|parking|\bvan\b|steering|road|front seat/i, 'car'],
@@ -451,16 +696,22 @@ export interface IdeaArtProps {
   second?: string | null;
   className?: string;
   title?: string;
+  /** The post's own words, which decide whether it's told as a storyboard. */
+  hook?: string;
+  caption?: string;
 }
 
 /** A sketch of the post's picture, 4:5, in the brand's colours. */
-export function IdeaArt({ text, category = 'food', brand, second, className, title }: IdeaArtProps) {
+export function IdeaArt({ text, category = 'food', brand, second, className, title, hook = '', caption = '' }: IdeaArtProps) {
   const main = brand || '#1d3f6e';
   const p: Plate = { brand: main, second: second || '#e9c46a', tint: soften(main, 0.08) };
   const props: SceneProps = { p, category, text };
-  const hero = sceneFor(text);
+  const beats = beatsOf(hook, caption);
+  const hero = beats.length ? null : sceneFor(text);
   return (
     <svg viewBox="0 0 400 500" className={className} role="img" aria-label={title ?? 'Sketch of the post'} xmlns="http://www.w3.org/2000/svg">
+      {beats.length ? <Storyboard {...props} beats={beats} /> : null}
+      {hero === 'team' ? <TeamTable {...props} /> : null}
       {hero === 'phone' ? <PhoneDeal {...props} /> : null}
       {hero === 'car' ? <InCar {...props} /> : null}
       {hero === 'table' ? <Friends {...props} /> : null}

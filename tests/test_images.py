@@ -66,3 +66,55 @@ def test_find_images_returns_nothing_on_failure(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(images.requests, "get", boom)
     assert images.find_images("anything") == []
     assert images.brand_portfolio("anything") == {}
+
+
+MENU_PAGE = """
+<h2>Featured Favorites</h2>
+<a href="/p/big"><figure><img src="https://cdn.example/big.png" alt=""></figure>
+<div>Big Thing®</div></a>
+<h2>Burgers</h2>
+<a href="/p/big"><img src="https://cdn.example/big.png" alt="Big Thing"></a>
+<a href="/p/small"><img src="/img/small.png" alt="Small Thing"></a>
+<a href="/"><img src="/icons/logo.png" alt="Home page"></a>
+<h2>Drinks</h2>
+<a href="/p/cola"><img src="https://cdn.example/cola.svg" alt="Cola"></a>
+<a href="/p/tea"><img src="https://cdn.example/tea.jpg" alt="Tea"></a>
+"""
+
+
+def test_site_range_reads_lines_and_skips_logos_and_marks() -> None:
+    lines = images.site_range(MENU_PAGE, "https://acme.example/menu")
+    by_name = {line["name"]: [i["name"] for i in line["items"]] for line in lines}
+    assert by_name["Featured Favorites"] == ["Big Thing"]
+    assert by_name["Burgers"] == ["Big Thing", "Small Thing"]
+    assert by_name["Drinks"] == ["Tea"]
+
+
+def test_official_range_uses_the_archive_when_the_site_refuses(monkeypatch) -> None:
+    calls: list[str] = []
+
+    def refuse(url):
+        calls.append(url)
+        raise images.BrandFetchError("403")
+
+    class Page:
+        content = MENU_PAGE.encode()
+        encoding = "utf-8"
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr(images, "_check_public", lambda url: None)
+    monkeypatch.setattr(images, "_get", refuse)
+    monkeypatch.setattr(images.requests, "get", lambda url, **kw: Page())
+    found = images.official_range("https://acme.example", ["Big Thing"])
+    assert calls[0] == "https://acme.example"
+    assert found["read_from"] == "archive"
+    assert found["hero"]["name"] == "Big Thing"
+    assert [line["name"] for line in found["lines"]] == ["Burgers", "Drinks"]
+
+
+def test_market_moves_a_locale_link() -> None:
+    link = "https://x.example/ca/en-ca/menu.html"
+    assert images._in_market(link, None) == "https://x.example/us/en-us/menu.html"
+    assert images._in_market(link, "India") == "https://x.example/in/en-in/menu.html"

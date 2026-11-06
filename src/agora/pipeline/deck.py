@@ -14,6 +14,7 @@ import io
 import re
 import sqlite3
 from collections import Counter
+from functools import partial
 from typing import Any
 
 from agora.sources.cite import short_citation
@@ -116,8 +117,18 @@ _HEDGE_PHRASE_RE = re.compile(
 )
 
 
+# Notes the writer left about its own material, never a finding.
+_NOTE_ABOUT_SOURCES_RE = re.compile(
+    r"\b(?:the )?evidence (?:has|contains|shows|gives|offers) no\b|"
+    r"\bno data on\b|\bnot evidenced\b|\bexcerpt\b.*\bcut off\b",
+    re.IGNORECASE,
+)
+
+
 def is_filler(text: str) -> bool:
     """True for a line that only says something is missing."""
+    if _NOTE_ABOUT_SOURCES_RE.search(clean(text)):
+        return True
     stripped = _HEDGE_PHRASE_RE.sub("", clean(text)).strip(" .;")
     label, colon, rest = stripped.partition(":")
     hedged = stripped != clean(text).strip(" .;")
@@ -336,7 +347,7 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
     official = str(portfolio.get("name") or "")
     if re.sub(r"[^a-z0-9]", "", official.lower()) == re.sub(r"[^a-z0-9]", "", company.lower()):
         company = official
-    photos = [*(visuals.get("photos") or []), *(visuals.get("articles") or [])]
+    official_site = visuals.get("official") or {}
     deliverables = DeliverableStore(conn)
     swot = deliverables.latest("swot")
     swot_parts = sections(swot.markdown) if swot is not None else {}
@@ -357,7 +368,7 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
                 else "Growth opportunities, risks and customers"
             ),
             "logo": portfolio.get("logo"),
-            "image": _cover_image(portfolio, photos),
+            "image": _cover_image(official_site),
             "facts": [
                 {"label": "sources read", "value": len(evidence)},
                 {"label": "websites", "value": len(domains)},
@@ -392,7 +403,7 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
                         }
                         for e in cited
                     ],
-                    "products": _product_shots(item.get("products") or [], portfolio),
+                    "products": _product_shots(item.get("products") or [], official_site),
                 }
             )
     else:
@@ -401,18 +412,40 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
             slides.append(headline)
 
     catalog = [p for p in portfolio.get("products") or [] if p.get("name")][:30]
-    if catalog:
+    range_title = (
+        f"{company} and the {portfolio['maker']} range"
+        if portfolio.get("kind") == "product" and portfolio.get("maker")
+        else "The range"
+    )
+    if official_site.get("lines"):
+        site = domain_of(official_site.get("page")) or "the company's website"
         slides.append(
             {
                 "kind": "portfolio",
-                "categories": product_lines(catalog),
-                "title": (
-                    f"{company} and the {portfolio['maker']} range"
-                    if portfolio.get("kind") == "product" and portfolio.get("maker")
-                    else "The range"
-                ),
-                "caption": "Product lines listed on Wikidata; photos from Wikimedia Commons.",
-                "products": catalog,
+                "categories": [
+                    {
+                        "name": line["name"],
+                        "items": [i["name"] for i in line["items"][:4]],
+                        "image": line["items"][0]["image"],
+                        "source_url": line["items"][0].get("source_url"),
+                    }
+                    for line in official_site["lines"]
+                ],
+                "title": range_title,
+                "caption": f"Product lines and pictures from {site}.",
+                "products": [],
+                "source_url": official_site.get("page"),
+            }
+        )
+    elif catalog:
+        # No readable site: the lines by name, without borrowed photos.
+        slides.append(
+            {
+                "kind": "portfolio",
+                "categories": [{**line, "image": None} for line in product_lines(catalog)],
+                "title": range_title,
+                "caption": "Product lines listed on Wikidata.",
+                "products": [{**p, "image": None} for p in catalog],
                 "source_url": portfolio.get("wikidata"),
             }
         )
@@ -613,6 +646,7 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
             }
         )
 
+    vary_slides(slides)
     logos = visuals.get("logos") or {}
     squash = {re.sub(r"[^a-z0-9]", "", k.lower()): v for k, v in logos.items()}
     for number, slide in enumerate(slides, start=1):
@@ -728,10 +762,10 @@ def product_lines(products: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _product_shots(names: list[str], portfolio: dict[str, Any]) -> list[dict[str, Any]]:
-    """Catalogue photos for the products a slide names."""
+def _product_shots(names: list[str], official: dict[str, Any]) -> list[dict[str, Any]]:
+    """Pictures from the company's own site for the products a slide names."""
     key = lambda text: re.sub(r"[^a-z0-9]", "", text.lower())  # noqa: E731
-    catalog = {key(p["name"]): p for p in portfolio.get("products") or [] if p.get("name")}
+    catalog = {key(p["name"]): p for p in official.get("items") or [] if p.get("name")}
     shots = []
     for name in names:
         found = catalog.get(key(name))
@@ -746,6 +780,124 @@ def _product_shots(names: list[str], portfolio: dict[str, Any]) -> list[dict[str
     return shots
 
 
+def _axis_words(axis: Any) -> str:
+    """An axis as its two ends: "Indulgent image to Fresh image" is "Indulgent to Fresh"."""
+    return re.sub(r"\s+(image|perception|positioning|appeal)\b", "", str(axis or ""), flags=re.I)
+
+
+# Trade shorthand the audience shouldn't have to decode.
+_PLAIN_WORDS = (
+    (re.compile(r"\bcomps\b", re.I), "same-store sales"),
+    (re.compile(r"\bhigher check is\b", re.I), "bigger orders are"),
+    (re.compile(r"\bhigher check\b", re.I), "bigger orders"),
+    (re.compile(r"\bnot check\b", re.I), "not order size"),
+    (re.compile(r"\bon check\b", re.I), "on order size"),
+    (re.compile(r"\bcheck growth\b", re.I), "order-size growth"),
+    (re.compile(r"\b(average|per-person) check\b", re.I), "average order"),
+)
+
+
+def _plain_words(text: Any) -> Any:
+    """Slide text with trade shorthand spelled out."""
+    if not isinstance(text, str):
+        return text
+    def swap(match: re.Match[str], words: str) -> str:
+        return words.capitalize() if match.group(0)[0].isupper() else words
+
+    for pattern, plain in _PLAIN_WORDS:
+        text = pattern.sub(partial(swap, words=plain), text)
+    return text
+
+
+_DURATION_RE = re.compile(r"~?\d+\s*(day|week|month|quarter|year)s?", re.I)
+
+
+def _story_plain(slide: dict[str, Any]) -> None:
+    """Spell out shorthand everywhere a story slide has words."""
+    for field in ("title", "lede"):
+        slide[field] = _plain_words(slide.get(field))
+    for field, keys in (
+        ("stats", ("label",)),
+        ("cards", ("heading", "body")),
+        ("rows", ("label", "what", "so_what")),
+    ):
+        for item in slide.get(field) or []:
+            for name in keys:
+                item[name] = _plain_words(item.get(name))
+    if slide.get("callout"):
+        slide["callout"]["text"] = _plain_words(slide["callout"].get("text"))
+
+
+# The ways a slide can be composed, best first, by what it has to show.
+_FORMS = {
+    "statement": ["statement"],
+    "quote": ["quote"],
+    "chart": ["chart"],
+    "product": ["product"],
+    "plan": ["timeline", "steps"],
+    "rows": ["ledger", "panel_rows", "dark_rows"],
+    "stats_cards": ["panel", "band", "hero", "dark", "side_numbers"],
+    "stats": ["wall", "hero", "band"],
+    "cards": ["columns", "spotlight", "panel_cards"],
+}
+
+
+def _shape(slide: dict[str, Any]) -> str:
+    """Which family of forms suits what this slide has to show."""
+    layout = slide.get("layout")
+    if layout == "statement" and not slide.get("rows"):
+        return "statement"
+    if layout == "quote" and slide.get("quote"):
+        return "quote"
+    if layout == "chart" and slide.get("chart"):
+        return "chart"
+    if layout == "product" and slide.get("products"):
+        return "product"
+    if layout == "plan" and slide.get("cards"):
+        return "plan"
+    if slide.get("rows"):
+        return "rows"
+    if slide.get("stats") and slide.get("cards"):
+        return "stats_cards"
+    if slide.get("stats"):
+        return "stats"
+    return "cards"
+
+
+def vary_slides(slides: list[dict[str, Any]]) -> None:
+    """Give the storyline's slides different compositions, and each number one home.
+
+    A figure appears big once, the first time it matters. Neighbouring slides
+    never share a composition, and the least-used form that fits is picked, so
+    the deck keeps changing shape the way a good presenter's does.
+    """
+    told: set[str] = set()
+    used: Counter[str] = Counter()
+    recent: list[str] = []
+    for slide in slides:
+        if slide.get("kind") == "swot":
+            for items in (slide.get("quadrants") or {}).values():
+                items[:] = [_plain_words(item) for item in items]
+        if slide.get("kind") != "story":
+            continue
+        _story_plain(slide)
+        fresh = []
+        for stat in slide.get("stats") or []:
+            value = str(stat.get("value") or "").strip()
+            # A word ("Positive") or a bare duration ("1 month") isn't a figure.
+            if not re.search(r"\d", value) or _DURATION_RE.fullmatch(value):
+                continue
+            if value not in told:
+                told.add(value)
+                fresh.append(stat)
+        slide["stats"] = fresh
+        forms = _FORMS[_shape(slide)]
+        choice = min(forms, key=lambda f: (f in recent[-2:], used[f], forms.index(f)))
+        slide["form"] = choice
+        used[choice] += 1
+        recent.append(choice)
+
+
 def _text_of(value: Any) -> str:
     """A profile field as plain text: occupation can be {"title", "description"}."""
     if isinstance(value, dict):
@@ -755,18 +907,19 @@ def _text_of(value: Any) -> str:
     return str(value or "")
 
 
-def _cover_image(portfolio: dict[str, Any], photos: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The product itself first (its Commons photo), then a photo of the brand."""
-    own = portfolio.get("image")
-    if own:
-        return {
-            "url": own,
-            "title": portfolio.get("name") or "",
-            "creator": None,
-            "license": "Wikimedia Commons",
-            "source_url": portfolio.get("wikidata") or own,
-        }
-    return photos[0] if photos else None
+def _cover_image(official: dict[str, Any]) -> dict[str, Any] | None:
+    """A product picture from the company's own website. Without one, the cover
+    shows the logo: never a stranger's photo."""
+    hero = official.get("hero")
+    if not hero or not hero.get("image"):
+        return None
+    return {
+        "url": hero["image"],
+        "title": hero.get("name") or "",
+        "creator": None,
+        "license": None,
+        "source_url": official.get("page") or official.get("website") or hero["image"],
+    }
 
 
 def _risks(swot_parts: dict[str, str], porter: Any) -> list[dict[str, str]]:
@@ -882,8 +1035,8 @@ def _framework_slides(deliverables: DeliverableStore, company: str = "") -> list
                 {
                     "kind": "scatter",
                     "title": "Where the brands sit",
-                    "x_axis": str(data.get("x_axis", "")),
-                    "y_axis": str(data.get("y_axis", "")),
+                    "x_axis": _axis_words(data.get("x_axis")),
+                    "y_axis": _axis_words(data.get("y_axis")),
                     "points": points,
                     **_map_reading(landscape.markdown, points),
                     "highlight": company,

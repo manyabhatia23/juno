@@ -364,50 +364,44 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
   }
 }
 
+/** The cover: the company's colour and logo, with one of its products from its own website. */
 function TitleSlide({ slide }: { slide: DeckSlide }) {
   const image = slide.image ?? null;
   return (
-    <div
-      className="relative grid h-full grid-cols-[1.25fr_1fr] overflow-hidden"
-      style={{ background: 'var(--brand-fill, #f3ede0)', color: 'var(--brand-ink, #0f1d33)' }}
-    >
-      <div className="relative flex flex-col justify-between gap-8 p-14">
-        <div className="flex items-center gap-3">
-          {slide.logo ? (
-            <span className="flex h-12 items-center rounded-[10px] bg-white/95 px-3 py-2 shadow-hairline">
-              <img src={slide.logo} alt="" className="h-8 w-auto max-w-[140px] object-contain" />
-            </span>
-          ) : null}
-          <span className="text-[12px] font-medium tracking-[0.08em] uppercase opacity-70">Market research · prepared by Athena</span>
-        </div>
-        <div className="flex flex-col gap-3">
-          <h2 className="font-display text-[80px] leading-[0.95]" style={{ color: 'inherit' }}>
+    <div className="relative grid h-full grid-cols-[1.05fr_1fr] overflow-hidden bg-white">
+      <div className="sl-panel relative flex flex-col justify-between gap-8 p-16" style={{ background: 'var(--brand-fill, #f3ede0)', color: 'var(--brand-ink, #0f1d33)' }}>
+        <span className="text-[14px] font-medium tracking-[0.1em] uppercase opacity-80">Market research · prepared by Athena</span>
+        <div className="flex flex-col gap-5">
+          <h2 className="sl-rise text-[92px] leading-[0.98] font-bold tracking-[-0.03em]" style={{ color: 'inherit', fontFamily: 'var(--font-brand, inherit)' }}>
             {slide.title}
           </h2>
-          <span className="h-1 w-16 rounded-full" style={{ background: 'var(--brand-2, var(--brand-ink, currentColor))' }} aria-hidden="true" />
-          <p className="text-[22px] opacity-85">{slide.subtitle}</p>
+          <span className="sl-grow h-1.5 w-24 rounded-full" style={{ background: 'var(--brand-2, var(--brand-ink, currentColor))' }} aria-hidden="true" />
+          <p className="sl-rise text-[24px] leading-[1.3] opacity-90" style={{ '--i': 2 } as CSSProperties}>{slide.subtitle}</p>
         </div>
-        <div className="flex flex-wrap gap-10">
-          {(slide.facts ?? []).map((f) => (
-            <div key={f.label} className="flex flex-col">
-              <span className="text-[40px] leading-none font-semibold tracking-[-0.02em] tabular-nums" style={{ color: 'var(--brand-2, var(--brand-ink, inherit))' }}>
-                {f.value}
-              </span>
-              <span className="mt-1 text-[13px] opacity-70">{f.label}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-      {image ? (
-        <figure className="relative flex min-h-0 flex-col">
-          <img src={image.url} alt={image.title ?? ''} className="h-full w-full object-cover" />
-          <figcaption className="absolute right-0 bottom-0 left-0 bg-gradient-to-t from-black/70 to-transparent px-4 pt-8 pb-2 text-white/85">
-            <Credit image={image} />
-          </figcaption>
-        </figure>
-      ) : (
         <span />
-      )}
+      </div>
+      <figure className="relative flex min-h-0 flex-col items-center justify-center p-12">
+        {slide.logo ? (
+          <img
+            src={slide.logo}
+            alt=""
+            className={cn('sl-pop object-contain', image ? 'absolute top-10 right-12 h-16 w-auto max-w-[150px]' : 'max-h-[320px] w-[62%]')}
+          />
+        ) : null}
+        {image ? (
+          <>
+            <span
+              className="sl-pop absolute top-1/2 left-1/2 h-[440px] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+              style={{ background: 'color-mix(in srgb, var(--brand-2, var(--brand-fill, #1d3f6e)) 22%, white)' }}
+              aria-hidden="true"
+            />
+            <img src={image.url} alt={image.title ?? ''} className="sl-pop relative max-h-[420px] w-[86%] object-contain mix-blend-multiply" style={{ '--i': 2 } as CSSProperties} />
+            <figcaption className="absolute right-12 bottom-6 text-smoke">
+              <Credit image={image} />
+            </figcaption>
+          </>
+        ) : null}
+      </figure>
     </div>
   );
 }
@@ -437,16 +431,16 @@ function Slide({ slide, company, total, logo }: { slide: DeckSlide; company: str
           {slide.act || company}
         </span>
       </div>
-      <h2 className="mt-4 shrink-0 text-[46px] leading-[1.06] font-bold tracking-[-0.03em] text-ink-black" style={{ fontFamily: 'var(--font-brand, inherit)' }}>
+      <h2 className="sl-rise mt-4 shrink-0 text-[46px] leading-[1.06] font-bold tracking-[-0.03em] text-ink-black" style={{ fontFamily: 'var(--font-brand, inherit)' }}>
         {slide.title}
       </h2>
       {map ? (
-        <div className="mt-4 min-h-0 flex-1">
+        <div className="sl-rise mt-4 min-h-0 flex-1">
           <SlideBody slide={slide} />
         </div>
       ) : (
         <FitArea className="mt-5 flex-1" min={0.45} max={FILL[slide.kind] ?? 1.25} watch={slide.number}>
-          <div className="pb-1">
+          <div className="sl-kids pb-1">
             <SlideBody slide={slide} />
           </div>
         </FitArea>

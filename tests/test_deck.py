@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from agora.pipeline.deck import bullets, clean, sections, shorten
+from agora.pipeline.deck import _axis_words, bullets, clean, sections, shorten, vary_slides
 
 
 def test_clean_drops_citations_and_assumptions() -> None:
@@ -196,6 +196,10 @@ def test_strategy_slides_from_ansoff_and_swot(tmp_path) -> None:  # noqa: ANN001
             "logo": "https://commons.example/logo.svg",
             "products": [{"name": "Big Thing", "image": "https://commons.example/a.jpg"}],
         },
+        "official": {
+            "page": "https://acme.example/menu",
+            "hero": {"name": "Big Thing", "image": "https://acme.example/big.png"},
+        },
         "photos": [{"url": "https://img.example/p.jpg", "source_url": "https://img.example"}],
     }
     deck = build_deck(conn, visuals)
@@ -206,7 +210,9 @@ def test_strategy_slides_from_ansoff_and_swot(tmp_path) -> None:  # noqa: ANN001
     assert [r["kind"] for r in by_kind["risks"]["items"]] == ["Market threat", "Our weakness"]
     assert by_kind["portfolio"]["products"][0]["name"] == "Big Thing"
     assert by_kind["title"]["logo"] == "https://commons.example/logo.svg"
-    assert by_kind["title"]["image"]["url"] == "https://img.example/p.jpg"
+    # The cover uses the brand's own site, and borrowed photos never reach the range.
+    assert by_kind["title"]["image"]["url"] == "https://acme.example/big.png"
+    assert all(not p["image"] for p in by_kind["portfolio"]["products"])
     # Notes about the evidence stay off the headline.
     assert by_kind["headline"]["items"] == ["Sales in the U.S. fell for two quarters."]
     assert kinds[:3] == ["title", "headline", "portfolio"]
@@ -247,3 +253,46 @@ def test_slides_carry_acts_and_map_logos(tmp_path) -> None:  # noqa: ANN001
     assert scatter["act"] == "The market"
     assert scatter["logos"] == {"Rival Co": "https://commons.example/r.svg"}
     assert [p.get("assumed", False) for p in scatter["points"]] == [False, True]
+
+
+def test_slides_change_shape_and_each_number_appears_big_once() -> None:
+    stat = {"value": "-4.6%", "label": "Visits"}
+    card = {"heading": "A", "body": "B"}
+    slides = [
+        {"kind": "story", "title": f"S{i}", "stats": [dict(stat)], "cards": [dict(card)]}
+        for i in range(2)
+    ]
+    slides += [
+        {
+            "kind": "story",
+            "title": f"T{i}",
+            "stats": [{"value": f"{i}%", "label": "x"}],
+            "cards": [card],
+        }
+        for i in range(5)
+    ]
+    vary_slides(slides)
+    forms = [s["form"] for s in slides]
+    assert all(a != b for a, b in zip(forms, forms[1:], strict=False))
+    assert len(set(forms)) >= 4
+    assert slides[0]["stats"] and not slides[1]["stats"]
+
+
+def test_trade_shorthand_is_spelled_out() -> None:
+    slide = {
+        "kind": "story",
+        "title": "Judge visits, not check",
+        "stats": [
+            {"value": "1 month", "label": "A duration is not a figure"},
+            {"value": "Positive", "label": "Neither is a word"},
+            {"value": "-0.2%", "label": "Q3 comps"},
+        ],
+    }
+    vary_slides([slide])
+    assert [s["label"] for s in slide["stats"]] == ["Q3 same-store sales"]
+    assert slide["title"] == "Judge visits, not order size"
+
+
+def test_axis_drops_the_word_image() -> None:
+    axis = _axis_words("Indulgent image to Fresh and wholesome image")
+    assert axis == "Indulgent to Fresh and wholesome"

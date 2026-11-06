@@ -25,7 +25,7 @@ function Forces({ slide }: { slide: DeckSlide }) {
           <div key={force.name} className="flex flex-col gap-3 rounded-[18px] bg-[color-mix(in_srgb,var(--brand-fill,#1d3f6e)_7%,white)] px-6 py-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-[21px] font-bold text-ink-black">{force.name}</h3>
-              <span className="flex items-center gap-1" title={`Intensity: ${intensity.label}`}>
+              {intensity.level ? <span className="flex items-center gap-1" title={`Intensity: ${intensity.label}`}>
                 {[1, 2, 3].map((n) => (
                   <span
                     key={n}
@@ -36,7 +36,7 @@ function Forces({ slide }: { slide: DeckSlide }) {
                   />
                 ))}
                 <span className="ml-1.5 text-[15px] text-smoke">{intensity.label}</span>
-              </span>
+              </span> : null}
             </div>
             {force.items.map((item) => (
               <p key={item} className="text-[17px] leading-[1.45] text-graphite">

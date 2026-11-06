@@ -37,7 +37,8 @@ from the `perceptual_map` you return.
 
 ## Structured field (code renders this deterministically)
 
-`perceptual_map` holds `x_axis` and `y_axis` labels written as "Low end to High
+Name each axis end in one or two plain words, without "image" or "perception"
+("Indulgent to Wholesome"). `perceptual_map` holds `x_axis` and `y_axis` labels written as "Low end to High
 end" (for example "Affordable to Premium"), and `points`: one entry per brand,
 including {{product_name}} itself, with `label`, `x`, `y` (each from 0.0 to 1.0),
 and `source` (the `[E:<id>]` supporting the placement, or `[assumption: ...]`).

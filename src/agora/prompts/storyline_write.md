@@ -41,6 +41,12 @@ under 9 words, ledes under 22 words, card headings under 6 words, card bodies
 under 24 words, labels under 8 words, table cells under 16 words, quotes
 under 30 words. Do not write more cards or rows than the form allows.
 
+Change the form as you go: no two slides in a row may use the same form, and
+no form more than three times. Show each number big only once in the deck, the
+first time it matters; later slides refer to it in words. Keep slides sparse:
+at most three numbers and three cards. Spell out trade shorthand: "same-store
+sales" not "comps", "average order" not "check", "visits" not "traffic counts".
+
 House style: no em dashes anywhere. Plain, human voice, like a sharp student
 presenting to a client, not a consultant template. Avoid tidy three-part
 lists, matching parallel phrases, closing aphorisms and jargon. Before
