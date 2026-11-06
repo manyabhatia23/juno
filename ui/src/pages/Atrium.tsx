@@ -1,15 +1,18 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, DoorOpen, MessageCircle, Presentation } from 'lucide-react';
 import { PageShell } from '../components/ui';
 import { cn } from '../lib/cn';
 import {
   useABTests,
+  useBrand,
   useConcepts,
+  useDeck,
   useDeliverables,
   useLanguage,
   useStatus,
 } from '../lib/queries';
+import { useBrandOff } from '../world/BrandTheme';
 import { AgentSeal } from '../world/AgentSeal';
 import {
   CompanyChips,
@@ -33,18 +36,27 @@ function useDoorNotes(): Partial<Record<SceneKind, string>> {
   const concepts = useConcepts().data;
   const tests = useABTests().data;
   const deliverables = useDeliverables().data;
+  const people = status?.personas.active ?? 0;
   return {
     atrium: status ? `${plural(status.evidence, 'source')} gathered` : undefined,
     library: status
-      ? `${plural(status.briefs, 'brief')} · ${plural(status.studies, 'study', 'studies')}`
+      ? status.briefs
+        ? `Presentation and brief ready${status.studies ? ` · ${plural(status.studies, 'study', 'studies')}` : ''}`
+        : 'Researching'
       : undefined,
-    agora: status ? `${plural(status.personas.active, 'person', 'people')} waiting` : undefined,
+    agora: status ? (people ? `${plural(people, 'person', 'people')} to interview` : 'Waiting for research') : undefined,
     scriptorium:
       phrases && concepts
-        ? `${plural(phrases.length, 'phrase')} · ${plural(concepts.length, 'concept')}`
+        ? concepts.length
+          ? `${plural(concepts.length, 'post')} drafted${phrases.length ? ` · ${plural(phrases.length, 'phrase')}` : ''}`
+          : 'Ready to write posts'
         : undefined,
-    observatory: tests ? `${plural(tests.length, 'test')} judged` : undefined,
-    archive: deliverables ? `${plural(deliverables.length, 'deliverable')} kept` : undefined,
+    observatory: tests ? (tests.length ? `${plural(tests.length, 'test')} judged` : 'Ready for your first test') : undefined,
+    archive: deliverables
+      ? deliverables.length
+        ? `${plural(deliverables.length, 'report')} to download`
+        : 'Nothing bound yet'
+      : undefined,
   };
 }
 
@@ -81,7 +93,7 @@ function Door({
           className="absolute inset-0 h-full w-full transition-transform duration-700 group-hover:scale-110"
         />
         <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_45%,rgba(22,21,19,0.55))]" />
-        <span className="absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full bg-paper-white/90 px-3 py-1 text-[12px] font-medium tracking-[0.04em] text-ink-black uppercase opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full bg-paper-white/90 px-3 py-1 text-[12px] font-medium text-ink-black opacity-0 transition-opacity group-hover:opacity-100">
           <DoorOpen size={12} aria-hidden="true" /> Enter
         </span>
       </div>
@@ -89,7 +101,7 @@ function Door({
         <AgentSeal room={room} size={58} />
       </div>
       <div className="flex flex-1 flex-col items-center gap-2 px-6 pt-3 pb-7 text-center">
-        <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
+        <span className="text-[12px] font-medium text-smoke">
           {room.id === 'agora' ? 'The Agora' : room.agent} · {room.label}
           {isGuide ? ' · suggested' : ''}
         </span>
@@ -106,23 +118,26 @@ function Door({
   );
 }
 
-function Council({ onGo }: { onGo: (room: Room) => void }) {
+/** The team: each agent as a card with what they have done so far. */
+function Team({ onGo, notes }: { onGo: (room: Room) => void; notes: Partial<Record<SceneKind, string>> }) {
   return (
-    <ul className="flex flex-wrap items-end justify-center gap-4 md:gap-7">
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {ROOMS.map((room, i) => (
-        <li key={room.id}>
+        <li key={room.id} className="room-enter min-w-0" style={{ animationDelay: `${i * 60}ms` } as CSSProperties}>
           <button
             type="button"
             onClick={() => onGo(room)}
             title={`Go to ${room.label}`}
-            className="group flex flex-col items-center gap-1.5"
+            className="group flex h-full w-full min-w-0 flex-col items-center gap-2 rounded-[16px] bg-paper-white px-3 pt-5 pb-4 text-center shadow-hairline transition-transform duration-300 hover:-translate-y-1"
           >
-            {/* Stagger the bob so the council breathes rather than marches. */}
-            <span className="agent-float transition-transform group-hover:-translate-y-1" style={{ animationDelay: `${i * 0.4}s` }}>
-              <AgentSeal room={room} size={56} inverse />
+            <span className="agent-float" style={{ animationDelay: `${i * 0.4}s` }}>
+              <AgentSeal room={room} size={96} />
             </span>
-            <span className="text-[13px] font-semibold text-ink-black">{room.agent}</span>
-            <span className="text-[12px] text-smoke group-hover:text-ink-black">{room.label}</span>
+            <span className="mt-1 text-[16px] font-semibold text-ink-black">{room.agent}</span>
+            <span className="text-[13px] text-smoke">{room.id === 'atrium' ? 'Coordinator' : room.label}</span>
+            <span className="line-clamp-2 min-h-[2.6em] break-words text-[12px] leading-[1.3] text-graphite">
+              {room.awake ? (notes[room.id] ?? ' ') : 'Still being built'}
+            </span>
           </button>
         </li>
       ))}
@@ -144,37 +159,56 @@ function useReturning(): boolean {
   return returning;
 }
 
-/** Big headline numbers, each a way into the room it counts. */
-function HeroStats({ onGo }: { onGo: (room: Room) => void }) {
+/** The deck's headline: the recommended route, or its first finding. */
+function useHeadline(): string | null {
+  const deck = useDeck().data;
+  const slide = deck?.slides.find((s) => s.kind === 'headline');
+  if (!slide) return null;
+  return slide.callout || ((slide.items ?? [])[0] as string | undefined) || null;
+}
+
+/** What is ready to use, each a way into its room, with one line of status. */
+function Ready() {
   const status = useStatus().data;
+  const deck = useDeck().data;
   const concepts = useConcepts().data;
-  const stats: { value: number | undefined; label: string; room: SceneKind }[] = [
-    { value: status?.evidence, label: 'sources read', room: 'library' },
-    { value: status?.personas.active, label: 'customers to talk to', room: 'agora' },
-    { value: concepts?.length, label: 'posts drafted', room: 'scriptorium' },
+  const slides = deck?.slides.length ?? 0;
+  const people = status?.personas.active ?? 0;
+  const posts = concepts?.length ?? 0;
+  const rows: { to: string; title: string; note: string }[] = [
+    {
+      to: '/brief',
+      title: 'Presentation',
+      note: slides ? `${plural(slides, 'slide')}, from ${plural(status?.evidence ?? 0, 'source')}` : 'Being written',
+    },
+    {
+      to: '/personas',
+      title: 'Customers',
+      note: people ? `${plural(people, 'person', 'people')} ready to interview` : 'Arrive once the research lands',
+    },
+    {
+      to: '/scriptorium',
+      title: 'Posts',
+      note: posts ? `${plural(posts, 'post')} ready to download` : 'Drafted from what customers say',
+    },
   ];
   return (
-    <dl className="grid grid-cols-3 gap-2 sm:gap-6">
-      {stats.map((stat) => {
-        const room = ROOMS.find((r) => r.id === stat.room);
-        return (
-          <button
-            key={stat.label}
-            type="button"
-            onClick={() => room && onGo(room)}
-            className="group flex flex-col items-start gap-1 border-t border-ink-black/15 pt-3 text-left"
-          >
-            <dd className="font-display text-[34px] leading-none text-ink-black tabular-nums sm:text-[48px]">
-              {stat.value ?? '–'}
-            </dd>
-            <dt className="flex items-center gap-1 text-[13px] text-smoke group-hover:text-ink-black sm:text-[14px]">
-              {stat.label}
-              <ArrowRight size={12} className="opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
-            </dt>
-          </button>
-        );
-      })}
-    </dl>
+    <div className="flex flex-col gap-3">
+      <span className="text-[13px] font-medium text-smoke">What’s ready</span>
+      <ul className="flex flex-col divide-y divide-ink-black/10 overflow-hidden rounded-[14px] bg-paper-white shadow-hairline">
+        {rows.map((row) => (
+          <li key={row.to}>
+            <Link to={row.to} className="group flex items-center gap-4 px-5 py-4 hover:bg-ash-mist/60">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[16px] font-semibold text-ink-black">{row.title}</span>
+                <span className="truncate text-[14px] text-smoke">{row.note}</span>
+              </span>
+              <ArrowRight size={16} className="shrink-0 text-smoke transition-transform group-hover:translate-x-0.5 group-hover:text-ink-black" aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -182,40 +216,31 @@ interface HeroProps {
   title: string;
   company: string | null;
   researching: boolean;
-  onGo: (room: Room) => void;
-  children: ReactNode;
 }
 
-function Hero({ title, company, researching, onGo, children }: HeroProps) {
+function Hero({ title, company, researching }: HeroProps) {
   const returning = useReturning();
   const navigate = useNavigate();
   const [newCompany, setNewCompany] = useState(false);
+  const headline = useHeadline();
+  const brand = useBrand().data;
+  const brandOff = useBrandOff();
+  const accent = brandOff ? null : (brand?.accent ?? null);
   const ref = useRef<HTMLElement>(null);
-  // Scrolling down walks you into the garden: the scene swells toward the
-  // temple, the words drift up and fade, the council rises to meet you.
+  // The words rise in on arrival and drift up as you scroll into the rooms.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     const mm = gsap.matchMedia();
     mm.add(MOTION_OK, () => {
       const scroll = { trigger: el, start: 'top top+=80', end: 'bottom top+=80', scrub: 0.6 };
-      gsap.to(el.querySelector('[data-scene]'), { scale: 1.35, yPercent: 8, ease: 'none', scrollTrigger: scroll });
-      gsap.to(el.querySelector('[data-copy]'), { y: -140, opacity: 0, ease: 'none', scrollTrigger: scroll });
-      gsap.to(el.querySelector('[data-council]'), { y: -60, ease: 'none', scrollTrigger: scroll });
+      gsap.to(el.querySelector('[data-copy]'), { y: -80, opacity: 0.2, ease: 'none', scrollTrigger: scroll });
       gsap.from(el.querySelectorAll('[data-rise]'), {
-        y: 34,
+        y: 28,
         opacity: 0,
         duration: 1.1,
-        delay: 0.5,
-        stagger: 0.12,
-        ease: 'expo.out',
-      });
-      gsap.from(el.querySelectorAll('[data-council] li'), {
-        y: 40,
-        opacity: 0,
-        duration: 1,
-        delay: 0.8,
-        stagger: 0.07,
+        delay: 0.35,
+        stagger: 0.1,
         ease: 'expo.out',
       });
     });
@@ -223,41 +248,51 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
   }, []);
   const studying = Boolean(company) && !newCompany;
   return (
-    <section ref={ref} className="hero-surface relative overflow-hidden rounded-[18px] shadow-glow">
-      <div data-scene className="absolute inset-0 origin-[70%_60%]">
+    <section ref={ref} className="hero-surface relative overflow-hidden rounded-[20px] shadow-glow">
+      {/* The engraved temple, faint behind the words. */}
+      <div data-scene className="absolute inset-0 origin-[70%_60%]" aria-hidden="true">
         <Scene kind="atrium" className="h-full w-full opacity-20 [filter:grayscale(1)]" />
       </div>
       <div className="hero-scrim absolute inset-0" aria-hidden="true" />
-      <div className="relative flex min-h-[620px] flex-col justify-between gap-12 px-6 pt-14 pb-8 md:px-12 md:pt-16">
-        <div data-copy className="flex max-w-[860px] flex-col gap-5">
-          <span data-rise className="text-[12px] font-medium tracking-[0.08em] text-brass uppercase">
-            {studying
-              ? researching
-                ? 'The team is researching'
-                : returning
-                  ? 'Welcome back. The team’s work on'
-                  : 'The team’s work on'
-              : returning
-                ? 'Welcome back'
-                : 'Welcome to Juno'}
-          </span>
-          {studying ? (
-            <>
+      {/* The company's own colour, as a quiet rule along the top. */}
+      {studying && accent ? (
+        <span className="absolute inset-x-0 top-0 h-1" style={{ background: accent }} aria-hidden="true" />
+      ) : null}
+      <div
+        data-copy
+        className={cn(
+          'relative grid grid-cols-1 gap-10 px-6 py-12 md:px-12 md:py-16',
+          studying && 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-end',
+        )}
+      >
+        {studying ? (
+          <>
+            <div className="flex min-w-0 flex-col gap-6">
+              <span data-rise className="inline-flex items-center gap-2 text-[14px] font-medium text-smoke">
+                {accent ? <span className="h-2 w-2 rounded-full" style={{ background: accent }} aria-hidden="true" /> : null}
+                {researching ? 'Research in progress' : returning ? 'Your research' : 'Research ready'}
+              </span>
               <SplitTitle
                 key={title}
                 text={title}
-                delay={0.15}
-                className="font-display text-[56px] leading-[0.98] tracking-[-0.02em] text-ink-black md:text-[96px]"
+                delay={0.1}
+                className="font-display text-[52px] leading-[0.98] tracking-[-0.02em] break-words text-ink-black md:text-[88px]"
               />
-              <p data-rise className="max-w-[620px] text-[20px] leading-[1.4] text-graphite md:text-[22px]">
-                {researching
-                  ? 'Your whole marketing team is on it. The rooms fill in as each agent finishes.'
-                  : 'Your whole marketing team, working together: research, customers, content and tests, ready to present.'}
-              </p>
-              <div data-rise className="max-w-[640px] pt-2">
-                <HeroStats onGo={onGo} />
-              </div>
-              <div data-rise className="flex flex-wrap items-center gap-3 pt-2">
+              {researching ? (
+                <p data-rise className="max-w-[600px] text-[19px] leading-[1.45] text-graphite">
+                  The team is on it. Each room fills in as its agent finishes.
+                </p>
+              ) : headline ? (
+                <div data-rise className="flex max-w-[640px] flex-col gap-2 border-l-2 pl-5" style={{ borderColor: accent ?? 'var(--color-gilt)' }}>
+                  <span className="text-[13px] font-medium text-smoke">The headline</span>
+                  <p className="text-[20px] leading-[1.4] text-ink-black md:text-[22px]">{headline}</p>
+                </div>
+              ) : (
+                <p data-rise className="max-w-[600px] text-[19px] leading-[1.45] text-graphite">
+                  Research, customers and content for {title}, in one place.
+                </p>
+              )}
+              <div data-rise className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => navigate('/brief')}
@@ -268,9 +303,9 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
                 <button
                   type="button"
                   onClick={openTeamChat}
-                  className="inline-flex items-center gap-2 rounded-[11px] border border-ink-black/20 bg-paper-white/70 px-5 py-3 text-[15px] font-medium text-ink-black hover:bg-paper-white"
+                  className="inline-flex items-center gap-2 rounded-[11px] border border-ink-black/15 bg-paper-white px-5 py-3 text-[15px] font-medium text-ink-black hover:bg-ash-mist"
                 >
-                  <MessageCircle size={16} aria-hidden="true" /> Talk to the team
+                  <MessageCircle size={16} aria-hidden="true" /> Ask Juno
                 </button>
               </div>
               <div data-rise className="flex flex-wrap gap-x-5 gap-y-2 text-[14px] text-smoke">
@@ -280,38 +315,40 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
                 <Link to="/sources" className="hover:text-ink-black hover:underline">
                   Add your own files and links
                 </Link>
-                <a href="#doors" className="hover:text-ink-black hover:underline">
-                  Walk the rooms
-                </a>
               </div>
-            </>
-          ) : (
-            <>
-              <SplitTitle
-                text="Your whole marketing team, working together."
-                delay={0.2}
-                className="font-display text-[44px] leading-[1.04] tracking-[-0.01em] text-ink-black md:text-[72px]"
-              />
-              <p data-rise className="max-w-[600px] text-[20px] leading-[1.4] text-graphite">
-                Name any company or product. Juno’s team researches the market, builds the customers you can
-                talk to, drafts the content and tests it, while you get on with your day.
-              </p>
-              <div data-rise className="flex max-w-[640px] flex-col gap-3 pt-1">
-                <CompanySearch />
-                {company ? (
-                  <button
-                    type="button"
-                    onClick={() => setNewCompany(false)}
-                    className="w-fit text-[14px] text-smoke hover:text-ink-black hover:underline"
-                  >
-                    Back to {title}
-                  </button>
-                ) : null}
-              </div>
-            </>
-          )}
-        </div>
-        {children}
+            </div>
+            <div data-rise className="min-w-0">
+              <Ready />
+            </div>
+          </>
+        ) : (
+          <div className="flex max-w-[860px] flex-col gap-6">
+            <span data-rise className="text-[14px] font-medium text-smoke">
+              {returning ? 'Welcome back' : 'Welcome to Juno'}
+            </span>
+            <SplitTitle
+              text="Market research that talks back."
+              delay={0.15}
+              className="font-display text-[44px] leading-[1.04] tracking-[-0.01em] text-ink-black md:text-[76px]"
+            />
+            <p data-rise className="max-w-[620px] text-[19px] leading-[1.45] text-graphite md:text-[20px]">
+              Name any company or product. Juno researches the market, builds customers you can interview,
+              and drafts content you can test on them.
+            </p>
+            <div data-rise className="flex max-w-[640px] flex-col gap-3 pt-1">
+              <CompanySearch />
+              {company ? (
+                <button
+                  type="button"
+                  onClick={() => setNewCompany(false)}
+                  className="w-fit text-[14px] text-smoke hover:text-ink-black hover:underline"
+                >
+                  Back to {title}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -385,23 +422,19 @@ export default function Atrium() {
 
   return (
     <PageShell bare>
-      <Hero
-        title={title}
-        company={company}
-        researching={active?.job_status === 'running'}
-        onGo={enter}
-      >
-        <div data-council className="flex flex-col items-center gap-4">
-          <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
-            The council
-          </span>
-          <Council onGo={enter} />
+      <Hero title={title} company={company} researching={active?.job_status === 'running'} />
+
+      <section className="flex flex-col gap-4">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-display text-[26px] text-ink-black md:text-[30px]">The team</h2>
+          <span className="text-[14px] text-smoke">Click anyone to go to their room</span>
         </div>
-      </Hero>
+        <Team onGo={enter} notes={notes} />
+      </section>
 
       {marquee.length > 0 ? (
         <section className="-mx-4 flex flex-col gap-3 md:-mx-6">
-          <span className="px-6 text-center text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
+          <span className="px-6 text-center text-[12px] font-medium text-smoke">
             Overheard in the Agora
           </span>
           <Marquee
@@ -428,7 +461,7 @@ export default function Atrium() {
         className="flex scroll-mt-24 flex-col gap-8"
       >
         <div className="flex flex-col items-center gap-3 text-center">
-          <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
+          <span className="text-[12px] font-medium text-smoke">
             Choose a door
           </span>
           <SplitTitle

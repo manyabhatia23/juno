@@ -258,3 +258,39 @@ def test_dossier_endpoint_saves_and_confirms(
     saved = json.loads((project / "collabs.json").read_text())
     assert saved["ideas"][0]["creators"][0]["dossier"]["competitor_status"] == "none_found"
     assert client.post("/api/collabs/col_1/creators/ghost/dossier").status_code == 404
+
+
+def test_own_photo_comes_only_from_a_page_that_names_the_creator(tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    """A channel or link page counts only when its title names the creator."""
+    from agora import creators
+
+    creator = {
+        "handle": "dadhowdoi",
+        "name": "Rob Kenney",
+        "dossier": {
+            "sources": [
+                {"url": "https://www.instagram.com/dadhowdoi/"},
+                {"url": "https://www.youtube.com/@DadHowDoI"},
+                {"url": "https://news.example/story"},
+            ]
+        },
+    }
+    pages = creators.own_pages(creator)
+    assert pages[0] == "https://www.youtube.com/@DadHowDoI"
+    assert all("instagram.com" not in p and "news.example" not in p for p in pages)
+
+    seen: list[str] = []
+
+    def fake_page(url: str) -> dict[str, str]:
+        seen.append(url)
+        title = "Some other channel" if len(seen) == 1 else "Dad, how do I? - YouTube"
+        return {"url": "https://img.example/a.jpg", "title": title}
+
+    class Image:
+        ok = True
+        headers = {"content-type": "image/jpeg"}
+        content = b"jpg"
+
+    monkeypatch.setattr(creators.requests, "get", lambda *a, **k: Image())
+    page = creators.find_own_photo(creator, tmp_path, fetch_page=fake_page)
+    assert page == pages[1] and (tmp_path / "creators" / "dadhowdoi.jpg").read_bytes() == b"jpg"

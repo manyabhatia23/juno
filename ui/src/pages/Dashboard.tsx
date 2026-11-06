@@ -18,7 +18,7 @@ import { cn } from '../lib/cn';
 import { ApiError, type DeliverableSummary, type Validation } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { useBriefLatest, useDeliverables, useStatus, useValidations } from '../lib/queries';
-import { humanizeBriefMode, humanizeKind } from '../lib/labels';
+import { humanizeBriefMode, humanizeKind, humanTier } from '../lib/labels';
 
 // Strip common markdown syntax to a plain-text excerpt for the preview card.
 // Heading lines are dropped wholesale: gluing "Market Brief" into the body
@@ -124,13 +124,13 @@ function DeliverableRow({ item }: { item: DeliverableSummary }) {
             variant={readinessVariant(item.decision_readiness)}
             className="text-[13px] font-semibold px-3 py-1.5"
           >
-            {item.decision_readiness}
+            {humanTier(item.decision_readiness)}
           </Badge>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-[12px] tracking-[-0.24px] text-smoke">
         <span>{formatDate(item.created_at)}</span>
-        <Badge variant="neutral">quality: {item.verdict}</Badge>
+        <Badge variant="neutral">Quality: {humanTier(item.verdict)}</Badge>
       </div>
     </Link>
   );
@@ -212,7 +212,7 @@ function LatestValidationCard({ validation }: { validation: Validation }) {
           {validation.question}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="neutral">{verdict}</Badge>
+          <Badge variant="neutral">{humanTier(verdict)}</Badge>
           <Badge variant="neutral">
             n={validation.n_simulated} sim / {validation.n_real} real
           </Badge>

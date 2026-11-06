@@ -80,7 +80,7 @@ export function CompanyChips({ projects }: { projects: ProjectSummary[] }) {
   if (projects.length < 2) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-[12px] font-medium tracking-[0.04em] text-ink-black/60 uppercase">
+      <span className="text-[12px] font-medium text-ink-black/60">
         Your companies
       </span>
       {projects.map((project) => (
@@ -139,7 +139,7 @@ export function ResearchProgress({ project }: { project: ProjectSummary }) {
   if (status !== 'running' && status !== 'failed') return null;
   return (
     <section className="flex flex-col gap-4 rounded-[16px] bg-paper-white p-6 shadow-glow">
-      <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
+      <span className="text-[12px] font-medium text-smoke">
         {status === 'failed' ? 'The research stopped' : `The council is researching ${project.company}`}
       </span>
       <ol className="flex flex-col gap-3">
@@ -260,14 +260,14 @@ export function NeedsPanel({ onGo }: { onGo: (room: Room) => void }) {
               <div className="flex w-full items-center justify-between">
                 <AgentSeal room={room} size={40} />
                 {isSuggested ? (
-                  <span className="rounded-[6px] bg-signal-blue/10 px-2 py-0.5 text-[12px] font-medium tracking-[0.04em] text-signal-blue uppercase">
+                  <span className="rounded-[6px] bg-signal-blue/10 px-2 py-0.5 text-[12px] font-medium text-signal-blue">
                     Juno suggests
                   </span>
                 ) : null}
               </div>
               <span className="text-[21px] leading-[1.15] font-semibold text-ink-black">{need.ask}</span>
               <span className="text-[15px] italic text-smoke">{need.state}</span>
-              <span className="mt-auto inline-flex items-center gap-1 text-[12px] font-medium tracking-[0.04em] text-signal-blue uppercase">
+              <span className="mt-auto inline-flex items-center gap-1 text-[12px] font-medium text-signal-blue">
                 {room.agent} <ArrowRight size={12} className="transition-transform group-hover:translate-x-1" />
               </span>
             </button>

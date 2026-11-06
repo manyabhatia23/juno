@@ -677,7 +677,7 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
 
             {post.references.length ? (
               <div className="flex flex-col gap-1.5">
-                <span className="text-[12px] font-semibold tracking-[0.08em] text-smoke uppercase">
+                <span className="text-[12px] font-semibold text-smoke">
                   Related posts and campaigns in your research
                 </span>
                 {post.references.map((ref) => (
@@ -698,7 +698,7 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
             ) : null}
             {post.searches.length ? (
               <div className="flex flex-col gap-1.5">
-                <span className="text-[12px] font-semibold tracking-[0.08em] text-smoke uppercase">
+                <span className="text-[12px] font-semibold text-smoke">
                   See what others already post
                 </span>
                 <div className="flex flex-wrap gap-1.5">
@@ -719,7 +719,7 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
 
             {used.length ? (
               <div className="flex flex-col gap-1.5">
-                <span className="text-[12px] font-semibold tracking-[0.08em] text-smoke uppercase">
+                <span className="text-[12px] font-semibold text-smoke">
                   Customer words it reuses
                 </span>
                 {used.map((p) => (

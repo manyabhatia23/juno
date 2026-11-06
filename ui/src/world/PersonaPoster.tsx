@@ -103,15 +103,15 @@ export function PersonaPoster({
         <dl
           className={cn(
             'grid rounded-[10px] bg-[var(--color-sun,#e9c46a)]/80 px-3 py-2 text-ink-black',
-            compact ? 'grid-cols-2 gap-x-3 gap-y-1.5' : 'grid-cols-5 gap-3',
+            compact ? 'grid-cols-2 gap-x-3 gap-y-1.5' : 'grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3',
           )}
         >
           {data.demographics.map((d) => (
-            <div key={d.label} className="flex min-w-0 flex-col">
+            // Values wrap instead of being cut off; a long one (an education
+            // line) takes two cells so it stays at about two lines.
+            <div key={d.label} className={cn('flex min-w-0 flex-col', d.value.length > 30 && 'col-span-2')}>
               <dt className="text-[10px] font-bold tracking-[0.08em] uppercase opacity-70">{d.label}</dt>
-              <dd className="truncate text-[13px] font-semibold" title={d.value}>
-                {d.value}
-              </dd>
+              <dd className="text-[13px] leading-[1.3] font-semibold [overflow-wrap:anywhere]">{d.value}</dd>
             </div>
           ))}
         </dl>
@@ -194,7 +194,7 @@ export function PersonaPoster({
         ) : null}
       </div>
 
-      <PersonaSources personaId={personaId} show={compact ? 3 : 5} />
+      <PersonaSources personaId={personaId} />
     </article>
   );
 }

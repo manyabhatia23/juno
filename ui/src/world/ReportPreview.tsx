@@ -80,7 +80,7 @@ export function ReportPreview({ target, onClose }: { target: PreviewTarget; onCl
       >
         <header className="flex items-center gap-3 border-b border-gilt bg-paper-white px-4 py-3 md:px-6">
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="text-[11px] font-medium tracking-[0.04em] text-smoke uppercase">Preview</span>
+            <span className="text-[11px] font-medium text-smoke">Preview</span>
             <span className="truncate text-[16px] font-semibold text-ink-black">{target.title}</span>
           </div>
           <a

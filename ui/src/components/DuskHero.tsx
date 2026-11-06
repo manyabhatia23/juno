@@ -3,7 +3,7 @@ import { cn } from '../lib/cn';
 import { Eyebrow } from './ui';
 
 interface DuskHeroProps {
-  /** Small uppercase slot above the title, e.g. "Project", so the serif title
+  /** Small slot above the title, e.g. "Project", so the serif title
    * reads as a project name rather than the product name. */
   eyebrow?: string;
   title: string;

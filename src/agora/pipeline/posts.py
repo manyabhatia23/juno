@@ -127,6 +127,20 @@ def remember_hints(
 # ------------------------------------------------------------------- text
 
 
+_EM_DASH_RE = re.compile(r"\s*[—―]\s*|\s+--?\s+")
+
+
+def plain(text: Any, limit: int = 2000) -> str:
+    """Text as Nora shows it: no em dashes, single spaces."""
+    value = _EM_DASH_RE.sub(", ", str(text or ""))
+    return re.sub(r"[ \t]+", " ", value).strip(" ,")[:limit]
+
+
+def plain_lines(text: Any) -> str:
+    """Like :func:`plain`, keeping the caption's line breaks."""
+    return "\n".join(plain(line) for line in str(text or "").split("\n"))
+
+
 def hashtags_of(text: str) -> list[str]:
     """Hashtags written in a caption, without the # and without repeats."""
     return list(dict.fromkeys(tag for tag in _HASHTAG_RE.findall(text or "")))
@@ -481,6 +495,76 @@ def find_photos(
     }
 
 
+# ---------------------------------------------------------- your own image
+
+_OWN_MAX = 15_000_000
+
+
+def own_image_path(project_dir: Path, concept_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_]", "", concept_id)
+    return Path(project_dir) / IMAGE_DIR / f"{safe}-own.img"
+
+
+def set_own_image(
+    project_dir: Path, concept_id: str, data: bytes, source: str = "upload"
+) -> dict[str, Any]:
+    """Keep the user's own picture for a post; it is used for the download.
+
+    Raises
+    ------
+    ValueError
+        When the bytes are not a readable image or are too large.
+    """
+    from PIL import Image
+
+    if not data or len(data) > _OWN_MAX:
+        raise ValueError("that file is empty or larger than 15 MB")
+    try:
+        with Image.open(io.BytesIO(data)) as picture:
+            picture.verify()
+            kind = (picture.format or "").lower()
+    except Exception as error:  # noqa: BLE001 - any unreadable file
+        raise ValueError("that is not an image we can read (use JPG, PNG or WebP)") from error
+    path = own_image_path(project_dir, concept_id)
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(data)
+    return update_state(
+        project_dir,
+        concept_id,
+        {"own_image": {"source": source, "format": kind, "saved_at": utcnow()}},
+    )
+
+
+def own_image_from_url(project_dir: Path, concept_id: str, url: str) -> dict[str, Any]:
+    """Fetch a public image link the user pasted and keep it as their own image.
+
+    Raises
+    ------
+    ValueError
+        When the link is not a public web address or not an image.
+    """
+    url = url.strip()
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("paste a link that starts with https://")
+    try:
+        response = _get(url)
+    except (BrandFetchError, requests.RequestException) as error:
+        raise ValueError(f"could not fetch that link: {error}") from error
+    if not response.headers.get("content-type", "").startswith("image/"):
+        raise ValueError(
+            "that link is a page, not an image; right-click the picture and copy its image address"
+        )
+    return set_own_image(project_dir, concept_id, response.content[:_OWN_MAX], source=url)
+
+
+def clear_own_image(project_dir: Path, concept_id: str) -> None:
+    own_image_path(project_dir, concept_id).unlink(missing_ok=True)
+    with _LOCK:
+        media = load_media(project_dir)
+        media.get(concept_id, {}).pop("own_image", None)
+        save_media(project_dir, media)
+
+
 def view(
     concept: dict[str, Any], state: dict[str, Any], persona_name: str | None = None
 ) -> dict[str, Any]:
@@ -496,8 +580,8 @@ def view(
         "persona_id": concept["persona_id"],
         "persona_name": persona_name,
         "format": concept["format"],
-        "hook": latest.get("hook") or concept["hook"],
-        "caption": caption,
+        "hook": plain(latest.get("hook") or concept["hook"], 300),
+        "caption": plain_lines(caption),
         "hashtags": tags,
         "visual": concept.get("visual", ""),
         "phrase_ids": concept.get("phrase_ids", []),
@@ -505,6 +589,14 @@ def view(
         "candidates": candidates,
         "chosen": chosen,
         "image_query": state.get("query"),
+        "own_image": (
+            {
+                "url": f"/api/posts/{quote(concept['id'])}/own?v={quote(own['saved_at'])}",
+                "source": own.get("source"),
+            }
+            if (own := state.get("own_image"))
+            else None
+        ),
         "searched": "candidates" in state,
         "references": state.get("references") or [],
         "searches": hashtag_searches(tags),

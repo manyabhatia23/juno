@@ -61,7 +61,7 @@ function PersonaStrip({
   onToggle: (id: string) => void;
 }) {
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+    <div className="flex flex-wrap gap-2 pb-1">
       {personas.map((persona) => {
         const on = selected.has(persona.id);
         return (

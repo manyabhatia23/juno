@@ -80,3 +80,17 @@ export function humanizeBriefMode(mode: string): string {
   const key = mode.trim().toLowerCase();
   return BRIEF_MODE_LABELS[key] ?? toWords(mode).map(titleWord).join(' ');
 }
+
+/** "NOT USABLE" → "Not usable yet": gate tiers in sentence case for display. */
+export function humanTier(tier: string | null | undefined): string {
+  const map: Record<string, string> = {
+    'NOT USABLE': 'Not usable yet',
+    'HYPOTHESIS ONLY': 'Hypothesis only',
+    'DECISION READY': 'Decision ready',
+    PASS: 'passed',
+    WARN: 'needs a look',
+    BLOCK: 'blocked',
+  };
+  const key = (tier ?? '').trim();
+  return map[key] ?? (key ? key.charAt(0) + key.slice(1).toLowerCase() : '');
+}

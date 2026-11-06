@@ -23,7 +23,26 @@ export type HandItem =
   | 'compact'
   | 'bottle'
   | 'icon'
+  | 'brand'
+  | 'brandsip'
   | 'none';
+/** The company's own product, drawn in its colours, held as the main item. */
+export type BrandItem =
+  | 'box'
+  | 'fries'
+  | 'soda'
+  | 'sundae'
+  | 'bag'
+  | 'can'
+  | 'glassbottle'
+  | 'coffee'
+  | 'iced'
+  | 'dryer'
+  | 'phone'
+  | 'compact'
+  | 'lipstick'
+  | 'bottle'
+  | 'shopper';
 export type SideItem = 'burger' | 'can' | 'cup' | 'none';
 export type FloorItem = 'dog' | 'skateboard' | 'shopping' | 'pram' | 'none';
 export type Accessory = 'headphones' | 'cap' | 'beanie' | 'scarf' | 'none';
@@ -39,6 +58,12 @@ export interface Items {
   accessory: Accessory;
   /** Short labels for what we picked, in the person's terms ("football", "their dog"). */
   interests: string[];
+  /** The company's product in their hands, and its colours. */
+  brand?: { item: BrandItem; a: string; b: string };
+  /** Their hobby as a second prop, beside them or leaning on the bench. */
+  second?: string;
+  /** Brand-coloured trainers, for sportswear companies. */
+  shoes?: string;
 }
 
 const BRANDS: Array<[RegExp, Category]> = [
@@ -293,3 +318,66 @@ export function assignItems(people: SquarePerson[], category: Category, seedOf: 
 }
 
 const HAND_LABELS = new Set(HAND_HOBBIES.map(([, , label]) => label));
+
+// The company's product, by category, varied person to person so the square
+// isn't five identical burger boxes: a box, fries, a drink, a dessert, a bag.
+const BRAND_VARIANTS: Partial<Record<Category, BrandItem[]>> = {
+  food: ['box', 'fries', 'soda', 'sundae', 'bag'],
+  drinks: ['can', 'glassbottle', 'can', 'soda'],
+  coffee: ['coffee', 'iced', 'coffee'],
+  tech: ['phone', 'dryer', 'phone'],
+  beauty: ['compact', 'lipstick', 'compact'],
+  sport: ['bottle'],
+  retail: ['shopper'],
+};
+
+const SIP: ReadonlySet<BrandItem> = new Set(['soda', 'can', 'glassbottle', 'coffee', 'iced', 'bottle']);
+
+const DEFAULT_COLOURS: Partial<Record<Category, [string, string]>> = {
+  food: ['#d52b1e', '#fdc82f'],
+  drinks: ['#d71920', '#ffffff'],
+  coffee: ['#00704a', '#f4efe6'],
+  tech: ['#2d3036', '#c9ced6'],
+  beauty: ['#b8323a', '#f2d4d0'],
+  sport: ['#2d3036', '#f1efea'],
+  retail: ['#24466b', '#f4efe6'],
+};
+
+/**
+ * Put the company's product in (almost) everyone's hands, in its colours,
+ * and move each person's hobby to a second prop beside them. A Dyson
+ * company also gets the hair dryer; a sportswear one, trainers on the feet.
+ */
+export function withBrand(
+  items: Map<string, Items>,
+  order: string[],
+  category: Category,
+  company: string | null | undefined,
+  colours: { a?: string | null; b?: string | null } = {},
+): Map<string, Items> {
+  let variants = BRAND_VARIANTS[category];
+  const dyson = /dyson/i.test(company ?? '');
+  if (dyson) variants = ['dryer', 'dryer', 'phone'];
+  if (!variants) return items;
+  const fallback = DEFAULT_COLOURS[category] ?? ['#24466b', '#f4efe6'];
+  // Dyson's devices are iron and fuchsia, whatever colour its website uses.
+  const a = dyson ? '#c2185b' : colours.a || fallback[0];
+  const b = dyson ? '#7d838c' : colours.b || fallback[1];
+  const out = new Map<string, Items>();
+  order.forEach((id, i) => {
+    const base = items.get(id);
+    if (!base) return;
+    const item = variants![i % variants!.length];
+    // A runner shows it in their shoes, not a trainer floating beside them.
+    const runner = base.prop === 'running';
+    out.set(id, {
+      ...base,
+      hand: SIP.has(item) ? 'brandsip' : 'brand',
+      brand: { item, a, b },
+      second: runner ? undefined : base.prop,
+      side: 'none',
+      shoes: category === 'sport' ? a : runner ? '#d0533f' : undefined,
+    });
+  });
+  return out;
+}

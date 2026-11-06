@@ -12,16 +12,17 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from agora.connectors.web import WebSearchUnavailable
 from agora.creators import photo_path
 from agora.pipeline import posts as posts_pipeline
-from agora.pipeline.collabs import run_dossier
+from agora.pipeline.collab_plan import plan_budget
+from agora.pipeline.collabs import fill_photos, run_dossier
 from agora.store.db import connect
 
 
@@ -36,6 +37,12 @@ class SearchRequest(BaseModel):
     """Body for ``POST /api/posts/{id}/search``: words to search photos for."""
 
     query: str
+
+
+class ImageLinkRequest(BaseModel):
+    """Body for ``POST /api/posts/{id}/own-image-url``: a public image address."""
+
+    url: str
 
 
 class ChooseRequest(BaseModel):
@@ -102,9 +109,70 @@ def register_post_routes(app: FastAPI) -> None:
         finally:
             db.close()
 
+    def listed(post_id: str) -> dict[str, Any]:
+        """One post as listed, without searching for photos."""
+        db = conn()
+        try:
+            found = next(
+                (p for p in posts_pipeline.list_posts(db, project()) if p["id"] == post_id), None
+            )
+        finally:
+            db.close()
+        if found is None:
+            raise HTTPException(status_code=404, detail="no such post")
+        return found
+
+    @app.post("/api/posts/{post_id}/own-image")
+    async def own_image_upload(post_id: str, file: Annotated[UploadFile, File()]) -> dict[str, Any]:
+        """Use the user's own picture for this post (kept in the project folder)."""
+        listed(post_id)
+        try:
+            posts_pipeline.set_own_image(project(), post_id, await file.read())
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return listed(post_id)
+
+    @app.post("/api/posts/{post_id}/own-image-url")
+    def own_image_link(post_id: str, body: ImageLinkRequest) -> dict[str, Any]:
+        """Use a picture from a public link the user pasted."""
+        listed(post_id)
+        try:
+            posts_pipeline.own_image_from_url(project(), post_id, body.url)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return listed(post_id)
+
+    @app.delete("/api/posts/{post_id}/own-image")
+    def own_image_clear(post_id: str) -> dict[str, Any]:
+        """Go back to Nora's illustration."""
+        posts_pipeline.clear_own_image(project(), post_id)
+        return listed(post_id)
+
+    @app.get("/api/posts/{post_id}/own")
+    def own_image(post_id: str) -> FileResponse:
+        """The user's own picture for this post."""
+        path = posts_pipeline.own_image_path(project(), post_id)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="no picture")
+        return FileResponse(path, media_type="image/*")
+
     @app.get("/api/posts/{post_id}/download.png")
     def download_png(post_id: str) -> Response:
-        """The post as a ready-to-share 1080x1350 image."""
+        """The post as a ready-to-share 1080x1350 image (the user's own picture if set)."""
+        own = posts_pipeline.own_image_path(project(), post_id)
+        if own.is_file():
+            item = listed(post_id)
+            name = re.sub(r"[^a-z0-9]+", "-", item["hook"].lower()).strip("-")[:40] or "post"
+            main, _second = posts_pipeline.brand_colours(project())
+            return Response(
+                posts_pipeline.compose_png(
+                    {**item, "image": {"creator": None, "license": None}},
+                    own.read_bytes(),
+                    main or "#1d3f6e",
+                ),
+                media_type="image/png",
+                headers={"Content-Disposition": f'attachment; filename="{name}.png"'},
+            )
         item = post_or_404(post_id)
         photo = None
         image = item["image"] or {}
@@ -157,6 +225,18 @@ def register_post_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=400, detail=str(error)) from error
         finally:
             db.close()
+
+    @app.get("/api/collabs/plan")
+    def collab_plan(budget: float | None = None) -> dict[str, Any]:
+        """A tiered creator roster and its cost (code only); the default mix without a budget."""
+        if budget is not None and (budget < 0 or budget > 50_000_000):
+            raise HTTPException(status_code=400, detail="enter a budget between $0 and $50M")
+        return plan_budget(budget)
+
+    @app.post("/api/collabs/photos")
+    def collab_photos() -> dict[str, Any]:
+        """Find photos for creators from their own public pages (no model)."""
+        return fill_photos(project())
 
     @app.get("/api/creators/{handle}.jpg")
     def creator_photo(handle: str) -> FileResponse:

@@ -404,3 +404,31 @@ def test_illustration_draws_the_scene_from_the_words() -> None:
     assert pick_elements("nothing here") == ["meal", "counter"]
     image = Image.open(io.BytesIO(illustrate("Order on the app", "#da291c", "#ffc72c")))
     assert image.size == (1080, 1350)
+
+
+def test_your_own_image_is_kept_and_used_for_the_download(
+    client: TestClient, project: Path
+) -> None:
+    """Upload a picture: the post shows it and the download is built on it."""
+    import io
+
+    from PIL import Image
+
+    cid = _cid(project)
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 50), (200, 30, 30)).save(buffer, format="PNG")
+    body = client.post(
+        f"/api/posts/{cid}/own-image", files={"file": ("mine.png", buffer.getvalue(), "image/png")}
+    ).json()
+    assert body["own_image"]["source"] == "upload"
+    assert client.get(body["own_image"]["url"]).status_code == 200
+    png = client.get(f"/api/posts/{cid}/download.png")
+    assert png.status_code == 200 and png.content[:4] == b"\x89PNG"
+    bad = client.post(
+        f"/api/posts/{cid}/own-image", files={"file": ("x.txt", b"hello", "text/plain")}
+    )
+    assert bad.status_code == 400
+    assert (
+        client.post(f"/api/posts/{cid}/own-image-url", json={"url": "ftp://x"}).status_code == 400
+    )
+    assert client.delete(f"/api/posts/{cid}/own-image").json()["own_image"] is None

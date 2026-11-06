@@ -156,7 +156,7 @@ export default function Sources() {
       <section className="grid grid-cols-1 gap-8 lg:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">Add your own sources</span>
+            <span className="text-[12px] font-medium text-smoke">Add your own sources</span>
             <PageTitle as="h2">Bring what you know</PageTitle>
             <p className="max-w-[560px] text-[16px] text-graphite">
               Files and links you add sit beside the web research. Personas, Nora’s phrases and the
@@ -183,7 +183,7 @@ export default function Sources() {
       <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-col gap-1">
-            <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">Every source</span>
+            <span className="text-[12px] font-medium text-smoke">Every source</span>
             <PageTitle as="h2">{sources.data ? `${sources.data.total} sources` : 'Sources'}</PageTitle>
           </div>
           <label className="flex items-center gap-2 rounded-[10px] bg-paper-white px-3 py-2 shadow-hairline">
@@ -199,7 +199,7 @@ export default function Sources() {
         </div>
         <div className="overflow-hidden rounded-[14px] bg-paper-white shadow-hairline">
           <table className="w-full text-left text-[14px]">
-            <thead className="border-b border-gilt text-[12px] tracking-[0.03em] text-smoke uppercase">
+            <thead className="border-b border-gilt text-[12px] text-smoke">
               <tr>
                 <th className="px-4 py-3 font-medium">Source</th>
                 <th className="hidden px-4 py-3 font-medium md:table-cell">Type</th>

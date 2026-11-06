@@ -120,12 +120,25 @@ def _collect(content: list[Any]) -> tuple[dict[str, dict[str, Any]], list[str]]:
     return results, order
 
 
+_QUESTION_PROMPT = (
+    "Find the answer to this question with current, credible sources: {query}\n\n"
+    "Search until you find concrete facts (figures with dates, named products, named "
+    "campaigns, what real customers say). Prefer company filings and releases, "
+    "established news and trade press, analyst and industry data, and, for what "
+    "customers think, real discussions (forums, Reddit, social posts, reviews). For "
+    "each useful source, state the specific fact it contains and cite it. If the "
+    "sources disagree, say so. Do not speculate beyond what the sources say."
+)
+
+
 def search_web(
     query: str,
     *,
     limit: int = 10,
     model: str,
     client: Any | None = None,
+    allowed_domains: list[str] | None = None,
+    question: bool = False,
 ) -> list[Evidence]:
     """Run one web-search-enabled Messages call and map results to Evidence.
 
@@ -162,12 +175,21 @@ def search_web(
         client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
 
     max_uses = max(1, min(_MAX_SEARCHES, -(-limit // _RESULTS_PER_SEARCH)))
+    tool: dict[str, Any] = {
+        "type": WEB_SEARCH_TOOL_TYPE,
+        "name": "web_search",
+        "max_uses": max_uses,
+    }
+    if allowed_domains:
+        # e.g. ["reddit.com", "x.com"] to hear customers in their own words.
+        tool["allowed_domains"] = allowed_domains
+    prompt = (_QUESTION_PROMPT if question else _PROMPT).format(query=query)
     try:
         response = client.messages.create(
             model=model,
             max_tokens=_MAX_TOKENS,
-            messages=[{"role": "user", "content": _PROMPT.format(query=query)}],
-            tools=[{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": max_uses}],
+            messages=[{"role": "user", "content": prompt}],
+            tools=[tool],
         )
     except Exception as error:  # SDK errors share no public base we can rely on
         raise RuntimeError(f"web search request failed: {error}") from error
@@ -181,6 +203,8 @@ def search_web(
         title = entry["title"] or url
         text = title + "\n\n" + "\n\n".join(entry["excerpts"])
         meta: dict[str, Any] = {"query": query}
+        if allowed_domains:
+            meta["domains"] = allowed_domains
         if entry["page_age"]:
             meta["published"] = entry["page_age"]
         items.append(

@@ -2,7 +2,7 @@ import { useParams } from 'react-router-dom';
 import { useDeliverable, useValidations } from '../lib/queries';
 import { ApiError, type Deliverable } from '../lib/api';
 import { formatDate } from '../lib/format';
-import { humanizeCriterion, humanizeKind } from '../lib/labels';
+import { humanizeCriterion, humanizeKind, humanTier } from '../lib/labels';
 import {
   Badge,
   Card,
@@ -134,7 +134,7 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
             variant={readinessVariant(deliverable.decision_readiness)}
             className="text-[14px] font-semibold px-3.5 py-1.5"
           >
-            {deliverable.decision_readiness}
+            {humanTier(deliverable.decision_readiness)}
           </Badge>
         </div>
       ) : null}
@@ -143,7 +143,7 @@ function DeliverableHeader({ deliverable }: { deliverable: Deliverable }) {
           <span className="text-[12px] font-medium tracking-[-0.24px] text-smoke">
             artifact quality
           </span>
-          <Badge variant={verdictVariant(deliverable.verdict)}>{deliverable.verdict}</Badge>
+          <Badge variant={verdictVariant(deliverable.verdict)}>Quality: {humanTier(deliverable.verdict)}</Badge>
           <span
             className="cursor-help text-[12px] font-medium tracking-[-0.24px] text-smoke"
             title="Composite of internal gate dimensions, 0-100. Process quality, not market truth."

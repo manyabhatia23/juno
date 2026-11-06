@@ -28,6 +28,7 @@ below. Ground every concept in the brief and in what this persona cares about.
   appear in your hook or caption; code checks this and removes any that do not.
 - Do not invent statistics, prices, awards, or claims the brief does not support.
 - Do not use em dashes.
+- Voice: plain, casual and human, like a real person posting, not a brand template. Short lines someone could copy and paste. No em dashes anywhere. Avoid tidy three-part lists, neat parallel phrasing, closing one-liners and marketing jargon. Check the research for what the brand already did (campaigns, taglines, menu items) and never repeat it; build on it instead.
 
 ## Output format
 

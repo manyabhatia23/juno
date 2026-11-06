@@ -152,6 +152,7 @@ def _no_picture_hunt(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(agora.server, "brand_portfolio", lambda company: {})
     monkeypatch.setattr(agora.server, "logo_colours", lambda files: [])
+    monkeypatch.setattr(agora.server, "slide_pictures", lambda slides, company, url_of: {})
     monkeypatch.setattr(
         agora.server,
         "hunt_brand_images",
@@ -161,3 +162,11 @@ def _no_picture_hunt(monkeypatch: pytest.MonkeyPatch) -> None:
             "articles": [],
         },
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_creator_photo_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Creator photo lookups (their own pages) never touch the network in tests."""
+    import agora.pipeline.collabs
+
+    monkeypatch.setattr(agora.pipeline.collabs, "find_own_photo", lambda creator, project_dir: None)

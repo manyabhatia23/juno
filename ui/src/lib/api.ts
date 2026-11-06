@@ -584,8 +584,12 @@ export interface DeckSlide {
     | 'portfolio'
     | 'opportunities'
     | 'risks'
-    | 'moves';
+    | 'moves'
+    | 'story'
+    | 'people';
   title: string;
+  /** How-this-was-built: the best sources, as short citations. */
+  top_sources?: { label: string; url: string | null }[];
   /** Cover: the company's logo and a credited picture found on the web. */
   logo?: string | null;
   image?: WebImage | null;
@@ -596,6 +600,9 @@ export interface DeckSlide {
   source_url?: string | null;
   /** Scatter: the company's own point, drawn in its colour. */
   highlight?: string;
+  /** Scatter: why each brand sits where it does, and what the map tells us. */
+  reasons?: Record<string, string>;
+  takeaway?: string;
   /** Scatter: brand logos to draw as the points, by label. */
   logos?: Record<string, string>;
   /** The act the slide belongs to ("The strategy", "Appendix"…). */
