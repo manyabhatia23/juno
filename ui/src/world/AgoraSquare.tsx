@@ -9,13 +9,14 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MessageCircle, Phone, X } from 'lucide-react';
+import { MessageCircle, Phone, Users, X } from 'lucide-react';
 import { CalibrationBadges } from '../components/ui';
 import { cn } from '../lib/cn';
 import type { Persona, PersonaSummary } from '../lib/api';
 import { usePersona } from '../lib/queries';
 import { HumanSeated, HumanStanding, humanLookFor, type SeatPose } from './humanFigure';
 import { hash } from './personaLook';
+import { GroupConversation } from './GroupConversation';
 import { PersonaPortrait } from './PersonaPortrait';
 
 const W = 1200;
@@ -333,7 +334,7 @@ function Chips({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-function Card({ placed, onClose }: { placed: Placed; onClose: () => void }) {
+function Card({ placed, onClose, onGroup }: { placed: Placed; onClose: () => void; onGroup: () => void }) {
   const navigate = useNavigate();
   const { persona, spot } = placed;
   const detail = usePersona(persona.id).data;
@@ -374,6 +375,39 @@ function Card({ placed, onClose }: { placed: Placed; onClose: () => void }) {
         <span className="mt-2 inline-block rounded-md bg-signal-blue/10 px-2 py-0.5 text-[12px] text-signal-blue">{persona.segment_name}</span>
       ) : null}
       <p className="mt-3 text-[14.5px] italic leading-[1.45] text-graphite">“{voiceOf(detail, persona, 200)}”</p>
+      <div className="mt-3 flex flex-col gap-2">
+        <span className="text-[12px] font-medium tracking-[0.03em] text-smoke uppercase">Talk one-to-one</span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => navigate(`/personas/${persona.id}`)}
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-ink-black px-3 py-2 text-[14px] font-medium text-paper-white hover:opacity-90"
+          >
+            <MessageCircle size={15} aria-hidden="true" /> Chat
+          </button>
+          {active ? (
+            <button
+              type="button"
+              onClick={() => navigate(`/personas/${persona.id}?call=1`)}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-paper-white px-3 py-2 text-[14px] font-medium text-ink-black ring-1 ring-black/15 hover:ring-black/30"
+            >
+              <Phone size={15} aria-hidden="true" /> Call
+            </button>
+          ) : null}
+        </div>
+        {active ? (
+          <>
+            <span className="mt-1 text-[12px] font-medium tracking-[0.03em] text-smoke uppercase">Or with others</span>
+            <button
+              type="button"
+              onClick={onGroup}
+              className="inline-flex items-center justify-center gap-1.5 rounded-[9px] bg-signal-blue/10 px-3 py-2 text-[14px] font-medium text-signal-blue hover:bg-signal-blue/15"
+            >
+              <Users size={15} aria-hidden="true" /> Start a group conversation
+            </button>
+          </>
+        ) : null}
+      </div>
       <Chips title="Cares about" items={cares} />
       <Chips title="Frustrated by" items={frustrated} />
       <Chips title="Spends time on" items={online} />
@@ -382,24 +416,6 @@ function Card({ placed, onClose }: { placed: Placed; onClose: () => void }) {
           <CalibrationBadges calibration={persona.calibration} />
         </div>
       ) : null}
-      <div className="mt-4 flex gap-2">
-        <button
-          type="button"
-          onClick={() => navigate(`/personas/${persona.id}`)}
-          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-ink-black px-3 py-2 text-[14px] font-medium text-paper-white hover:opacity-90"
-        >
-          <MessageCircle size={15} aria-hidden="true" /> Talk
-        </button>
-        {active ? (
-          <button
-            type="button"
-            onClick={() => navigate(`/personas/${persona.id}?call=1`)}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-paper-white px-3 py-2 text-[14px] font-medium text-ink-black ring-1 ring-black/15 hover:ring-black/30"
-          >
-            <Phone size={15} aria-hidden="true" /> Call
-          </button>
-        ) : null}
-      </div>
       {!active ? <p className="mt-2 text-[12px] text-smoke">Still a draft: not yet calibrated.</p> : null}
     </div>
   );
@@ -472,7 +488,8 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
     () => (id: string, text: string) => setLines((prev) => (prev[id] === text ? prev : { ...prev, [id]: text })),
     [],
   );
-  const exchange = useExchange(seated, Boolean(open || hover));
+  const [group, setGroup] = useState<string[] | null>(null);
+  const exchange = useExchange(seated, Boolean(open || hover || group));
 
   useEffect(() => {
     if (!open) return undefined;
@@ -506,6 +523,15 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
           {active} {active === 1 ? 'person is' : 'people are'} in the square
           {seated.length > active ? `, plus ${seated.length - active} still being calibrated` : ''}.
         </p>
+        {active > 1 ? (
+          <button
+            type="button"
+            onClick={() => setGroup([])}
+            className="inline-flex items-center gap-2 rounded-[10px] bg-ink-black px-4 py-2 text-[14px] font-medium text-paper-white hover:opacity-90"
+          >
+            <Users size={15} aria-hidden="true" /> Join the conversation
+          </button>
+        ) : null}
       </div>
       {seated.map((placed) => (
         <LineSource key={placed.persona.id} placed={placed} onLine={onLine} />
@@ -533,10 +559,35 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
               ))}
           </svg>
           {hoverPlaced ? <Thought placed={hoverPlaced} /> : null}
-          {openPlaced ? <Card placed={openPlaced} onClose={() => setOpen(null)} /> : null}
+          {openPlaced ? (
+            <Card
+              placed={openPlaced}
+              onClose={() => setOpen(null)}
+              onGroup={() => {
+                setGroup([openPlaced.persona.id]);
+                setOpen(null);
+              }}
+            />
+          ) : null}
+          {active > 1 && !open ? (
+            <button
+              type="button"
+              onClick={() => setGroup([])}
+              className="absolute right-4 bottom-4 z-10 inline-flex items-center gap-2 rounded-full bg-paper-white/95 px-4 py-2 text-[13px] font-medium text-ink-black shadow-[0_6px_18px_rgba(0,0,0,0.15)] ring-1 ring-black/10 hover:bg-paper-white"
+            >
+              <Users size={14} aria-hidden="true" /> Gather a group and talk with them
+            </button>
+          ) : null}
           {speaking && exchange && !open && !hover ? <Said placed={speaking} text={lines[speaking.persona.id] ?? exchange.text} /> : null}
         </div>
       </div>
+      {group ? (
+        <GroupConversation
+          personas={seated.map((s) => s.persona)}
+          initial={group}
+          onClose={() => setGroup(null)}
+        />
+      ) : null}
     </section>
   );
 }

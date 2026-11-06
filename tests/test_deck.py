@@ -88,3 +88,23 @@ def test_framework_slides_and_missing_list(tmp_path) -> None:  # noqa: ANN001
     assert by_kind["scatter"]["points"] == [{"label": "Acme", "x": 0.8, "y": 0.6}]
     assert by_kind["matrix"]["note"].startswith("Draft")
     assert "swot" in deck["missing_frameworks"] and "porter" not in deck["missing_frameworks"]
+
+
+def test_pptx_uses_company_colour() -> None:
+    """The cover and accents take the company's colour; navy when it is unknown."""
+    import io
+    import zipfile
+
+    from agora.pipeline.deck import render_pptx
+
+    deck = {
+        "company": "Acme",
+        "slides": [{"kind": "title", "title": "Acme", "subtitle": "s", "facts": [], "number": 1}],
+    }
+
+    def cover_xml(data: bytes) -> str:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            return archive.read("ppt/slides/slide1.xml").decode()
+
+    assert "C80026" in cover_xml(render_pptx(deck, accent="#c80026"))
+    assert "1D3F6E" in cover_xml(render_pptx(deck))

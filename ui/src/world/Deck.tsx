@@ -213,11 +213,11 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
 
 function TitleSlide({ slide }: { slide: DeckSlide }) {
   return (
-    <div className="relative flex h-full flex-col justify-between bg-ink-black p-8 text-paper-white md:p-14">
+    <div className="relative flex h-full flex-col justify-between bg-signal-blue p-8 text-white md:p-14">
       {/* The company's own colour, read from its website, marks the cover. */}
       <span
         className="absolute top-0 left-0 h-full w-2"
-        style={{ background: 'var(--color-brand, var(--color-signal-blue))' }}
+        style={{ background: 'rgba(255,255,255,0.25)' }}
         aria-hidden="true"
       />
       <span className="text-[12px] font-medium tracking-[0.06em] text-paper-white/60 uppercase">Market research · prepared by Athena</span>

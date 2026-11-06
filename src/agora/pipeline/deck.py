@@ -457,17 +457,28 @@ def _framework_slides(deliverables: DeliverableStore) -> list[dict[str, Any]]:
 
 # --------------------------------------------------------------------- pptx
 
-_INK = (0x2A, 0x1C, 0x10)
-_GOLD = (0x8C, 0x5A, 0x12)
-_PAPER = (0xFB, 0xF5, 0xE8)
-_MUTED = (0x7B, 0x6A, 0x57)
+_INK = (0x0F, 0x1D, 0x33)
+_ACCENT = (0x1D, 0x3F, 0x6E)  # navy, when the company's colour is unknown
+_PAPER = (0xFF, 0xFF, 0xFF)
+_MUTED = (0x5E, 0x68, 0x78)
 
 
-def render_pptx(deck: dict[str, Any]) -> bytes:
+def _hex_rgb(value: str | None) -> tuple[int, int, int] | None:
+    match = re.fullmatch(r"#?([0-9a-fA-F]{6})", (value or "").strip())
+    if not match:
+        return None
+    digits = match.group(1)
+    return (int(digits[0:2], 16), int(digits[2:4], 16), int(digits[4:6], 16))
+
+
+def render_pptx(deck: dict[str, Any], accent: str | None = None) -> bytes:
     """Write the deck to a 16:9 PowerPoint file and return its bytes.
 
-    Charts are native PowerPoint charts, so numbers stay editable.
+    Charts are native PowerPoint charts, so numbers stay editable. ``accent``
+    is the company's colour (a readable hex from its website); it colours the
+    cover, headings and chart bars. Navy is used when it is missing.
     """
+    brand = _hex_rgb(accent) or _ACCENT
     from pptx import Presentation
     from pptx.chart.data import CategoryChartData, XyChartData
     from pptx.dml.color import RGBColor
@@ -501,7 +512,7 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
         slide = prs.slides.add_slide(blank)
         slide.background.fill.solid()
         slide.background.fill.fore_color.rgb = rgb(_PAPER)
-        text(slide, 0.7, 0.45, 10, 0.4, (deck.get("company") or "").upper(), 11, _GOLD, True)
+        text(slide, 0.7, 0.45, 10, 0.4, (deck.get("company") or "").upper(), 11, brand, True)
         text(slide, 0.7, 0.8, 12, 0.9, slide_data.get("title", ""), 32, _INK)
         text(slide, 12.2, 6.9, 0.8, 0.4, str(slide_data.get("number", "")), 10, _MUTED)
         if slide_data.get("note"):
@@ -526,7 +537,7 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
         else:
             graphic.has_legend = False
             graphic.plots[0].series[0].format.fill.solid()
-            graphic.plots[0].series[0].format.fill.fore_color.rgb = rgb(_GOLD)
+            graphic.plots[0].series[0].format.fill.fore_color.rgb = rgb(brand)
             graphic.category_axis.reverse_order = True
         return graphic
 
@@ -535,11 +546,11 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
         if kind == "title":
             slide = prs.slides.add_slide(blank)
             slide.background.fill.solid()
-            slide.background.fill.fore_color.rgb = rgb(_INK)
+            slide.background.fill.fore_color.rgb = rgb(brand)
             text(slide, 0.9, 2.2, 11, 1.4, data["title"], 60, _PAPER)
-            text(slide, 0.9, 3.6, 11, 0.6, data["subtitle"], 22, (0xE8, 0xD3, 0xA4))
+            text(slide, 0.9, 3.6, 11, 0.6, data["subtitle"], 22, (0xF4, 0xEC, 0xD8))
             facts = "    ".join(f"{f['value']} {f['label']}" for f in data["facts"])
-            text(slide, 0.9, 5.6, 11, 0.5, facts, 16, (0xE8, 0xD3, 0xA4))
+            text(slide, 0.9, 5.6, 11, 0.5, facts, 16, (0xF4, 0xEC, 0xD8))
         elif kind == "bullets":
             slide = page(data)
             text(slide, 0.7, 1.9, 11.8, 4.9, [f"•  {item}" for item in data["items"]], 20)
@@ -553,16 +564,16 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
             width = 11.9 / max(1, len(data["items"]))
             for index, item in enumerate(data["items"]):
                 x = 0.7 + index * width
-                text(slide, x, 1.9, width - 0.3, 0.9, item["name"], 18, _GOLD, True)
+                text(slide, x, 1.9, width - 0.3, 0.9, item["name"], 18, brand, True)
                 text(slide, x, 2.9, width - 0.3, 2.4, item["description"], 14)
                 text(slide, x, 5.2, width - 0.3, 1.0, f"Wants to: {item['need']}", 13, _MUTED)
-                text(slide, x, 6.2, width - 0.3, 0.4, f"{item['personas']} personas", 12, _GOLD)
+                text(slide, x, 6.2, width - 0.3, 0.4, f"{item['personas']} personas", 12, brand)
         elif kind == "swot":
             slide = page(data)
             for index, name in enumerate(("strengths", "weaknesses", "opportunities", "threats")):
                 x = 0.7 + (index % 2) * 6.1
                 y = 1.85 + (index // 2) * 2.5
-                text(slide, x, y, 5.8, 0.4, name.capitalize(), 16, _GOLD, True)
+                text(slide, x, y, 5.8, 0.4, name.capitalize(), 16, brand, True)
                 items = [f"•  {item}" for item in data["quadrants"].get(name, [])[:3]]
                 text(slide, x, y + 0.45, 5.8, 2.0, items, 12)
         elif kind == "pestle":
@@ -570,7 +581,7 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
             for index, factor in enumerate(data["factors"]):
                 x = 0.7 + (index % 3) * 4.05
                 y = 1.85 + (index // 3) * 2.5
-                text(slide, x, y, 3.8, 0.4, factor["name"], 16, _GOLD, True)
+                text(slide, x, y, 3.8, 0.4, factor["name"], 16, brand, True)
                 text(slide, x, y + 0.45, 3.8, 2.0, [f"•  {i}" for i in factor["items"]], 12)
         elif kind == "forces":
             slide = page(data)
@@ -585,7 +596,7 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
                     0.4,
                     f"{force['name']} · {force['intensity']}",
                     15,
-                    _GOLD,
+                    brand,
                     True,
                 )
                 text(slide, x, y + 0.45, 3.8, 2.0, [f"•  {i}" for i in force["items"]], 12)
@@ -594,7 +605,7 @@ def render_pptx(deck: dict[str, Any]) -> bytes:
             for index, cell in enumerate(data["cells"]):
                 x = 0.7 + (index % 2) * 6.1
                 y = 1.85 + (index // 2) * 2.5
-                text(slide, x, y, 5.8, 0.4, cell["name"], 16, _GOLD, True)
+                text(slide, x, y, 5.8, 0.4, cell["name"], 16, brand, True)
                 text(slide, x, y + 0.4, 5.8, 0.3, cell["detail"], 11, _MUTED)
                 text(slide, x, y + 0.75, 5.8, 1.7, [f"•  {i}" for i in cell["items"]], 12)
         elif kind == "scatter":

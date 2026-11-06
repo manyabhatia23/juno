@@ -1,18 +1,16 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../../lib/cn';
 import { roomFor, ROOMS } from '../../world/rooms';
-import { useActiveProject } from '../../world/JunoDesk';
 import { JunoLogo } from '../../world/JunoLogo';
 import { ThemeToggle } from '../../world/theme';
 
 /**
  * The map bar: Juno's logo, one door per room (its agent and what it is for),
- * the company being studied, and the light/dark switch.
+ * and the light/dark switch, all on one line.
  */
 export function NavCapsule() {
   const { pathname } = useLocation();
   const here = roomFor(pathname);
-  const { active } = useActiveProject();
   return (
     <nav
       aria-label="Rooms"
@@ -26,7 +24,7 @@ export function NavCapsule() {
         <JunoLogo />
       </NavLink>
       <span className="h-5 w-px shrink-0 bg-gilt" aria-hidden="true" />
-      <ul className="flex items-center gap-1">
+      <ul className="flex flex-nowrap items-center gap-1">
         {ROOMS.map((room) => {
           const active = room.id === here.id;
           return (
@@ -36,7 +34,7 @@ export function NavCapsule() {
                 title={room.id === 'agora' ? `The Agora: your customers` : `${room.agent}, ${room.role}: ${room.label}`}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 transition-colors',
+                  'flex items-center gap-1.5 whitespace-nowrap rounded-[9px] px-2.5 py-1.5 transition-colors',
                   'text-[13px] font-medium tracking-[-0.01em]',
                   active
                     ? 'bg-ash-mist text-ink-black shadow-hairline'
@@ -50,21 +48,6 @@ export function NavCapsule() {
           );
         })}
       </ul>
-      {active ? (
-        <>
-          <span className="h-5 w-px shrink-0 bg-gilt" aria-hidden="true" />
-          <NavLink
-            to="/"
-            title="Switch or add a company"
-            className="hidden shrink-0 items-center gap-1.5 text-[13px] text-smoke hover:text-ink-black md:flex"
-          >
-            Studying{' '}
-            <span className="font-medium text-ink-black">
-              {active.company.split(':')[0]}
-            </span>
-          </NavLink>
-        </>
-      ) : null}
       <ThemeToggle />
     </nav>
   );
