@@ -16,6 +16,7 @@ import sqlite3
 from collections import Counter
 from typing import Any
 
+from agora.sources.cite import short_citation
 from agora.sources.quality import TIER_LABELS, TIER_ORDER, UNRATED, domain_of, evidence_tier
 from agora.store.ab_tests import ABTestStore
 from agora.store.deliverables import DeliverableStore
@@ -356,79 +357,109 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
         }
     ]
 
-    headline = _headline(found, ansoff)
-    if headline:
-        slides.append(headline)
+    storyline = deliverables.latest("storyline")
+    story = list((storyline.meta or {}).get("slides") or []) if storyline is not None else []
+    pictures = visuals.get("slide_images") or {}
+    if story:
+        # Athena's argued storyline leads; the frameworks become the appendix.
+        for item in story:
+            cited = [e for i in item.get("sources") or [] if (e := store.get(i)) is not None]
+            slides.append(
+                {
+                    **item,
+                    "kind": "story",
+                    "picture": pictures.get(item.get("id")),
+                    "source_list": [
+                        {
+                            "id": e.id,
+                            "label": re.sub(
+                                r" \([^)]*\)$",
+                                "",
+                                short_citation(e.title, e.url, e.source_type, [company]),
+                            ),
+                            "url": e.url,
+                        }
+                        for e in cited
+                    ],
+                }
+            )
+    else:
+        headline = _headline(found, ansoff)
+        if headline:
+            slides.append(headline)
 
-    products = [p for p in portfolio.get("products") or [] if p.get("image")][:6]
-    if products:
+    catalog = [p for p in portfolio.get("products") or [] if p.get("name")][:24]
+    if catalog:
         slides.append(
             {
                 "kind": "portfolio",
                 "title": (
                     f"{company} and the {portfolio['maker']} range"
                     if portfolio.get("kind") == "product" and portfolio.get("maker")
-                    else "The portfolio"
+                    else "The range"
                 ),
-                "caption": (
-                    "Product lines listed for the company on Wikidata; "
-                    "photos from Wikimedia Commons."
-                ),
-                "products": products,
+                "caption": "Product lines listed on Wikidata; photos from Wikimedia Commons.",
+                "products": catalog,
                 "source_url": portfolio.get("wikidata"),
             }
         )
 
-    # Opportunities: the evidenced Ansoff options first, else the SWOT's.
-    options = growth_options(ansoff.markdown) if ansoff is not None else []
-    if options:
+    if not story:
+        # Opportunities: the evidenced Ansoff options first, else the SWOT's.
+        options = growth_options(ansoff.markdown) if ansoff is not None else []
+        if options:
+            slides.append(
+                {
+                    "kind": "opportunities",
+                    "title": "Where growth can come from",
+                    "items": options[:6],
+                    "note": _gate_note(ansoff),
+                }
+            )
+        elif swot_parts.get("opportunities"):
+            slides.append(
+                {
+                    "kind": "bullets",
+                    "title": "Where growth can come from",
+                    "items": bullets(swot_parts["opportunities"], limit=5),
+                }
+            )
+        risks = _risks(swot_parts, porter)
+        if risks:
+            slides.append({"kind": "risks", "title": "Risks to watch", "items": risks})
+        moves = recommended_moves(ansoff.markdown) if ansoff is not None else []
+        if moves:
+            slides.append({"kind": "moves", "title": "What we recommend", "items": moves})
+        else:
+            so_what = bullets(swot_parts.get("so what", ""), limit=5)
+            if so_what:
+                slides.append({"kind": "bullets", "title": "What we recommend", "items": so_what})
+
+    people = [p for p in PersonaStore(conn).list() if p.status == "active"]
+    segment_names = {s.id: s.name for s in SegmentStore(conn).list_by_brief(brief.id)}
+    if people:
         slides.append(
             {
-                "kind": "opportunities",
-                "title": "Where growth can come from",
-                "items": options[:6],
-                "note": _gate_note(ansoff),
-            }
-        )
-    elif swot_parts.get("opportunities"):
-        slides.append(
-            {
-                "kind": "bullets",
-                "title": "Where growth can come from",
-                "items": bullets(swot_parts["opportunities"], limit=5),
-            }
-        )
-
-    risks = _risks(swot_parts, porter)
-    if risks:
-        slides.append({"kind": "risks", "title": "Risks to watch", "items": risks})
-
-    moves = recommended_moves(ansoff.markdown) if ansoff is not None else []
-    if moves:
-        slides.append({"kind": "moves", "title": "What we recommend", "items": moves})
-    else:
-        so_what = bullets(swot_parts.get("so what", ""), limit=5)
-        if so_what:
-            slides.append({"kind": "bullets", "title": "What we recommend", "items": so_what})
-
-    segments = SegmentStore(conn).list_by_brief(brief.id)
-    if segments:
-        per_segment = Counter(
-            p.segment_id for p in PersonaStore(conn).list() if p.status == "active"
-        )
-        slides.append(
-            {
-                "kind": "segments",
-                "title": "Who the customers are",
+                "kind": "people",
+                "title": "Who we're talking to",
                 "items": [
                     {
-                        "name": segment.name,
-                        "description": shorten(segment.description, 150),
-                        "need": shorten(segment.jtbd, 120),
-                        "personas": per_segment.get(segment.id, 0),
+                        "id": p.id,
+                        "name": p.name,
+                        "age": (p.profile or {}).get("age"),
+                        "occupation": _text_of((p.profile or {}).get("occupation")),
+                        "segment": segment_names.get(p.segment_id or "", ""),
+                        "quote": _text_of((p.profile or {}).get("quote"))[:160],
+                        "profile": {
+                            k: (p.profile or {}).get(k)
+                            for k in ("gender", "appearance", "age", "hobbies", "occupation")
+                        },
                     }
-                    for segment in segments
+                    for p in people[:6]
                 ],
+                "caption": (
+                    "Synthetic customers built from the research; talk to them in the Agora."
+                ),
             }
         )
 
@@ -519,14 +550,19 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
 
     if evidence:
         ordered = [t for t in (*TIER_ORDER, UNRATED) if tiers.get(t)]
+        rank = {t: i for i, t in enumerate((*TIER_ORDER, UNRATED))}
+        # Best sources first: official, then news and trade press, then the rest.
+        ranked = sorted(
+            [e for e in evidence if e.url],
+            key=lambda e: rank.get(evidence_tier(e, brand=company), 99),
+        )
         slides.append(
             {
                 "kind": "chart",
                 "title": "How this was built",
                 "caption": (
-                    f"Built from {len(evidence)} sources on {len(domains)} websites, listed on "
-                    "the next slide. Review sites and forums are what customers report, not "
-                    "verified fact."
+                    f"{len(evidence)} sources from {len(domains)} websites; all are on the next "
+                    "slide. Forums and review sites are what customers report, not verified fact."
                 ),
                 "charts": [
                     {
@@ -537,14 +573,13 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
                             for t in ordered
                         ],
                     },
+                ],
+                "top_sources": [
                     {
-                        "type": "bar",
-                        "title": "Most-used websites",
-                        "data": [
-                            {"label": domain, "value": count}
-                            for domain, count in domains.most_common(6)
-                        ],
-                    },
+                        "label": short_citation(e.title, e.url, e.source_type, [company]),
+                        "url": e.url,
+                    }
+                    for e in ranked[:8]
                 ],
             }
         )
@@ -554,12 +589,13 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
                 "title": "Sources",
                 "items": [
                     {
-                        "title": (item.title or "Untitled")[:90],
+                        "title": short_citation(item.title, item.url, item.source_type, [company]),
+                        "headline": (item.title or "")[:110],
                         "domain": domain_of(item.url) or item.source_type,
                         "tier": TIER_LABELS.get(evidence_tier(item, brand=company), "unrated"),
                         "url": item.url,
                     }
-                    for item in evidence[:14]
+                    for item in ranked[:18]
                 ],
             }
         )
@@ -568,7 +604,9 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
     squash = {re.sub(r"[^a-z0-9]", "", k.lower()): v for k, v in logos.items()}
     for number, slide in enumerate(slides, start=1):
         slide["number"] = number
-        slide["act"] = _ACTS.get(slide["kind"], "")
+        slide["act"] = slide.get("act") or _ACTS.get(slide["kind"], "")
+        if story and slide["kind"] in ("swot", "pestle", "forces", "matrix", "bullets"):
+            slide["act"] = "Appendix: the analysis"
         if slide["title"] in _APPENDIX:
             slide["act"] = "Appendix"
         elif slide["title"] in ("What we recommend", "Where growth can come from"):
@@ -598,6 +636,7 @@ _ACTS = {
     "risks": "The strategy",
     "moves": "The strategy",
     "segments": "The customers",
+    "people": "The customers",
     "voices": "The customers",
     "abtest": "The customers",
     "swot": "The market",
@@ -610,6 +649,15 @@ _ACTS = {
     "sources": "Appendix",
 }
 _APPENDIX = ("What we still don't know", "How this was built")
+
+
+def _text_of(value: Any) -> str:
+    """A profile field as plain text: occupation can be {"title", "description"}."""
+    if isinstance(value, dict):
+        return str(value.get("title") or value.get("name") or value.get("description") or "")
+    if isinstance(value, list):
+        return ", ".join(_text_of(v) for v in value[:3])
+    return str(value or "")
 
 
 def _cover_image(portfolio: dict[str, Any], photos: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -643,6 +691,39 @@ def _risks(swot_parts: dict[str, str], porter: Any) -> list[dict[str, str]]:
                 if first:
                     risks.append({"kind": name.capitalize(), "text": first[0]})
     return risks[:6]
+
+
+def _map_reading(markdown: str, points: list[dict[str, Any]]) -> dict[str, Any]:
+    """What the map says: one reason per brand, and the open space to own."""
+    parts = sections(markdown)
+    reading = _first_section(parts, "reading the map", "positions", "brand positions")
+    lines = [
+        line.strip()[2:] for line in reading.splitlines() if line.strip().startswith(("- ", "* "))
+    ]
+    reasons: dict[str, str] = {}
+    for point in points:
+        key = re.sub(r"[^a-z0-9]", "", point["label"].lower())
+        for line in lines:
+            if key and key in re.sub(r"[^a-z0-9]", "", clean(line).lower())[:60]:
+                text = clean(line)
+                # "**Brand**: why" -> "why"
+                text = re.sub(rf"^\W*{re.escape(point['label'])}\s*", "", text)
+                text = re.sub(r"^\([^)]*\)\s*", "", text).lstrip(":-– ")
+                reasons[point["label"]] = flagged(text, 150).replace(UNSOURCED, "")
+                break
+    white = _first_section(parts, "white space", "summary")
+    lines_ = [
+        re.sub(r"\s*\((?:low|high|x|y)[^)]*\)", "", re.sub(r"^(?:[-*]|\d+\.)\s+", "", ln.strip()))
+        for ln in white.splitlines()
+        if len(ln.strip()) > 12
+    ]
+    # "Affordable and wholesome. The upper-left is empty… McDonald's could own it."
+    takeaway = ""
+    for sentence in split_sentences(clean(lines_[0])) if lines_ else []:
+        if len(takeaway) + len(sentence) > 260:
+            break
+        takeaway = f"{takeaway} {sentence}".strip()
+    return {"reasons": reasons, "takeaway": takeaway}
 
 
 def _scatter(data: dict[str, Any], x_key: str, y_key: str) -> list[dict[str, Any]]:
@@ -709,6 +790,7 @@ def _framework_slides(deliverables: DeliverableStore, company: str = "") -> list
                     "x_axis": str(data.get("x_axis", "")),
                     "y_axis": str(data.get("y_axis", "")),
                     "points": points,
+                    **_map_reading(landscape.markdown, points),
                     "highlight": company,
                     "note": _gate_note(landscape),
                 }
@@ -740,6 +822,9 @@ def _framework_slides(deliverables: DeliverableStore, company: str = "") -> list
     if bcg is not None:
         data = ((bcg.meta or {}).get("chart_data") or {}).get("bcg") or {}
         points = _scatter(data, "relative_share", "market_growth_pct")
+        if len(points) < 3:
+            # One or two units make an empty-looking chart that says nothing.
+            points = []
         units = [u for u in data.get("units") or data.get("points") or [] if isinstance(u, dict)]
         # Share and growth are model estimates unless the unit cites evidence.
         sourced = all(
@@ -896,6 +981,42 @@ def render_pptx(deck: dict[str, Any], accent: str | None = None, fill: str | Non
         elif kind == "bullets":
             slide = page(data)
             text(slide, 0.7, 1.9, 11.8, 4.9, [f"•  {item}" for item in data["items"]], 20)
+        elif kind == "story":
+            slide = page(data)
+            y = 1.8
+            if data.get("lede"):
+                text(slide, 0.7, y, 11.8, 0.6, data["lede"], 16, _MUTED)
+                y += 0.7
+            stats = data.get("stats") or []
+            for index, stat in enumerate(stats[:3]):
+                x = 0.7 + index * 4.05
+                box = slide.shapes.add_shape(1, Inches(x), Inches(y), Inches(3.85), Inches(1.5))
+                box.fill.solid()
+                box.fill.fore_color.rgb = rgb(cover)
+                box.line.fill.background()
+                text(slide, x + 0.2, y + 0.1, 3.5, 0.8, stat["value"], 32, cover_ink, True)
+                text(slide, x + 0.2, y + 0.9, 3.5, 0.5, stat["label"], 12, cover_ink)
+            if stats:
+                y += 1.75
+            items = [f"{c['heading']}: {c['body']}" for c in data.get("cards") or []]
+            items += [
+                f"{r['label']}: {r['what']} So what: {r['so_what']}" for r in data.get("rows") or []
+            ]
+            if items:
+                text(slide, 0.7, y, 11.8, 6.4 - y, [f"•  {i}" for i in items], 14)
+            if data.get("callout"):
+                call = data["callout"]
+                text(
+                    slide, 0.7, 6.35, 11.8, 0.5, f"{call['label']}: {call['text']}", 14, brand, True
+                )
+        elif kind == "people":
+            slide = page(data)
+            lines = [
+                f"{p['name']}, {p.get('age') or ''} · {p.get('occupation') or ''}"
+                + (f" — “{p['quote']}”" if p.get("quote") else "")
+                for p in data["items"]
+            ]
+            text(slide, 0.7, 1.9, 11.8, 4.9, lines, 15)
         elif kind == "headline":
             slide = page(data)
             text(slide, 0.7, 1.9, 11.8, 3.6, [f"•  {item}" for item in data["items"]], 20)

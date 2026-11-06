@@ -157,7 +157,7 @@ const DEMOTED_COMPONENTS: Components = {
 
 export function Markdown({ children, demoteHeadings = false, className }: MarkdownProps) {
   return (
-    <div className={cn('max-w-[720px]', className)}>
+    <div className={cn('max-w-[720px] min-w-0 [overflow-wrap:anywhere]', className)}>
       <ReactMarkdown
         remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkSanitizeStale]}
         components={demoteHeadings ? DEMOTED_COMPONENTS : COMPONENTS}

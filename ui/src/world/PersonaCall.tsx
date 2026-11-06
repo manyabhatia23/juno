@@ -661,7 +661,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       `}</style>
 
       <div className="flex flex-col items-center gap-2 text-center">
-        <span className="font-display text-[11px] tracking-[0.3em] text-white/60 uppercase">
+        <span className="font-display text-[11px] text-white/60">
           {phase === 'ringing' ? 'Voice call' : clock(seconds)}
         </span>
         <h2 className="font-display text-[30px] leading-[1.1] tracking-[0.05em] text-white md:text-[38px]">
@@ -676,7 +676,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
 
       <div className="flex flex-col items-center gap-5">
         <Monogram persona={persona} activity={activity} ringing={phase === 'ringing'} />
-        <span className="font-display text-[12px] tracking-[0.22em] text-white/60 uppercase" aria-live="polite">
+        <span className="font-display text-[12px] text-white/60" aria-live="polite">
           {status}
         </span>
       </div>
@@ -685,7 +685,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
       <div className="flex w-full max-w-[640px] flex-col gap-3 text-center" aria-live="polite">
         {heard ? (
           <p className="text-[17px] text-white/60">
-            <span className="font-display text-[10px] tracking-[0.2em] uppercase">You </span>
+            <span className="font-display text-[10px]">You </span>
             {heard}
           </p>
         ) : null}
@@ -695,7 +695,7 @@ export function PersonaCall({ persona, turns, chatId, onReply, onClose }: Person
         {notice ? <p className="text-[15px] text-[#cfe0f5]">{notice}</p> : null}
         {phase === 'connected' && suggestions.length > 0 ? (
           <div className="flex flex-col items-center gap-2 pt-1">
-            <span className="font-display text-[10px] tracking-[0.22em] text-white/60 uppercase">
+            <span className="font-display text-[10px] text-white/60">
               Try asking
             </span>
             <div className="flex flex-wrap justify-center gap-2">

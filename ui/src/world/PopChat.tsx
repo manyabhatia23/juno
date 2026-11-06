@@ -15,13 +15,7 @@ import {
   useReworkPersonas,
   type AgentAction,
 } from '../lib/agentChat';
-import {
-  useABTests,
-  useConcepts,
-  useDeck,
-  usePersonas,
-  useStatus,
-} from '../lib/queries';
+import { useStatus } from '../lib/queries';
 import { AgentSeal } from './AgentSeal';
 import { roomById, roomFor, type Room, type SceneKind } from './rooms';
 
@@ -36,70 +30,23 @@ interface Line {
   unsourced?: boolean;
 }
 
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-/** Home only: the council catches you up, from the project's real state. */
+/**
+ * Home: one short greeting from Juno, not the whole team at once. Answers
+ * still come from whichever agent knows best.
+ */
 function useCouncilOpening(company: string | null): Line[] {
-  const status = useStatus().data;
-  const deck = useDeck().data;
-  const people = (usePersonas('active').data ?? []).slice(0, 3);
-  const concepts = useConcepts().data ?? [];
-  const tests = useABTests().data ?? [];
-  return useMemo(() => {
-    if (!company) {
-      return [
-        {
-          id: 'j0',
-          from: 'atrium',
-          text: 'Hello, I’m Juno. Name any company on the home page and the team gets to work.',
-        },
-      ];
-    }
-    const finding = deck?.slides.find((s) => s.kind === 'bullets')?.items?.[0] as
-      | string
-      | undefined;
-    const slides = deck?.slides.length ?? 0;
-    return [
-      { id: 'j1', from: 'atrium', text: `Here’s where the team is on ${company}.` },
+  return useMemo(
+    () => [
       {
-        id: 'a1',
-        from: 'library',
-        go: 'library',
-        text: slides
-          ? `I’ve read ${plural(status?.evidence ?? 0, 'source')} and built a ${slides}-slide presentation.${finding ? ` The headline: ${finding}` : ''}`
-          : `I’m still reading. The presentation lands when the research does.`,
+        id: 'j1',
+        from: 'atrium' as const,
+        text: company
+          ? `Hi, I’m Juno. Ask me anything about ${company}, or pick a question below. I’ll bring in whoever on the team knows best.`
+          : 'Hi, I’m Juno. Name any company or product on the home page and the team gets to work.',
       },
-      {
-        id: 'p1',
-        from: 'agora',
-        go: 'agora',
-        text: people.length
-          ? `${people.map((p) => p.name.split(' ')[0]).join(', ')}${(status?.personas.active ?? 0) > people.length ? ' and others' : ''} are in the square, ready to talk.`
-          : `No customers in the square yet. They arrive once the research is done.`,
-      },
-      {
-        id: 'n1',
-        from: 'scriptorium',
-        go: 'scriptorium',
-        text: concepts.length
-          ? `I’ve drafted ${plural(concepts.length, 'post')} in the customers’ own words.`
-          : `Give me a customer to write for and I’ll draft posts in their words.`,
-      },
-      ...(tests.length
-        ? [
-            {
-              id: 'v1',
-              from: 'observatory' as const,
-              go: 'observatory' as const,
-              text: `${plural(tests.length, 'test')} judged on the panel so far.`,
-            },
-          ]
-        : []),
-      { id: 'j2', from: 'atrium', text: 'Ask any of us anything, or tell us where to start.' },
-    ];
-  }, [company, status, deck, people, concepts.length, tests.length]);
+    ],
+    [company],
+  );
 }
 
 // What to ask each agent first.

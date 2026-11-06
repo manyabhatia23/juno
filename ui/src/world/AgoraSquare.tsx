@@ -15,10 +15,10 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MessageCircle, Phone, Users } from 'lucide-react';
 import { cn } from '../lib/cn';
 import type { Persona, PersonaSummary } from '../lib/api';
-import { usePersona, useStatus } from '../lib/queries';
+import { useBrand, usePersona, useStatus } from '../lib/queries';
 import { HumanSeated, HumanStanding, humanLookFor, type HumanLook, type SeatPose } from './humanFigure';
 import { hash } from './personaLook';
-import { assignItems, categoryOf, type Category, type Items } from './personaItems';
+import { assignItems, categoryOf, withBrand, type Category, type Items } from './personaItems';
 import { exchange, type Line } from './agoraChatter';
 import { GroupConversation } from './GroupConversation';
 import { PersonaPortrait } from './PersonaPortrait';
@@ -403,7 +403,7 @@ function TablePanel({
       </button>
       {table.length > 1 ? (
         <div className="mt-3 flex items-center gap-2">
-          <span className="text-[11px] font-medium tracking-[0.04em] text-smoke uppercase">At this table</span>
+          <span className="text-[11px] font-medium text-smoke">At this table</span>
           {table.map((p) => (
             <button
               key={p.persona.id}
@@ -560,14 +560,23 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
       .join(' ');
     return categoryOf(company, context);
   }, [company, seated, profiles]);
+  const brand = useBrand().data;
   const items = useMemo(
     () =>
-      assignItems(
-        seated.map((p) => ({ id: p.persona.id, profile: profiles[p.persona.id], occupation: p.persona.occupation })),
+      // Everyone's own hobby first, then the company's product in their hands
+      // (in its logo colours) with the hobby moved beside them.
+      withBrand(
+        assignItems(
+          seated.map((p) => ({ id: p.persona.id, profile: profiles[p.persona.id], occupation: p.persona.occupation })),
+          category,
+          hash,
+        ),
+        seated.map((p) => p.persona.id),
         category,
-        hash,
+        company,
+        { a: brand?.accent, b: brand?.accent2 },
       ),
-    [seated, profiles, category],
+    [seated, profiles, category, company, brand?.accent, brand?.accent2],
   );
   const [focus, setFocus] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);

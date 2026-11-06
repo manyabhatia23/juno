@@ -16,7 +16,7 @@ export function PersonaReportCard() {
     <section className="flex flex-col gap-5 rounded-[16px] bg-paper-white p-6 shadow-hairline">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
+          <span className="text-[12px] font-medium text-smoke">
             Persona interview report
           </span>
           <h2 className="font-display text-[26px] text-ink-black">What your personas told you</h2>

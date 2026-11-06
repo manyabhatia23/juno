@@ -1315,7 +1315,7 @@ def test_deck_and_exports(seeded_client: TestClient) -> None:
     kinds = [slide["kind"] for slide in deck["slides"]]
     assert deck["company"] == "Acme"
     assert kinds[0] == "title"
-    assert "chart" in kinds and "segments" in kinds and kinds[-1] == "sources"
+    assert "chart" in kinds and "people" in kinds and kinds[-1] == "sources"
     chart = next(s for s in deck["slides"] if s["kind"] == "chart")
     assert sum(d["value"] for d in chart["charts"][0]["data"]) == 1
     assert [s["number"] for s in deck["slides"]] == list(range(1, len(kinds) + 1))

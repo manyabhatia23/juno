@@ -71,6 +71,7 @@ from agora.pipeline.posts import remember_hints
 from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
+from agora.pipeline.storyline import build_storyline
 from agora.pipeline.validate import run_validation
 from agora.sources.check import check_sources
 from agora.sources.citations import cited_evidence_ids, render_sources
@@ -2538,11 +2539,51 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
             print(f"  {active} of {len(saved)} personas passed calibration.")
         except (CliError, LLMError) as error:
             print(f"  Personas could not be built: {error}")
+    print("Writing the presentation storyline ...")
+    try:
+        _storyline(config, conn, args.company)
+    except Exception as error:  # noqa: BLE001 - the foundation stands without it
+        print(f"  The storyline could not be written: {error}")
     print()
     print(
         "Foundation written. Upload primary data with `agora ingest file` "
         "or continue with `agora personas generate`."
     )
+    return 0
+
+
+def _storyline(config: Config, conn: sqlite3.Connection, company: str) -> Deliverable:
+    """Plan the deck, search for the facts it needs, write and check the slides."""
+    search = None
+    if web_search_requirements_error() is None:
+
+        def search(question: str, domains: list[str] | None) -> list[Evidence]:
+            found = search_web(
+                question,
+                limit=6,
+                model=config.api_model_for("analyst"),
+                allowed_domains=domains,
+                question=True,
+            )
+            kept, _ = apply_quality_policy(found, brand=company)
+            return kept
+
+    else:
+        print("  No API key for web search: writing from the evidence already stored.")
+    return build_storyline(build_llm(config, conn), conn, company, search)
+
+
+def _cmd_storyline(args: argparse.Namespace) -> int:
+    """Write (or rewrite) the client presentation as an argued storyline."""
+    config, conn = _open(args.project)
+    company = args.company
+    if not company:
+        brief = BriefStore(conn).latest()
+        if brief is None:
+            raise CliError("no brief yet: run 'agora foundation' first")
+        company = brief.company.split(":")[0].strip()
+    deliverable = _storyline(config, conn, company)
+    print(f"Storyline {deliverable.id}: {len(deliverable.meta['slides'])} slides.")
     return 0
 
 
@@ -3125,6 +3166,14 @@ def build_parser() -> argparse.ArgumentParser:
     status_parser.set_defaults(func=_cmd_status)
 
     # deliverable
+    storyline_parser = commands.add_parser(
+        "storyline",
+        help="write the client presentation as an argued storyline (plans, searches, writes)",
+    )
+    storyline_parser.add_argument("-p", "--project", default=DEFAULT_PROJECT)
+    storyline_parser.add_argument("--company", default=None, help="defaults to the brief's")
+    storyline_parser.set_defaults(func=_cmd_storyline)
+
     deliverable_parser = commands.add_parser(
         "deliverable", help="generate and manage marketing deliverables"
     )

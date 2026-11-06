@@ -131,9 +131,13 @@ def evidence_tier(evidence: Any, *, brand: str | None = None) -> str:
     """Return the tier of one evidence item: stored, else by URL, else by source type."""
     meta = getattr(evidence, "meta", None) or {}
     stored = meta.get("tier") if isinstance(meta, dict) else None
-    if stored in TIER_ORDER or stored == UNRATED:
-        return str(stored)
     url = getattr(evidence, "url", None)
+    if stored in TIER_ORDER:
+        return str(stored)
+    if stored == UNRATED and not url:
+        return UNRATED
+    # An "unrated" row is checked again, so sites added to the tier list since
+    # it was stored (e.g. trade press) are rated now.
     if url:
         return classify_url(url, brand=brand)
     return _SOURCE_TYPE_TIERS.get(getattr(evidence, "source_type", ""), UNRATED)

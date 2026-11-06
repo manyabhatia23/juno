@@ -80,7 +80,7 @@ function Sourced({ items, empty }: { items: SourcedItem[]; empty: string }) {
 function Stat({ label, value, note, warn }: { label: string; value: string; note?: string; warn?: boolean }) {
   return (
     <div className="flex min-w-[96px] flex-col gap-0.5">
-      <span className="text-[11px] font-semibold tracking-[0.05em] text-smoke uppercase">{label}</span>
+      <span className="text-[11px] font-semibold text-smoke">{label}</span>
       <span className={cn('text-[18px] font-semibold tabular-nums', warn ? 'text-[#8a2a1c]' : 'text-ink-black')}>{value}</span>
       {note ? <span className="text-[11px] leading-[1.3] text-smoke">{note}</span> : null}
     </div>
@@ -90,7 +90,7 @@ function Stat({ label, value, note, warn }: { label: string; value: string; note
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[11px] font-semibold tracking-[0.05em] text-smoke uppercase">{label}</span>
+      <span className="text-[11px] font-semibold text-smoke">{label}</span>
       <div className="text-[13px] leading-[1.45] text-graphite">{children}</div>
     </div>
   );
@@ -135,7 +135,7 @@ function CreatorRow({ creator, ideaId }: { creator: Creator; ideaId: string }) {
   const er = dossier?.engagement;
   const conflicts = dossier?.competitor_work ?? [];
   return (
-    <div className="flex flex-col gap-3 rounded-[12px] border border-ink-black/10 p-4">
+    <div className="flex min-w-0 flex-col gap-3 rounded-[12px] border border-ink-black/10 p-4 [overflow-wrap:anywhere]">
       <div className="flex items-start gap-3">
         <CreatorPhoto creator={creator} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -263,7 +263,7 @@ function Roster({ ideas }: { ideas: CollabWithCreators[] }) {
   return (
     <div className="grid grid-cols-1 gap-5 rounded-[14px] bg-paper-white p-5 shadow-hairline md:grid-cols-[1fr_1.2fr]">
       <div className="flex flex-col gap-1">
-        <span className="text-[11px] font-semibold tracking-[0.05em] text-smoke uppercase">Roster</span>
+        <span className="text-[11px] font-semibold text-smoke">Roster</span>
         <span className="text-[28px] font-semibold text-ink-black tabular-nums">
           {total ? `≈ ${total.toLocaleString()}` : '—'}
         </span>
@@ -277,7 +277,7 @@ function Roster({ ideas }: { ideas: CollabWithCreators[] }) {
       <ul className="flex flex-col items-center gap-1" aria-label="Creators by tier">
         {counts.map(({ tier, n }, i) => (
           <li key={tier} className="flex w-full items-center gap-3">
-            <span className="w-14 text-right text-[12px] font-medium text-smoke uppercase">{tier}</span>
+            <span className="w-14 text-right text-[12px] font-medium text-smoke">{tier}</span>
             <span className="flex flex-1 justify-center">
               <span
                 className="flex h-6 items-center justify-center rounded-[4px] bg-signal-blue text-[12px] font-semibold text-paper-white"
@@ -298,7 +298,7 @@ function CollabCard({ idea }: { idea: CollabWithCreators }) {
   const cites = [...idea.why.matchAll(CITE_RE)].map((m) => m[1]);
   const why = idea.why.replace(CITE_RE, '').trim();
   return (
-    <article className="flex flex-col gap-4 rounded-[14px] bg-paper-white p-5 shadow-hairline">
+    <article className="flex min-w-0 flex-col gap-4 rounded-[14px] bg-paper-white p-5 shadow-hairline [overflow-wrap:anywhere]">
       <div className="flex flex-col gap-2">
         <h3 className="font-display text-[21px] leading-[1.2] text-ink-black">{idea.archetype}</h3>
         <div className="flex flex-wrap gap-1.5">

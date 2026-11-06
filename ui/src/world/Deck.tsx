@@ -2,12 +2,12 @@
 // Slide content and every number come from GET /api/deck (counted in code);
 // this file only lays them out. Arrow keys and the dots move between slides.
 
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { useBrand } from '../lib/queries';
 import { useBrandOff } from './BrandTheme';
-import { SlideOrnament } from './DeckArt';
+import { CatalogBody, PeopleBody, StorySlide, type StoryData } from './StorySlide';
 import { FrameworkSlide } from './DeckFrameworks';
 import { exportUrls, type ChartSpec, type Deck, type DeckSlide, type WebImage } from '../lib/api';
 
@@ -171,13 +171,31 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
       return <Bullets items={(slide.items ?? []) as string[]} />;
     case 'chart':
       return (
-        <div className="flex flex-col gap-8">
-          <div className="grid grid-cols-1 gap-10 md:grid-cols-2">
+        <div className="flex flex-col gap-6">
+          <div className="grid grid-cols-2 gap-10">
             {(slide.charts ?? []).map((spec) => (
               <BarChart key={spec.title} spec={spec} />
             ))}
+            {slide.top_sources?.length ? (
+              <div className="flex flex-col gap-3">
+                <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">Main sources used</span>
+                <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-[15px] text-graphite marker:text-smoke">
+                  {slide.top_sources.map((s) => (
+                    <li key={s.label}>
+                      {s.url ? (
+                        <a href={s.url} target="_blank" rel="noreferrer" className="underline decoration-ink-black/25 underline-offset-2 hover:text-ink-black">
+                          {s.label}
+                        </a>
+                      ) : (
+                        s.label
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
           </div>
-          {slide.caption ? <p className="text-[17px] italic text-smoke">{slide.caption}</p> : null}
+          {slide.caption ? <p className="text-[16px] italic text-smoke">{slide.caption}</p> : null}
         </div>
       );
     case 'segments': {
@@ -264,35 +282,9 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
         </div>
       );
     case 'portfolio':
-      return (
-        <div className="flex flex-col gap-4">
-          <ul className="grid grid-cols-2 gap-4 md:grid-cols-3">
-            {(slide.products ?? []).map((p) => (
-              <li key={p.name} className="group flex flex-col overflow-hidden rounded-[12px] bg-ash-mist">
-                <a href={p.source_url} target="_blank" rel="noreferrer" className="block aspect-[4/3] overflow-hidden bg-paper-white">
-                  {p.image ? (
-                    <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
-                  ) : null}
-                </a>
-                <div className="flex flex-col gap-0.5 px-4 py-3">
-                  <span className="text-[16px] font-semibold text-ink-black">{p.name}</span>
-                  {p.description ? <span className="line-clamp-1 text-[13px] text-smoke">{p.description}</span> : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-          {slide.caption ? (
-            <p className="text-[13px] text-smoke">
-              {slide.caption}{' '}
-              {slide.source_url ? (
-                <a href={slide.source_url} target="_blank" rel="noreferrer" className="underline hover:text-ink-black">
-                  See the record
-                </a>
-              ) : null}
-            </p>
-          ) : null}
-        </div>
-      );
+      return <CatalogBody slide={slide} />;
+    case 'people':
+      return <PeopleBody slide={slide} />;
     case 'opportunities': {
       // Three to a slide, so each card can be read from the back of the room.
       const items = ((slide.items ?? []) as Opportunity[]).slice(0, 3);
@@ -427,38 +419,58 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
 
 function Slide({ slide, company, total, logo }: { slide: DeckSlide; company: string; total: number; logo?: string | null }) {
   if (slide.kind === 'title') return <TitleSlide slide={slide} />;
+  if (slide.kind === 'story') return <StorySlide slide={slide as DeckSlide & StoryData} logo={logo} number={slide.number} total={total} />;
   return (
-    <div className="relative flex h-full flex-col gap-5 overflow-y-auto bg-paper-white p-6 md:p-12">
-      {/* The company's colour runs down the edge; its line art sits in the corner. */}
+    <div className="relative flex h-full flex-col gap-4 overflow-hidden bg-white px-16 pt-12 pb-7">
+      {/* The company's colour runs down the edge. */}
       <span className="absolute top-0 left-0 h-full w-1.5" style={{ background: 'var(--brand-fill, #1d3f6e)' }} aria-hidden="true" />
-      <SlideOrnament
-        kind={slide.kind}
-        className="pointer-events-none absolute -top-2 -right-2 w-[220px] text-signal-blue opacity-[0.22] md:w-[280px]"
-      />
-      <div className="relative flex items-center gap-3 pr-[200px]">
+      <div className="flex items-center gap-3">
         {logo ? <img src={logo} alt="" className="h-6 w-auto max-w-[90px] object-contain" /> : null}
-        <span className="text-[12px] font-medium tracking-[0.08em] text-signal-blue uppercase">
+        <span className="text-[13px] font-semibold tracking-[0.14em] uppercase" style={{ color: 'var(--color-brand, #1d3f6e)' }}>
           {slide.act || company}
         </span>
       </div>
-      <h2 className="relative max-w-[78%] font-display text-[30px] leading-[1.15] text-ink-black md:text-[40px]">
+      <h2 className="line-clamp-2 text-[40px] leading-[1.06] font-bold tracking-[-0.03em] text-ink-black" style={{ fontFamily: 'var(--font-brand, inherit)' }}>
         {slide.title}
       </h2>
-      <div className="relative flex gap-1" aria-hidden="true">
-        <span className="h-[3px] w-10 rounded-full" style={{ background: 'var(--brand-fill, #1d3f6e)' }} />
-        <span className="h-[3px] w-4 rounded-full opacity-50" style={{ background: 'var(--brand-2, var(--brand-fill, #e9c46a))' }} />
-      </div>
-      <div className="relative flex-1">
+      <div className="min-h-0 flex-1 overflow-hidden">
         <SlideBody slide={slide} />
       </div>
-      <div className="relative flex items-end justify-between gap-4">
-        {slide.note ? <p className="text-[14px] italic text-smoke">{slide.note}</p> : <span />}
+      <div className="flex items-end justify-between gap-4 border-t border-ink-black/10 pt-2.5">
+        {slide.note ? <p className="text-[13px] italic text-smoke">{slide.note}</p> : <span />}
         <span className="shrink-0 text-[12px] text-smoke tabular-nums">
-          {company} · Juno research · {slide.number} / {total}
+          {company} · {slide.number} / {total}
         </span>
       </div>
     </div>
   );
+}
+
+/** Scale the fixed 1280×720 slide to fit the space (and the screen when presenting). */
+function useFit(): [React.RefObject<HTMLDivElement>, number] {
+  const ref = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const full = document.fullscreenElement === el;
+      const width = full ? window.innerWidth : el.clientWidth;
+      const height = full ? window.innerHeight : Math.max(320, window.innerHeight - 190);
+      setScale(Math.min(width / 1280, height / 720));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener('resize', measure);
+    document.addEventListener('fullscreenchange', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      document.removeEventListener('fullscreenchange', measure);
+    };
+  }, []);
+  return [ref, scale];
 }
 
 /** The presentation: one slide at a time, with keyboard and dot navigation. */
@@ -479,6 +491,7 @@ export function DeckViewer({ deck }: { deck: Deck }) {
   }, [go, index]);
 
   const colours = useDeckColours();
+  const [stageRef, scale] = useFit();
   const slide = deck.slides[index];
   if (!slide) return null;
   return (
@@ -540,8 +553,18 @@ export function DeckViewer({ deck }: { deck: Deck }) {
           <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Athena is finding pictures of the products and stores…
         </p>
       ) : null}
-      <div id="deck-stage" style={colours} className="force-light brand-scope relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
-        <div key={slide.number} className="room-enter aspect-auto md:aspect-video">
+      <div
+        id="deck-stage"
+        ref={stageRef}
+        style={{ ...colours, height: 720 * scale }}
+        className="force-light brand-scope relative mx-auto flex w-full items-center justify-center overflow-hidden rounded-[16px] bg-white shadow-glow [&:fullscreen]:rounded-none [&:fullscreen]:bg-black"
+      >
+        {/* Every slide is drawn at 1280×720 and scaled, so nothing scrolls or reflows. */}
+        <div
+          key={slide.number}
+          className="room-enter shrink-0 overflow-hidden"
+          style={{ width: 1280, height: 720, transform: `scale(${scale})`, transformOrigin: 'center' }}
+        >
           <Slide slide={slide} company={deck.company ?? ''} total={total} logo={deck.logo} />
         </div>
         <button

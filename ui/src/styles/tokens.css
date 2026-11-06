@@ -233,6 +233,8 @@ html[data-brand-font] .brand-scope h2 {
 html,
 body {
   transition: background-color 200ms ease;
+  /* Long words and links wrap instead of spilling out of their boxes. */
+  overflow-wrap: break-word;
 }
 
 /* Work that should look the same in both modes (slides, posts, the square). */

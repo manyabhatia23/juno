@@ -143,8 +143,10 @@ function Scatter({ slide }: { slide: DeckSlide }) {
   const W = 760;
   const H = 360;
   const pad = 30;
-  const sx = (x: number) => pad + ((x - x0) / (x1 - x0 || 1)) * (W - pad * 2);
-  const sy = (y: number) => H - pad - ((y - y0) / (y1 - y0 || 1)) * (H - pad * 2);
+  // Marks sit inside an inner margin so logos and labels never cross the frame.
+  const inner = 48;
+  const sx = (x: number) => pad + inner + ((x - x0) / (x1 - x0 || 1)) * (W - (pad + inner) * 2);
+  const sy = (y: number) => H - pad - inner - ((y - y0) / (y1 - y0 || 1)) * (H - (pad + inner) * 2);
   const [hover, setHover] = useState<string | null>(null);
   const [xLow, xHigh, xName] = axisEnds(slide.x_axis);
   const [yLow, yHigh, yName] = axisEnds(slide.y_axis);
@@ -157,13 +159,14 @@ function Scatter({ slide }: { slide: DeckSlide }) {
   );
   const labels = placeLabels(dots, W);
   return (
-    <figure className="flex h-full flex-col gap-1">
+    <div className={cn('grid h-full gap-6', slide.reasons && Object.keys(slide.reasons).length ? 'grid-cols-[minmax(0,1fr)_320px]' : 'grid-cols-1')}>
+    <figure className="flex h-full min-h-0 flex-col gap-1">
       <span className="text-[12px] text-smoke">↑ {yHigh}</span>
       <div className="flex min-h-0 flex-1 gap-2">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           preserveAspectRatio="xMidYMid meet"
-          className="h-full max-h-[400px] min-h-[240px] w-full"
+          className="h-full min-h-[240px] w-full"
           role="img"
           aria-label={`${slide.title}: ${xName} by ${yName}`}
         >
@@ -256,7 +259,36 @@ function Scatter({ slide }: { slide: DeckSlide }) {
           </span>
         ) : null}
       </figcaption>
+      {slide.takeaway ? (
+        <p className="mt-1 rounded-[12px] bg-[#1f1a17] px-4 py-2.5 text-[14px] leading-[1.4] text-white">
+          <span className="font-bold" style={{ color: 'var(--brand-2, #e9c46a)' }}>What it tells us: </span>
+          {slide.takeaway}
+        </p>
+      ) : null}
     </figure>
+    {slide.reasons && Object.keys(slide.reasons).length ? (
+      <aside className="flex min-h-0 flex-col gap-2 overflow-hidden">
+        <span className="text-[12px] font-semibold tracking-[0.06em] text-smoke uppercase">Why each brand sits there</span>
+        <ul className="flex flex-col gap-2">
+          {points.map((p) =>
+            slide.reasons?.[p.label] ? (
+              <li key={p.label} className="flex gap-2.5">
+                {slide.logos?.[p.label] ? (
+                  <img src={slide.logos[p.label]} alt="" className="mt-0.5 h-6 w-6 shrink-0 object-contain" />
+                ) : (
+                  <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-graphite" />
+                )}
+                <span className="min-w-0 text-[12.5px] leading-[1.35] text-graphite">
+                  <span className="font-semibold text-ink-black">{p.label}</span>
+                  {p.assumed ? <span className="text-smoke"> (placed by judgement)</span> : null}: {slide.reasons[p.label]}
+                </span>
+              </li>
+            ) : null,
+          )}
+        </ul>
+      </aside>
+    ) : null}
+    </div>
   );
 }
 

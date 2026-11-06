@@ -6,7 +6,7 @@ import { exportUrls, type DeliverableSummary } from '../lib/api';
 import { PersonaReportCard } from '../world/PersonaReportCard';
 import { ReportPreview, type PreviewTarget } from '../world/ReportPreview';
 import { formatDate } from '../lib/format';
-import { humanizeKind } from '../lib/labels';
+import { humanizeKind, humanTier } from '../lib/labels';
 import {
   Badge,
   Card,
@@ -50,12 +50,12 @@ function DeliverableCard({ deliverable }: { deliverable: DeliverableSummary }) {
                 variant={readinessVariant(deliverable.decision_readiness)}
                 className="text-[13px] font-semibold px-3 py-1.5"
               >
-                {deliverable.decision_readiness}
+                {humanTier(deliverable.decision_readiness)}
               </Badge>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-[1.2] tracking-[-0.24px] text-smoke">
-            <Badge variant="neutral">quality: {deliverable.verdict}</Badge>
+            <Badge variant="neutral">Quality: {humanTier(deliverable.verdict)}</Badge>
             <span
               className="cursor-help"
               title="Composite of internal gate dimensions, 0-100. Process quality, not market truth."
@@ -92,7 +92,7 @@ function ReportRow({
         <span className="text-[18px] font-semibold text-ink-black">{title}</span>
         <span className="text-[14px] italic text-smoke">{detail}</span>
       </span>
-      <span className="inline-flex items-center gap-1 text-[12px] font-medium tracking-[0.04em] text-signal-blue uppercase">
+      <span className="inline-flex items-center gap-1 text-[12px] font-medium text-signal-blue">
         <Eye size={13} aria-hidden="true" /> Preview
       </span>
     </button>
@@ -109,7 +109,7 @@ function BindForClient({ deliverables }: { deliverables: DeliverableSummary[] })
   return (
     <Card radius={26} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">Bound for the client</span>
+        <span className="text-[12px] font-medium text-smoke">Bound for the client</span>
         <p className="text-[17px] text-graphite">
           Open any of them to look through before you download. The deck’s charts stay editable in
           PowerPoint and Keynote.

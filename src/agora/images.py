@@ -18,7 +18,7 @@ from __future__ import annotations
 import html
 import re
 from typing import Any
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, unquote, urljoin
 
 import requests
 
@@ -224,6 +224,67 @@ def _ids(claims: dict[str, Any], *props: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+_NOT_PRODUCT_RE = re.compile(
+    r"restaurant|location|building|facility|character|mascot|chain|university|"
+    r"company|subsidiary|commercial|campaign|advertis|store|branch|museum|song|film",
+    re.IGNORECASE,
+)
+
+
+def product_catalog(qid: str, limit: int = 40) -> list[dict[str, Any]]:
+    """Everything Wikidata lists as made, branded or owned by the company.
+
+    One SPARQL query (manufacturer, brand or owner = the company). Places,
+    mascots, subsidiaries and unnamed items are left out; items with a photo
+    come first.
+    """
+    import time
+
+    query = (
+        "SELECT ?item ?itemLabel ?itemDescription ?image WHERE { "
+        f"?item wdt:P176|wdt:P1716|wdt:P127 wd:{qid} . "
+        "OPTIONAL { ?item wdt:P18 ?image } "
+        'SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 150'
+    )
+    for attempt in range(2):
+        try:
+            response = requests.get(
+                "https://query.wikidata.org/sparql",
+                params={"query": query, "format": "json"},
+                headers={"User-Agent": WIKIMEDIA_AGENT},
+                timeout=30,
+            )
+            if response.status_code == 429 and not attempt:
+                time.sleep(5)
+                continue
+            response.raise_for_status()
+            rows = response.json()["results"]["bindings"]
+            break
+        except (requests.RequestException, ValueError, KeyError):
+            if attempt:
+                return []
+    else:
+        return []
+    seen: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        name = row.get("itemLabel", {}).get("value", "")
+        description = row.get("itemDescription", {}).get("value", "")
+        if not name or re.fullmatch(r"Q\d+", name) or _NOT_PRODUCT_RE.search(description):
+            continue
+        image = row.get("image", {}).get("value")
+        key = _squash(name)
+        if key in seen and (seen[key]["image"] or not image):
+            continue
+        seen[key] = {
+            "name": name,
+            "description": description or None,
+            "image": commons_file_url(unquote(image.rsplit("/", 1)[-1]), 400) if image else None,
+            "source_url": row["item"]["value"].replace("http://", "https://"),
+        }
+    items = sorted(seen.values(), key=lambda p: p["image"] is None)
+    return items[:limit]
+
+
 def brand_portfolio(company: str, max_products: int = 8) -> dict[str, Any]:
     """What Wikidata knows about the company or product being researched.
 
@@ -306,6 +367,24 @@ def brand_portfolio(company: str, max_products: int = 8) -> dict[str, Any]:
                     "source_url": f"https://www.wikidata.org/wiki/{pid}",
                 }
             )
+        # The whole range Wikidata knows, beyond the few listed on the entity.
+        firm_qid = qid
+        if kind == "product":
+            makers_ = _ids(claims, "P176", "P127", "P1716")
+            firm_qid = makers_[0] if makers_ else ""
+        if firm_qid and max_products > 8:
+            catalog = product_catalog(firm_qid)
+            if len(catalog) >= 6:
+                # A real catalogue makes generic entries ("fries", "soft drink") noise.
+                firm = _squash(maker_name or entity.get("label") or company)[:6]
+                products = [
+                    p
+                    for i, p in enumerate(products)
+                    if (kind == "product" and i == 0)
+                    or firm in _squash(f"{p['name']} {p.get('description') or ''}")
+                ]
+            names = {_squash(p["name"]) for p in products}
+            products += [p for p in catalog if _squash(p["name"]) not in names]
         # The subject first, then products with a photo, keeping Wikidata's order.
         head, rest = (
             products[:1] if kind == "product" else [],
@@ -367,7 +446,7 @@ def hunt_brand_images(
 ) -> dict[str, Any]:
     """Everything visual for a company's deck: portfolio, photos, article images,
     and the competitors' logos for the positioning map."""
-    portfolio = brand_portfolio(company)
+    portfolio = brand_portfolio(company, max_products=30)
     photos = find_images(company, 12)
     if not photos:
         # Openverse sometimes times out; retry once with plain letters.
@@ -422,3 +501,35 @@ def logo_colours(files: list[str]) -> list[str]:
             if rgb and _is_brand_colour(rgb):
                 counts[_hex(*rgb)] += weight
     return [colour for colour, _ in counts.most_common()]
+
+
+def slide_pictures(
+    slides: list[dict[str, Any]], company: str, url_of: dict[str, str]
+) -> dict[str, dict[str, Any]]:
+    """A picture per storyline slide: the share image of the article behind the
+    slide's own facts first, then an on-brand photo for the slide's image phrase.
+    Slides with nothing fitting get no picture rather than a random one."""
+    import time
+
+    out: dict[str, dict[str, Any]] = {}
+    used: set[str] = set()
+    for slide in slides[:14]:
+        picture = None
+        for source in slide.get("sources") or []:
+            url = url_of.get(source)
+            if url:
+                found = page_image(url)
+                if found and found["url"] not in used:
+                    picture = found
+                    break
+        phrase = str(slide.get("image") or "").strip()
+        if picture is None and phrase:
+            for candidate in on_brand(find_images(phrase, 12), company):
+                if candidate["url"] not in used:
+                    picture = candidate
+                    break
+            time.sleep(0.3)
+        if picture:
+            used.add(picture["url"])
+            out[str(slide.get("id"))] = picture
+    return out

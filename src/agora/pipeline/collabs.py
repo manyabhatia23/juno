@@ -29,6 +29,7 @@ from agora.creators import (
     clean_handle,
     engagement_rate,
     estimate_reach,
+    find_own_photo,
     parse_count,
     research_creator,
     verify_instagram,
@@ -46,6 +47,23 @@ _E_RE = re.compile(r"\[E:\s*([A-Za-z0-9_]+)\]")
 _EVIDENCE_ROWS = 25
 _PLATFORMS = {"instagram": "Instagram", "tiktok": "TikTok", "youtube": "YouTube"}
 _CREATORS_PER_IDEA = 3
+
+
+_TIERS = ("nano", "micro", "mid", "macro", "mega")
+_EM_DASH_RE = re.compile(r"\s*[—―]\s*|\s+[–-]{1,2}\s+")
+
+
+def plain(text: Any, limit: int = 400) -> str:
+    """Text as Nora should show it: no em dashes, single spaces, trimmed."""
+    value = _EM_DASH_RE.sub(", ", str(text or ""))
+    value = re.sub(r"\s+", " ", value).strip(" ,")
+    return value[:limit]
+
+
+def short_name(text: Any, words: int = 4) -> str:
+    """A niche name of at most ``words`` words ("DIY dads", "Budget home cooks")."""
+    parts = plain(text, 80).split()
+    return " ".join(parts[:words]).rstrip(",.;:")
 
 
 def load_collabs(project_dir: Path) -> dict[str, Any]:
@@ -109,11 +127,13 @@ def _suggested(raw: dict[str, Any]) -> list[dict[str, str]]:
             continue
         handle = clean_handle(str(creator.get("instagram") or creator.get("handle") or ""))
         if handle and all(c["handle"] != handle for c in out):
+            tier = str(creator.get("tier") or "").strip().lower().replace("-tier", "")
             out.append(
                 {
                     "handle": handle,
-                    "name": str(creator.get("name") or "").strip()[:80],
-                    "why": str(creator.get("why", "")).strip()[:240],
+                    "name": plain(creator.get("name"), 80),
+                    "why": plain(creator.get("why"), 200),
+                    "tier": tier if tier in _TIERS else None,
                 }
             )
         if len(out) >= _CREATORS_PER_IDEA:
@@ -163,9 +183,10 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
     profiles = _verify_all(raw_ideas, Path(project_dir))
     ideas: list[dict[str, Any]] = []
     for raw in raw_ideas:
-        if not isinstance(raw, dict) or not str(raw.get("archetype", "")).strip():
+        niche = short_name(raw.get("niche") or raw.get("archetype"))
+        if not isinstance(raw, dict) or not niche:
             continue
-        why = str(raw.get("why", "")).strip()
+        why = plain(raw.get("why"), 600)
         cited = [key for key in dict.fromkeys(_E_RE.findall(why)) if key in by_id]
         why = _E_RE.sub(lambda m: m.group(0) if m.group(1) in by_id else "", why).strip()
         persona_ids = [pid for pid in raw.get("persona_ids") or [] if pid in names]
@@ -203,6 +224,7 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
                 {
                     **profile,
                     "why": suggestion["why"],
+                    "tier": suggestion.get("tier"),
                     "evidence_id": mentioned,
                     "verified": bool(profile.get("verified_by")),
                 }
@@ -212,7 +234,12 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
         ideas.append(
             {
                 "id": new_id("col"),
-                "archetype": str(raw["archetype"]).strip()[:120],
+                "archetype": niche,
+                "niche": niche,
+                "summary": plain(raw.get("summary"), 280),
+                "relevance": plain(raw.get("relevance"), 200),
+                "resonance": plain(raw.get("resonance"), 200),
+                "tier_job": plain(raw.get("tier_job"), 60),
                 "platform": platform,
                 "follower_range": str(raw.get("follower_range", "")).strip()[:40],
                 "persona_ids": persona_ids,
@@ -220,7 +247,7 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
                 "why": why,
                 "evidence_ids": cited,
                 "formats": [str(f) for f in raw.get("formats") or []][:4],
-                "hooks": [str(h) for h in raw.get("hooks") or []][:3],
+                "hooks": [plain(h, 160) for h in raw.get("hooks") or []][:3],
                 "search": search_links(terms),
                 "named_creators": named,
                 "creators": creators,
@@ -228,7 +255,29 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
         )
     unconfirmed = sum(1 for i in ideas for c in i["creators"] if not c["verified"])
     data = {"created_at": utcnow(), "ideas": ideas, "unconfirmed": unconfirmed}
-    (Path(project_dir) / COLLABS_FILE).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return fill_photos(Path(project_dir), data)
+
+
+def fill_photos(project_dir: Path, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Give creators without a photo the share image of their own page (no model).
+
+    Saves and returns the collabs data.
+    """
+    data = data if data is not None else load_collabs(project_dir)
+    missing = [
+        c
+        for idea in data.get("ideas") or []
+        for c in idea.get("creators") or []
+        if not c.get("photo")
+    ]
+    if missing:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            found = list(pool.map(lambda c: find_own_photo(c, Path(project_dir)), missing))
+        for creator, page in zip(missing, found, strict=True):
+            if page:
+                creator["photo"] = True
+                creator["photo_from"] = page
+        (Path(project_dir) / COLLABS_FILE).write_text(json.dumps(data, indent=2), encoding="utf-8")
     return data
 
 
@@ -293,5 +342,10 @@ def run_dossier(
     creator["reach"] = {**estimate_reach(count), "source_url": source} if count else None
     # The rate is worked out against the follower count the card shows.
     dossier["engagement"] = engagement_rate(dossier["recent_posts"], count)
+    if not creator.get("photo"):
+        page = find_own_photo(creator, Path(project_dir))
+        if page:
+            creator["photo"] = True
+            creator["photo_from"] = page
     (Path(project_dir) / COLLABS_FILE).write_text(json.dumps(data, indent=2), encoding="utf-8")
     return creator

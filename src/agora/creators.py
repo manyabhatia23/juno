@@ -139,6 +139,82 @@ def photo_path(project_dir: Path, handle: str) -> Path | None:
     return path if path.is_file() else None
 
 
+# ------------------------------------------------------------- own photos
+
+_OWN_PAGE_RE = re.compile(
+    r"youtube\.com/(?:@|channel/|c/|user/)|linktr\.ee/|beacons\.ai/|linkin\.bio/|stan\.store/",
+    re.IGNORECASE,
+)
+_NOT_OWN = ("instagram.com", "tiktok.com", "facebook.com", "x.com", "twitter.com", "wikipedia.org")
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def own_pages(creator: dict[str, Any]) -> list[str]:
+    """The creator's own public pages: channel, link page or website.
+
+    Taken from the dossier's search results (a YouTube channel, a Linktree, or a
+    site whose address carries their handle or name), plus their YouTube
+    handle page. Never Instagram or TikTok, and never an image search.
+    """
+    handle = creator.get("handle") or ""
+    name = _squash(creator.get("name") or "")
+    found: list[str] = []
+    for source in (creator.get("dossier") or {}).get("sources") or []:
+        url = str(source.get("url") or "")
+        host = re.sub(r"^https?://(www\.)?", "", url).split("/")[0].lower()
+        if not url.startswith("https://") or any(bad in host for bad in _NOT_OWN):
+            continue
+        own_site = (handle and _squash(handle) in _squash(host)) or (
+            len(name) >= 6 and name[:10] in _squash(host)
+        )
+        if _OWN_PAGE_RE.search(url) or own_site:
+            found.append(url)
+    if handle:
+        found.append(f"https://www.youtube.com/@{handle}")
+    return list(dict.fromkeys(found))[:5]
+
+
+def find_own_photo(
+    creator: dict[str, Any], project_dir: Path, fetch_page: Any = None
+) -> str | None:
+    """Save the share image of the creator's own page as their photo.
+
+    A page counts only when its title names the creator (a word of their name
+    or their handle), so a same-named stranger's channel is not used. Returns
+    the page the photo came from, or None.
+    """
+    if fetch_page is None:
+        from agora.images import page_image as fetch_page
+    clean = clean_handle(creator.get("handle") or "")
+    if clean is None:
+        return None
+    tokens = {w for w in re.findall(r"[a-z0-9]{4,}", (creator.get("name") or "").lower())}
+    tokens.add(clean.lower())
+    for url in own_pages(creator):
+        image = fetch_page(url)
+        if not image or not str(image.get("url") or "").startswith("https://"):
+            continue
+        title = _squash(image.get("title") or "")
+        if not any(_squash(t) in title for t in tokens):
+            continue
+        try:
+            response = requests.get(
+                image["url"], headers={"User-Agent": USER_AGENT}, timeout=_TIMEOUT
+            )
+        except requests.RequestException:
+            continue
+        if not (response.ok and response.headers.get("content-type", "").startswith("image/")):
+            continue
+        folder = Path(project_dir) / PHOTO_DIR
+        folder.mkdir(exist_ok=True)
+        (folder / f"{clean}.jpg").write_bytes(response.content[:2_000_000])
+        return url
+    return None
+
+
 # ------------------------------------------------------------------- reach
 
 # Follower tiers and the industry-benchmark cost of one Instagram post, as used

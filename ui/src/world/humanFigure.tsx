@@ -9,9 +9,9 @@
 // at (0, -82); a seated person's feet rest at about y = 52, a standing
 // person's at about y = 84.
 
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { hash } from './personaLook';
-import { itemsFor, type Accessory, type Category, type FloorItem, type HandItem, type Items, type SideItem } from './personaItems';
+import { itemsFor, type Accessory, type BrandItem, type Category, type FloorItem, type HandItem, type Items, type SideItem } from './personaItems';
 import { PROPS_BY_KEY } from './propCatalog';
 import { PROP_ICONS, PROP_ICON_SIZE } from './propIcons';
 
@@ -98,6 +98,10 @@ export interface HumanLook {
   interests: string[];
   /** A woodcut object from the prop catalogue, when ``prop`` is 'icon'. */
   iconProp?: string;
+  /** The company's product in their hands, in its colours. */
+  brand?: { item: BrandItem; a: string; b: string };
+  /** Their hobby, as a second prop beside them. */
+  second?: string;
 }
 
 export interface HumanSubject {
@@ -250,6 +254,8 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     compact: 'hold',
     bottle: 'sip',
     icon: 'hold',
+    brand: 'hold',
+    brandsip: 'sip',
     none: 'look',
   };
 
@@ -269,7 +275,7 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     inner,
     trousers: pick(['#3f5f86', '#2c3e57', '#c4b08c', '#3a3f49', '#23262c', '#7b6a55'], seed, 17),
     skirt: female && garment !== 'scrubs' && garment !== 'hoodie' && seed % 3 === 0,
-    shoes: garment === 'workjacket' ? '#6b4a32' : pick(['#f1efea', '#2a2a2e', '#6b4a32', '#8a6b4c'], seed, 19),
+    shoes: items.shoes ?? (garment === 'workjacket' ? '#6b4a32' : pick(['#f1efea', '#2a2a2e', '#6b4a32', '#8a6b4c'], seed, 19)),
     glasses: /glasses/.test(text(profile)) || seed % 5 === 0 || (older && seed % 3 === 1),
     earrings: female && seed % 2 === 1,
     lanyard: /(dispatch|warehouse|nurse\b|clinic)/.test(job) && !/student/.test(job),
@@ -281,6 +287,8 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     accessory: items.accessory,
     interests: items.interests,
     iconProp: prop === 'icon' ? items.prop : undefined,
+    brand: items.brand,
+    second: items.second,
   };
 }
 
@@ -616,9 +624,173 @@ function Arm({ look, shoulder, elbow, hand, alt }: ArmProps) {
   );
 }
 
-function PropAt({ prop, at, motion, begin }: { prop: Prop; at: Pt; motion: boolean; begin: number }) {
+const INK = '#2b2622';
+
+/**
+ * The company's product, drawn in its own colours so it reads at a glance:
+ * a burger box or fries in McDonald's red and yellow, a red can, a Dyson
+ * dryer. Drinks are centred on (0, 0) for sipping; lap items sit on ``at``.
+ */
+function BrandArt({ item, a, b, at }: { item: BrandItem; a: string; b: string; at: Pt }) {
+  const [x, y] = at;
+  const edge = tint(a, 0.35);
+  switch (item) {
+    case 'box':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          {/* A clamshell burger box, lid open, the burger peeking out. */}
+          <path d="M-11 -1 L11 -1 L9.6 6.5 L-9.6 6.5 Z" fill={a} stroke={edge} strokeWidth="0.5" />
+          <path d="M-11 -1 L-9.6 -9 L9.6 -9 L11 -1 Z" fill={tint(a, -0.12)} stroke={edge} strokeWidth="0.5" />
+          <path d="M-4 -5.5 Q0 -9 4 -5.5" stroke={b} strokeWidth="1.6" fill="none" strokeLinecap="round" />
+          <path d="M-7 -1.4 Q0 -7.6 7 -1.4 Z" fill="#d9a35b" />
+          <rect x="-7.4" y="-1.8" width="14.8" height="1.4" rx="0.7" fill="#7aa34f" />
+          <rect x="-7" y="-0.6" width="14" height="2" rx="1" fill="#6b4029" />
+          <path d="M-4 2.6 Q0 5.4 4 2.6" stroke={b} strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        </g>
+      );
+    case 'fries':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          {/* A carton of fries: golden sticks above a branded red sleeve. */}
+          {[-5, -2.6, -0.2, 2.2, 4.6, -3.8, 1, 3.4].map((fx, i) => (
+            <rect key={i} x={fx - 0.8} y={-13 + (i % 3) * 1.6} width="1.7" height="10" rx="0.6" fill={i % 2 ? '#f2c14e' : '#e8b23a'} stroke="#c9902a" strokeWidth="0.3" />
+          ))}
+          <path d="M-7 -4 Q0 -1.5 7 -4 L5.6 7 L-5.6 7 Z" fill={a} stroke={edge} strokeWidth="0.5" />
+          <path d="M-3 0.5 Q-1.5 -2.4 0 0.8 Q1.5 -2.4 3 0.5" stroke={b} strokeWidth="1.2" fill="none" strokeLinecap="round" />
+        </g>
+      );
+    case 'sundae':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          {/* A dessert cup with a swirl and a spoon. */}
+          <path d="M-5 -6 L5 -6 L4 5 L-4 5 Z" fill="#fbf8f1" stroke="#cfc6b6" strokeWidth="0.5" />
+          <rect x="-5" y="-2" width="10" height="2.6" fill={a} />
+          <path d="M-4.6 -6 Q-3 -10 0 -9 Q3 -11 4.6 -6 Z" fill="#fbf4e8" stroke="#d9cfbd" strokeWidth="0.4" />
+          <path d="M-2 -8 Q0 -9.4 2 -8" stroke={tint(b, 0.15)} strokeWidth="1" fill="none" />
+          <path d="M2 -7 L5 -14" stroke="#e6e1d6" strokeWidth="1.2" strokeLinecap="round" />
+        </g>
+      );
+    case 'bag':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          {/* A meal bag with a handle and the brand's mark. */}
+          <path d="M-8 -6 L8 -6 L9 7 L-9 7 Z" fill={a} stroke={edge} strokeWidth="0.5" />
+          <path d="M-4 -6 Q-4 -12 0 -12 Q4 -12 4 -6" stroke={b} strokeWidth="1.6" fill="none" />
+          <path d="M-3.4 2.4 Q-1.7 -2.4 0 2.6 Q1.7 -2.4 3.4 2.4" stroke={b} strokeWidth="1.5" fill="none" strokeLinecap="round" />
+        </g>
+      );
+    case 'soda':
+      return (
+        <g>
+          {/* A branded paper cup with a lid and a straw. */}
+          <path d="M-3.8 -5 L3.8 -5 L3 6 L-3 6 Z" fill="#fbf8f1" stroke="#d9cfbd" strokeWidth="0.4" />
+          <path d="M-3.6 -2.6 L3.6 -2.6 L3.3 2.4 L-3.3 2.4 Z" fill={a} />
+          <path d="M-1.6 0.6 Q-0.8 -1.4 0 0.7 Q0.8 -1.4 1.6 0.6" stroke={b} strokeWidth="0.8" fill="none" strokeLinecap="round" />
+          <rect x="-4.2" y="-6.6" width="8.4" height="1.8" rx="0.8" fill="#eceae4" stroke="#cfc6b6" strokeWidth="0.3" />
+          <path d="M0.6 -6.4 L2 -11.5" stroke={b === '#ffffff' ? a : b} strokeWidth="1.1" strokeLinecap="round" />
+        </g>
+      );
+    case 'can':
+      return (
+        <g>
+          <rect x="-3.1" y="-5.2" width="6.2" height="10.4" rx="1.4" fill={a} stroke={edge} strokeWidth="0.4" />
+          <path d="M-3 -0.6 Q0 -2.6 3 0.2" stroke={b} strokeWidth="1" fill="none" />
+          <rect x="-2.7" y="-5.7" width="5.4" height="1.2" rx="0.6" fill="#d9dde2" />
+          <rect x="-2.2" y="-4.4" width="1" height="7.6" rx="0.5" fill="#ffffff" opacity="0.35" />
+        </g>
+      );
+    case 'glassbottle':
+      return (
+        <g>
+          {/* The contoured glass bottle: dark drink, the brand's label. */}
+          <path d="M-1.3 -11 L1.3 -11 L1.6 -6.5 Q3.6 -4 3 -1 Q2.4 1 3 3 Q3.4 5.6 2.4 6.6 L-2.4 6.6 Q-3.4 5.6 -3 3 Q-2.4 1 -3 -1 Q-3.6 -4 -1.6 -6.5 Z" fill="#3b1f17" stroke={INK} strokeWidth="0.4" />
+          <rect x="-3.1" y="-1.6" width="6.2" height="3.2" rx="0.6" fill={a} />
+          <path d="M-2 0.6 Q0 -0.8 2 0.4" stroke={b} strokeWidth="0.7" fill="none" />
+          <rect x="-1.5" y="-12.2" width="3" height="1.4" rx="0.4" fill={a} />
+          <rect x="-1.7" y="-5" width="0.8" height="9" rx="0.4" fill="#ffffff" opacity="0.25" />
+        </g>
+      );
+    case 'coffee':
+      return (
+        <g>
+          <path d="M-3.6 -5 L3.6 -5 L2.8 5.6 L-2.8 5.6 Z" fill="#fbf8f1" stroke="#d9cfbd" strokeWidth="0.4" />
+          <rect x="-3.4" y="-1.6" width="6.8" height="3.4" fill={a} />
+          <circle cx="0" cy="0.1" r="1.3" fill={b} />
+          <rect x="-4" y="-6.6" width="8" height="1.8" rx="0.8" fill={tint(a, 0.2)} />
+        </g>
+      );
+    case 'iced':
+      return (
+        <g>
+          <path d="M-3.8 -5 L3.8 -5 L3 6 L-3 6 Z" fill="#e8dcc8" opacity="0.9" stroke="#c9bba2" strokeWidth="0.4" />
+          <path d="M-3.4 -1 L3.4 -1 L3 6 L-3 6 Z" fill="#b07a4f" />
+          <circle cx="0" cy="1.6" r="1.4" fill={a} />
+          <path d="M-4.2 -5.2 Q0 -8.4 4.2 -5.2 Z" fill="#f4f1ea" opacity="0.9" />
+          <path d="M1 -7 L2.4 -12" stroke={a} strokeWidth="1.1" strokeLinecap="round" />
+        </g>
+      );
+    case 'dryer':
+      return (
+        <g transform={`translate(${x} ${y}) rotate(-24)`}>
+          {/* A ring-headed hair dryer: an iron loop with a coloured rim on a long handle. */}
+          <rect x="-2" y="-2" width="4" height="13" rx="1.8" fill={a} stroke={INK} strokeWidth="0.4" />
+          <rect x="-2" y="-2" width="4" height="4.4" rx="1" fill={b} />
+          <circle cx="0" cy="-7.4" r="6" fill={b} stroke={INK} strokeWidth="0.45" />
+          <circle cx="0" cy="-7.4" r="3.6" fill="#efe8da" stroke={a} strokeWidth="1" />
+          <path d="M-4.2 -10.6 A6 6 0 0 1 3 -12.6" stroke="#ffffff" strokeWidth="0.8" fill="none" opacity="0.5" />
+        </g>
+      );
+    case 'phone':
+      return (
+        <g transform={`translate(${x} ${y}) rotate(-12)`}>
+          <rect x="-3.8" y="-7.2" width="7.6" height="12.4" rx="1.8" fill={a} />
+          <rect x="-3" y="-6.2" width="6" height="10" rx="1" fill="#cfe0f2" />
+          <circle cx="0" cy="-5.6" r="0.5" fill={b} />
+        </g>
+      );
+    case 'compact':
+      return (
+        <g transform={`translate(${x} ${y}) rotate(-14)`}>
+          <ellipse cx="0" cy="-4" rx="5.4" ry="4.6" fill={a} stroke={edge} strokeWidth="0.5" />
+          <ellipse cx="0" cy="-4" rx="4" ry="3.3" fill="#e8eef3" />
+          <ellipse cx="0" cy="3" rx="5.4" ry="3.2" fill={tint(a, 0.12)} stroke={edge} strokeWidth="0.5" />
+        </g>
+      );
+    case 'lipstick':
+      return (
+        <g transform={`translate(${x} ${y}) rotate(-20)`}>
+          <rect x="-2.2" y="-1" width="4.4" height="8" rx="0.8" fill="#2d3036" />
+          <rect x="-2.2" y="-2.4" width="4.4" height="1.6" fill={b} />
+          <path d="M-1.6 -2.4 L-1.6 -7 L1.6 -9 L1.6 -2.4 Z" fill={a} />
+        </g>
+      );
+    case 'bottle':
+      return (
+        <g>
+          <rect x="-3.2" y="-7" width="6.4" height="13" rx="2" fill={a} stroke={INK} strokeWidth="0.3" />
+          <rect x="-2" y="-9.6" width="4" height="3" rx="0.8" fill={b} />
+          <path d="M-2 0 L2 -2" stroke={b} strokeWidth="1.1" strokeLinecap="round" />
+        </g>
+      );
+    case 'shopper':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          <path d="M-8 -6 L8 -6 L9 7 L-9 7 Z" fill={a} stroke={edge} strokeWidth="0.5" />
+          <path d="M-4 -6 Q-4 -11.5 0 -11.5 Q4 -11.5 4 -6" stroke={tint(a, 0.4)} strokeWidth="1.3" fill="none" />
+          <rect x="-4" y="-1" width="8" height="3" rx="0.6" fill={b} />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
+function PropAt({ prop, at, motion, begin, brand }: { prop: Prop; at: Pt; motion: boolean; begin: number; brand?: HumanLook['brand'] }) {
   const [x, y] = at;
   switch (prop) {
+    case 'brand':
+    case 'brandsip':
+      return brand ? <BrandArt item={brand.item} a={brand.a} b={brand.b} at={at} /> : null;
     case 'phone':
       return (
         <g transform={`translate(${x} ${y}) rotate(-12)`}>
@@ -769,15 +941,19 @@ export function propStands(key: string | undefined): boolean {
 }
 
 /**
- * A woodcut object from game-icons.net, centred on ``at``, in its own colour
- * with a paper-coloured edge so it reads against clothes and benches.
+ * A woodcut object from game-icons.net, centred on ``at``, coloured like the
+ * rest of the illustration: its own colour as a soft light-to-shade fill, a
+ * darker ink outline, and no paper halo.
  */
 export function IconProp({ name, at, size = 20, tilt = 0 }: { name: string; at: Pt; size?: number; tilt?: number }) {
+  const uid = useId().replace(/:/g, '');
   const entry = PROPS_BY_KEY[name];
   const body = entry?.icon ? PROP_ICONS[entry.icon] : undefined;
   if (!entry || !body) return null;
+  const color = entry.color ?? '#5a6170';
+  const painted = body.replace(/fill="currentColor"/g, `fill="url(#pf-${uid})"`);
   return (
-    <g transform={`translate(${at[0]} ${at[1]}) rotate(${tilt})`}>
+    <g transform={`translate(${at[0]} ${at[1]}) rotate(${tilt + (UPRIGHT[entry.icon ?? ''] ?? 0)})`}>
       <svg
         x={-size / 2}
         y={-size / 2}
@@ -787,18 +963,31 @@ export function IconProp({ name, at, size = 20, tilt = 0 }: { name: string; at: 
         overflow="visible"
         aria-hidden="true"
       >
+        <defs>
+          <linearGradient id={`pf-${uid}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor={tint(color, -0.38)} />
+            <stop offset="0.55" stopColor={color} />
+            <stop offset="1" stopColor={tint(color, 0.25)} />
+          </linearGradient>
+        </defs>
         <g
-          style={{ color: entry.color ?? '#3a3f49' }}
-          stroke="#fbf6ea"
-          strokeWidth="30"
+          stroke={tint(color, 0.55)}
+          strokeWidth="12"
           strokeLinejoin="round"
           paintOrder="stroke"
-          dangerouslySetInnerHTML={{ __html: body }}
+          dangerouslySetInnerHTML={{ __html: painted }}
         />
       </svg>
     </g>
   );
 }
+
+// Turns that stand a long object up straight (the icons are drawn diagonally).
+const UPRIGHT: Record<string, number> = {
+  'fishing-pole': -45,
+  guitar: -45,
+  'tennis-racket': -45,
+};
 
 /** The company's product set down beside someone; its base sits at (x, y). */
 function SideAt({ item, x, y }: { item: SideItem; x: number; y: number }) {
@@ -935,6 +1124,48 @@ function LivingHead({ look, turn, motion, begin, eyesDown, lift = 0 }: { look: H
  * the side they face (``turn`` < 0 faces left), knees bend, feet rest about
  * 50 below the seat.
  */
+/** A fishing rod leaning beside its owner: butt on the ground, line and hook from the tip. */
+function FishingRod({ x, d }: { x: number; d: number }) {
+  const tip: Pt = [x + d * 16, -78];
+  return (
+    <g>
+      <path d={`M${x} 51 L${tip[0]} ${tip[1]}`} stroke="#6b4a32" strokeWidth="1.6" strokeLinecap="round" />
+      <path d={`M${x} 51 L${x + d * 2.4} 36`} stroke="#3a2c20" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx={x + d * 3.6} cy="33" r="2.6" fill="#c9ced6" stroke="#5a6170" strokeWidth="0.6" />
+      <path d={`M${tip[0]} ${tip[1]} Q${tip[0] + d * 8} ${tip[1] + 20} ${tip[0] + d * 6} ${tip[1] + 42}`} stroke="#8f8571" strokeWidth="0.5" fill="none" />
+      <path d={`M${tip[0] + d * 6} ${tip[1] + 42} q${d * 1.6} 2.6 ${d * -0.6} 3.4`} stroke="#5a6170" strokeWidth="0.8" fill="none" strokeLinecap="round" />
+      <circle cx={tip[0] + d * 6} cy={tip[1] + 38} r="1.1" fill="#d0533f" />
+    </g>
+  );
+}
+
+/** A long object (guitar, board, bike, suitcase) standing upright on the ground beside the bench. */
+function Leaning({ name, x, d }: { name: string; x: number; d: number }) {
+  if (name === 'fishing') return <FishingRod x={x} d={d} />;
+  const size = 46;
+  return <IconProp name={name} at={[x, 53 - size / 2]} size={size} tilt={d * -6} />;
+}
+
+/**
+ * Their hobby, next to them: a long thing leaning upright right beside them,
+ * a small object in the free hand (when the other hand holds a drink) or set
+ * on the seat against their hip. Never at their feet pointing at a shoe.
+ */
+function SecondProp({ name, x, d, motion, begin, freeHand }: { name: string; x: number; d: number; motion: boolean; begin: number; freeHand?: Pt }) {
+  const entry = PROPS_BY_KEY[name];
+  if (!entry) return null;
+  if (propStands(name) || name === 'fishing') return <Leaning name={name} x={x} d={d} />;
+  const at: Pt = freeHand ? [freeHand[0], freeHand[1] - 6] : [x, -8];
+  if (entry.drawn && entry.drawn !== 'icon') {
+    return (
+      <g transform={`translate(${at[0]} ${at[1]}) scale(0.75)`}>
+        <PropAt prop={entry.drawn} at={[0, 0]} motion={motion && entry.drawn === 'football'} begin={begin} />
+      </g>
+    );
+  }
+  return <IconProp name={name} at={at} size={freeHand ? 18 : 17} tilt={d * -6} />;
+}
+
 export function HumanSeated({ look, pose = 'together', turn = 0, motion = false, begin = 0 }: FigureProps & { pose?: SeatPose }) {
   const sw = look.build;
   const d = turn < 0 ? -1 : 1;
@@ -943,16 +1174,22 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
   const far = look.skirt ? tint(look.skin, 0.1) : tint(trouser, 0.16);
   const near = look.skirt ? tint(look.skin, 0.03) : trouser;
   const prop = look.prop;
-  const eyesDown = ['phone', 'book', 'laptop', 'notebook', 'burger', 'controller', 'compact'].includes(prop);
-  const drink = prop === 'can' || prop === 'cup' || prop === 'bottle';
+  const raised = prop === 'brand' && ['dryer', 'phone', 'compact', 'lipstick'].includes(look.brand?.item ?? '');
+  const eyesDown = ['phone', 'book', 'laptop', 'notebook', 'burger', 'controller', 'compact', 'brand'].includes(prop) && !raised;
+  const drink = prop === 'can' || prop === 'cup' || prop === 'bottle' || prop === 'brandsip';
   const lap = (x: number, y: number): Pt => [x * 1 + d * 9, y];
   let leftHand: Pt = lap(-6, -8);
   let rightHand: Pt = lap(6, -8);
   let propAt: Pt = lap(0, -8);
-  if (prop === 'phone') {
+  if (prop === 'phone' || raised) {
     rightHand = [5, -34];
     leftHand = [-4, -28];
     propAt = [4, -38];
+  } else if (prop === 'brand') {
+    // A box, fries, a dessert or a bag held in the lap with both hands.
+    leftHand = lap(-9, -11);
+    rightHand = lap(9, -11);
+    propAt = lap(0, -13);
   } else if (drink) {
     rightHand = lean ? lap(4, -4) : [6, -38];
     leftHand = lap(-6, -8);
@@ -1045,17 +1282,33 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
                   repeatCount="indefinite"
                 />
               ) : null}
-              <PropAt prop={prop} at={[0, 0]} motion={motion} begin={begin} />
+              <PropAt prop={prop} at={[0, 0]} motion={motion} begin={begin} brand={look.brand} />
             </g>
           </g>
         ) : prop === 'icon' ? (
           propStands(look.iconProp) ? null : <IconProp name={look.iconProp ?? ''} at={propAt} size={21} tilt={d * -6} />
         ) : (
-          <PropAt prop={prop} at={propAt} motion={motion} begin={begin} />
+          <PropAt prop={prop} at={propAt} motion={motion} begin={begin} brand={look.brand} />
         )}
       </g>
-      {prop === 'icon' && propStands(look.iconProp) ? (
-        <IconProp name={look.iconProp ?? ''} at={[d * (sw + 30), 30]} size={40} tilt={d * -8} />
+      {prop === 'icon' && propStands(look.iconProp) ? <Leaning name={look.iconProp ?? ''} x={d * (sw + 26)} d={d} /> : null}
+      {look.second ? (
+        <SecondProp
+          name={look.second}
+          x={
+            // The rod and guitar lean by the knee, as if just put down; wide
+            // things (bike, board, suitcase) stand behind, clear of the legs.
+            look.second === 'fishing' || look.second === 'guitar'
+              ? d * (sw + 16)
+              : propStands(look.second)
+                ? -d * (sw + 24)
+                : -d * (sw + 5)
+          }
+          d={d}
+          motion={motion}
+          begin={begin}
+          freeHand={drink && !lean ? leftHand : undefined}
+        />
       ) : null}
     </g>
   );
@@ -1066,9 +1319,10 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
   const trouser = look.trousers;
   const sw = look.build;
   const prop = look.prop;
-  const drink = prop === 'can' || prop === 'cup' || prop === 'bottle';
-  const held = prop === 'camera' || prop === 'burger' || prop === 'controller' || (prop === 'icon' && !propStands(look.iconProp));
-  const handheld = prop === 'phone' || prop === 'compact';
+  const drink = prop === 'can' || prop === 'cup' || prop === 'bottle' || prop === 'brandsip';
+  const raised = prop === 'brand' && ['dryer', 'phone', 'compact', 'lipstick'].includes(look.brand?.item ?? '');
+  const held = prop === 'camera' || prop === 'burger' || prop === 'controller' || (prop === 'brand' && !raised) || (prop === 'icon' && !propStands(look.iconProp));
+  const handheld = prop === 'phone' || prop === 'compact' || raised;
   const rightHand: Pt = handheld ? [5, -34] : drink ? [6, -38] : held ? [7, -38] : prop === 'football' ? [sw + 1, -26] : [sw - 1, -4];
   const leftHand: Pt = handheld ? [-4, -28] : held ? [-7, -38] : [-sw + 1, -4];
   const sip = drink && motion ? { elbow: [sw - 3, -44] as Pt, hand: [3, -71] as Pt, dur: 10, begin } : undefined;
@@ -1097,22 +1351,29 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
                 repeatCount="indefinite"
               />
             ) : null}
-            <PropAt prop={prop} at={[0, 0]} motion={motion} begin={begin} />
+            <PropAt prop={prop} at={[0, 0]} motion={motion} begin={begin} brand={look.brand} />
           </g>
         </g>
       ) : handheld ? (
-        <PropAt prop={prop} at={[4, -38]} motion={motion} begin={begin} />
+        <PropAt prop={prop} at={[4, -38]} motion={motion} begin={begin} brand={look.brand} />
       ) : held && prop === 'icon' ? (
         <IconProp name={look.iconProp ?? ''} at={[0, -40]} size={21} />
       ) : prop === 'icon' ? (
         <IconProp name={look.iconProp ?? ''} at={[(sw + 22) * (turn < 0 ? -1 : 1), 62]} size={42} />
       ) : held ? (
-        <PropAt prop={prop} at={[0, -40]} motion={motion} begin={begin} />
+        <PropAt prop={prop} at={[0, -40]} motion={motion} begin={begin} brand={look.brand} />
       ) : prop === 'football' ? (
         <PropAt prop="football" at={[sw + 4, -22]} motion={motion} begin={begin} />
       ) : null}
       <FloorAt item={look.floor} x={-(sw + 18) * (turn < 0 ? -1 : 1)} y={85} d={turn < 0 ? -1 : 1} motion={motion} begin={begin} coat="#c79a64" />
       {look.side !== 'none' ? <SideAt item={look.side} x={sw + 14} y={85} /> : null}
+      {look.second ? (
+        propStands(look.second) ? (
+          <IconProp name={look.second} at={[sw + 20, 60]} size={50} tilt={-7} />
+        ) : (
+          <IconProp name={look.second} at={[-sw - 4, -6]} size={17} />
+        )
+      ) : null}
     </g>
   );
 }

@@ -43,7 +43,7 @@ from agora.brand import (
     readable_on_white,
 )
 from agora.config import Config
-from agora.images import brand_portfolio, hunt_brand_images, logo_colours
+from agora.images import brand_portfolio, hunt_brand_images, logo_colours, slide_pictures
 from agora.llm.base import LLM
 from agora.persona_api import register_persona_routes
 from agora.pipeline.ab_test import ab_test, render_ab_report
@@ -837,17 +837,34 @@ def _map_brands(path: Path) -> list[str]:
     ]
 
 
+def _story_slides(path: Path) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """The storyline's slides and the URL of every evidence row they cite."""
+    conn = connect(path / "agora.db")
+    try:
+        found = DeliverableStore(conn).latest("storyline")
+        slides = list((found.meta or {}).get("slides") or []) if found else []
+        ids = {i for s in slides for i in s.get("sources") or []}
+        store = EvidenceStore(conn)
+        url_of = {i: e.url for i in ids if (e := store.get(i)) is not None and e.url}
+    finally:
+        conn.close()
+    return slides, url_of
+
+
 def _hunt_visuals(path: Path, company: str, urls: list[str], hunting: set[str]) -> None:
     """Background picture hunt for the deck; stores whatever was found."""
     try:
         visuals = hunt_brand_images(company, urls, _map_brands(path))
+        story, url_of = _story_slides(path)
+        if story:
+            visuals["slide_images"] = slide_pictures(story, company, url_of)
     except Exception:  # noqa: BLE001 - a failed hunt just means no pictures
         visuals = {"portfolio": {}, "photos": [], "articles": []}
     finally:
         hunting.discard(str(path))
     # A flaky second hunt never wipes out pictures found before.
     before = _project_meta(path).get("visuals") or {}
-    for key in ("portfolio", "photos", "articles", "logos"):
+    for key in ("portfolio", "photos", "articles", "logos", "slide_images"):
         if not visuals.get(key) and before.get(key):
             visuals[key] = before[key]
     _update_project_meta(path, visuals=visuals)

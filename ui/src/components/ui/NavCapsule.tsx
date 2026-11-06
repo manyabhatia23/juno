@@ -16,21 +16,22 @@ export function NavCapsule() {
     <header className="sticky top-0 z-20 bg-ash-mist/80 backdrop-blur-md">
       <nav
         aria-label="Rooms"
-        className="mx-auto flex h-12 max-w-[1200px] items-center gap-4 px-4 md:px-6"
+        className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-4 px-4 pt-1.5 sm:h-12 sm:flex-nowrap sm:pt-0 md:px-6"
       >
         <NavLink to="/" className="flex shrink-0 items-center" aria-label="Juno home">
           <JunoLogo className="max-sm:[&>span:last-child]:hidden" />
         </NavLink>
         <ul
           className={cn(
-            'ml-auto flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto sm:gap-1',
-            '[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+            // Phones: the rooms get their own full-width row under the logo,
+            // so nothing hides off the edge. Wider screens: one line.
+            'order-last flex w-full min-w-0 flex-nowrap items-center justify-between sm:order-none sm:ml-auto sm:w-auto sm:justify-start sm:gap-1',
           )}
         >
           {ROOMS.map((room) => {
             const active = room.id === here.id;
             return (
-              <li key={room.id} className="shrink-0">
+              <li key={room.id} className={cn('shrink-0', room.id === 'atrium' && 'max-sm:hidden')}>
                 <NavLink
                   to={room.links[0].to}
                   title={
@@ -42,7 +43,7 @@ export function NavCapsule() {
                   }
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'relative block whitespace-nowrap px-2 py-1.5 text-[13px] transition-colors sm:px-2.5',
+                    'relative block whitespace-nowrap px-1.5 py-1.5 text-[13px] transition-colors sm:px-2.5',
                     active ? 'font-medium text-ink-black' : 'text-smoke hover:text-ink-black',
                     !room.awake && !active && 'opacity-60',
                   )}
@@ -56,8 +57,10 @@ export function NavCapsule() {
             );
           })}
         </ul>
-        <span className="h-4 w-px shrink-0 bg-gilt" aria-hidden="true" />
-        <ThemeToggle />
+        <span className="h-4 w-px shrink-0 bg-gilt max-sm:hidden" aria-hidden="true" />
+        <span className="max-sm:ml-auto">
+          <ThemeToggle />
+        </span>
       </nav>
     </header>
   );
