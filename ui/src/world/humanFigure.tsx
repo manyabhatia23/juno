@@ -197,6 +197,19 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     shirt: [PALETTE.sky, PALETTE.white, PALETTE.blue],
     cardigan: [PALETTE.mustard, PALETTE.forest, PALETTE.beige, PALETTE.plum],
   };
+  // People dress like the brand's own crowd: soft tones around a skincare label,
+  // clean neutrals around tech, brighter kit around sport.
+  const crowd: Partial<Record<string, string[]>> = {
+    beauty: ['#e8b9b2', '#c98b8f', '#f3e6da', '#2d2a2c', '#b9c4a8', '#cdbbdc', '#efdca6'],
+    tech: [PALETTE.charcoal, '#20242b', PALETTE.white, '#8d97a3', PALETTE.navy],
+    sport: ['#2f7d5b', '#d9502e', '#1f4f8f', PALETTE.white, '#1c1e22'],
+    retail: [PALETTE.white, '#2d2a2c', '#b98a6a', '#7f8fa6', '#a3485a'],
+    coffee: [PALETTE.beige, PALETTE.forest, PALETTE.rust, PALETTE.cream],
+  };
+  const crowdTops = crowd[subject.category ?? ''];
+  if (subject.category === 'beauty' && !/(scrub|nurs|uniform)/.test(job) && garment !== 'blazer') {
+    garment = female ? pick<Garment>(['blouse', 'cardigan', 'sweater', 'hoodie'], seed, 9) : pick<Garment>(['sweater', 'shirt', 'hoodie'], seed, 9);
+  }
   const inner =
     garment === 'blazer' ? PALETTE.white : garment === 'workjacket' ? pick([PALETTE.charcoal, PALETTE.cream], seed, 6) : garment === 'cardigan' ? PALETTE.cream : PALETTE.white;
 
@@ -204,6 +217,9 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
   const textured = skinRow === SKINS[4] || skinRow === SKINS[5] || skinRow === SKINS[6];
   if (female) {
     hairStyle = pick<HairStyle>(textured ? ['braids', 'coily', 'bun', 'wavy'] : ['long', 'wavy', 'bob', 'bun', 'ponytail'], seed, 7);
+    if (subject.category === 'beauty' && age < 40) {
+      hairStyle = pick<HairStyle>(textured ? ['braids', 'bun', 'coily'] : ['long', 'bun', 'wavy', 'long'], seed, 7);
+    }
   } else {
     hairStyle = pick<HairStyle>(textured ? ['coily', 'crop', 'crop'] : ['crop', 'sidepart', 'sidepart', 'crop'], seed, 7);
     if (age >= 52 && seed % 3 === 0) hairStyle = 'bald';
@@ -271,7 +287,7 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     age,
     build: female ? pick([15, 16, 17], seed, 15) : pick([17, 18, 19.5], seed, 15),
     garment,
-    top: pick(tops[garment], seed, 5),
+    top: pick(crowdTops && garment !== 'scrubs' ? crowdTops : tops[garment], seed, 5),
     inner,
     trousers: pick(['#3f5f86', '#2c3e57', '#c4b08c', '#3a3f49', '#23262c', '#7b6a55'], seed, 17),
     skirt: female && garment !== 'scrubs' && garment !== 'hoodie' && seed % 3 === 0,

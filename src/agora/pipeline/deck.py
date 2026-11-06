@@ -124,15 +124,21 @@ _NOTE_ABOUT_SOURCES_RE = re.compile(
     r"\b(?:the )?evidence (?:has|contains|shows|gives|offers) no\b|"
     r"\bno data on\b|\bnot evidenced\b|\bexcerpt\b.*\bcut off\b|"
     r"\bdoes not (?:explain|cover|show|say)\b|\bcannot be (?:linked|reconciled|interpreted)\b|"
-    r"\bnot reconciled\b",
+    r"\bnot reconciled\b|\bno evidence rows?\b|\bnone of the evidence\b|"
+    r"\bevidence rows? contains? no\b|\bevidence supplied does not\b|"
+    r"\bcannot be (?:assessed|determined|stated)\b|\babsence of evidence\b|"
+    r"\bshould not be read as\b|\bnot tied to any evidence\b|\bexcluded here\b|\banonymous, unquantified\b|^risk level\b",
     re.IGNORECASE,
 )
 
 
 def without_notes(text: str) -> str:
     """A finding with the writer's asides about its sources taken out."""
+    text = re.sub(r"\s*\([^)]*\bcut off\b[^)]*\)", "", text)
+    text = re.sub(r"^\W*evidence it is plausible\W+", "", text, flags=re.I)
     kept = [s for s in split_sentences(text) if not _NOTE_ABOUT_SOURCES_RE.search(clean(s))]
-    return " ".join(kept)
+    joined = " ".join(kept)
+    return joined[:1].upper() + joined[1:]
 
 
 def is_filler(text: str) -> bool:
@@ -417,6 +423,13 @@ def build_deck(
                         for e in cited
                     ],
                     "products": _product_shots(item.get("products") or [], official_site),
+                    # Named products with no picture on the site still get said.
+                    "cards": item.get("cards")
+                    or [
+                        {"heading": name, "body": ""}
+                        for name in item.get("products") or []
+                        if not _product_shots([name], official_site)
+                    ],
                 }
             )
     else:
@@ -616,7 +629,8 @@ def build_deck(
         )
 
     gaps = [shorten(g, 150) for g in (brief.meta or {}).get("evidence_gaps") or []][:4]
-    if gaps:
+    # A finished storyline has argued its way past these; they're notes to the writer.
+    if gaps and not story:
         slides.append({"kind": "bullets", "title": "What we still don't know", "items": gaps})
 
     if evidence:
@@ -790,12 +804,27 @@ def product_lines(products: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _product_shots(names: list[str], official: dict[str, Any]) -> list[dict[str, Any]]:
-    """Pictures from the company's own site for the products a slide names."""
+    """Pictures from the company's own site for the products a slide names.
+
+    The site's own wording often differs ("Peptide Lip Tint Set" against "the
+    lip tint set"), so every word of the shorter name must appear in the longer.
+    """
     key = lambda text: re.sub(r"[^a-z0-9]", "", text.lower())  # noqa: E731
-    catalog = {key(p["name"]): p for p in official.get("items") or [] if p.get("name")}
+    words = lambda text: set(re.findall(r"[a-z0-9]+", text.lower())) - {"the", "a"}  # noqa: E731
+    items = [p for p in official.get("items") or [] if p.get("name")]
+    catalog = {key(p["name"]): p for p in items}
     shots = []
     for name in names:
-        found = catalog.get(key(name))
+        found = catalog.get(key(name)) or next(
+            (
+                p
+                for p in items
+                if p.get("image")
+                and words(name)
+                and (words(name) <= words(p["name"]) or words(p["name"]) <= words(name))
+            ),
+            None,
+        )
         if found and found.get("image"):
             shots.append(
                 {
@@ -862,7 +891,7 @@ _FORMS = {
     "statement": ["statement"],
     "quote": ["quote"],
     "chart": ["chart"],
-    "product": ["product"],
+    "product": ["product", "panel_cards"],
     "plan": ["timeline", "steps", "columns", "spotlight"],
     "rows": ["ledger", "panel_rows", "dark_rows"],
     "stats_cards": ["panel", "band", "hero", "dark", "side_numbers"],
@@ -992,7 +1021,12 @@ def _map_reading(markdown: str, points: list[dict[str, Any]]) -> dict[str, Any]:
                 # "**Brand**: why" -> "why"
                 text = re.sub(rf"^\W*{re.escape(point['label'])}\s*", "", text)
                 text = re.sub(r"^\([^)]*\)\s*", "", text).lstrip(":-– ")
-                reasons[point["label"]] = flagged(text, 150)
+                # A brand placed by judgement keeps its reason in the assumption note.
+                note = re.search(r"\[assumption:\s*([^\]]+)\]", line, re.I)
+                reason = flagged(text, 150).strip(" .")
+                reason = reason or (note.group(1).strip() if note else "")
+                if reason:
+                    reasons[point["label"]] = reason[:1].upper() + reason[1:]
                 break
     white = _first_section(parts, "white space", "summary")
     lines_ = [

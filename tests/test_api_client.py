@@ -76,6 +76,21 @@ def _make_fake_anthropic(
                 return response
             return _Response(response)
 
+        def stream(self, **kwargs: Any) -> Any:
+            messages = self
+
+            class _Stream:
+                def __enter__(self) -> Any:
+                    return self
+
+                def __exit__(self, *exc: Any) -> None:
+                    return None
+
+                def get_final_message(self) -> _Response:
+                    return messages.create(**kwargs)
+
+            return _Stream()
+
     class Anthropic:
         def __init__(self, **kwargs: Any) -> None:
             state["init_kwargs"].append(kwargs)
@@ -264,7 +279,7 @@ def test_requests_leave_room_for_thinking(tmp_path, monkeypatch: pytest.MonkeyPa
     _install_fake(monkeypatch, module)
 
     AnthropicClient(_config(tmp_path, cache=False)).complete("p")
-    assert module._state["calls"][0]["max_tokens"] == 16000  # type: ignore[attr-defined]
+    assert module._state["calls"][0]["max_tokens"] == 32000  # type: ignore[attr-defined]
 
 
 def test_truncated_response_fails_fast_and_is_not_cached(

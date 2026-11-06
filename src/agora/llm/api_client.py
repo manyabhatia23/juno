@@ -50,9 +50,9 @@ _MISSING_PACKAGE_MSG = (
     'Install it with pip install "agora[api]" and set ANTHROPIC_API_KEY.'
 )
 # Current models think before answering by default, and thinking tokens count
-# against max_tokens, so long JSON deliverables need headroom. 16000 is the
-# documented ceiling for non-streaming requests before SDK timeouts bite.
-_MAX_TOKENS = 16000
+# against max_tokens, so long JSON deliverables need headroom. Calls are streamed,
+# so this can be well above what a plain request could wait for.
+_MAX_TOKENS = 32000
 
 
 class LLMTruncatedError(LLMError):
@@ -92,7 +92,9 @@ class AnthropicClient:
         self.conn = conn
         self._cache_enabled = bool(config.cache and conn is not None)
         self._cache_lock = threading.Lock()
-        self._client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+        self._client = anthropic.Anthropic(
+            api_key=os.environ.get("ANTHROPIC_API_KEY"), timeout=config.timeout, max_retries=1
+        )
 
     def _cache_get(self, key: str) -> str | None:
         """Look up a cached raw response by key, or return None on a miss."""
@@ -117,6 +119,34 @@ class AnthropicClient:
                 (key, model, response, utcnow()),
             )
             self.conn.commit()
+
+    def _create_with_deadline(self, kwargs: dict[str, Any]) -> Any:
+        """Make the call, giving up at a hard deadline.
+
+        A connection can go silent and leave a read waiting forever, which once
+        froze a whole research run. The call runs in a daemon thread so a dead
+        socket can never hold the pipeline; callers see an ordinary LLMError.
+        """
+        outcome: dict[str, Any] = {}
+
+        def call() -> None:
+            try:
+                # Streamed: a long, silent wait while the model thinks is what
+                # lets a connection die unnoticed. Data keeps it alive.
+                with self._client.messages.stream(**kwargs) as stream:
+                    outcome["response"] = stream.get_final_message()
+            except Exception as exc:  # noqa: BLE001 - reported to the caller below
+                outcome["error"] = exc
+
+        worker = threading.Thread(target=call, daemon=True, name="agora-llm-call")
+        worker.start()
+        # Room for the client's own timeout and its one retry.
+        worker.join(self.config.timeout * 2 + (30 if self.config.timeout > 1 else 0))
+        if worker.is_alive():
+            raise LLMError(f"anthropic API call gave no answer in {self.config.timeout * 2:.0f}s")
+        if "error" in outcome:
+            raise LLMError(f"anthropic API call failed: {outcome['error']}") from outcome["error"]
+        return outcome["response"]
 
     def _invoke(self, prompt: str, system: str | None, model: str) -> str:
         """Run one Anthropic Messages API call and return the response text.
@@ -152,10 +182,7 @@ class AnthropicClient:
             kwargs["system"] = [
                 {"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}
             ]
-        try:
-            response = self._client.messages.create(**kwargs)
-        except Exception as exc:
-            raise LLMError(f"anthropic API call failed: {exc}") from exc
+        response = self._create_with_deadline(kwargs)
 
         if getattr(response, "stop_reason", None) == "max_tokens":
             raise LLMTruncatedError(

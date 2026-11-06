@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Badge,
@@ -10,12 +10,11 @@ import {
   PageTitle,
   PillButton,
   Skeleton,
-  TextArea,
   TextInput,
 } from '../components/ui';
 import { cn } from '../lib/cn';
-import { useABTest, useABTests, usePersonas, useRunABTest } from '../lib/queries';
-import type { ABResult, ABVariantResult } from '../lib/api';
+import { useABTest, useABTests, useConcepts, useLanguage, usePersonas, useRunABTest, usePanelWall } from '../lib/queries';
+import type { ABResult, ABVariantResult, WallResult } from '../lib/api';
 
 const MIN_VARIANTS = 2;
 const MAX_VARIANTS = 5;
@@ -133,33 +132,187 @@ function ResultView({ result }: { result: ABResult }) {
   );
 }
 
+interface Option {
+  text: string;
+  kind: string;
+}
+
+/** What the team has already written or heard, ready to click instead of retype. */
+function useResearchOptions(): { title: string; items: Option[] }[] {
+  const concepts = useConcepts().data ?? [];
+  const phrases = useLanguage().data ?? [];
+  return useMemo(() => {
+    const unique = (texts: string[]) => [...new Set(texts.map((t) => t.trim()).filter(Boolean))];
+    const groups = [
+      { title: 'Post ideas', kind: 'Hook', texts: unique(concepts.map((c) => c.hook)) },
+      { title: 'Captions', kind: 'Caption', texts: unique(concepts.map((c) => c.caption)) },
+      { title: 'In customers’ words', kind: 'Phrase', texts: unique(phrases.map((p) => p.text)).slice(0, 12) },
+    ];
+    return groups
+      .filter((g) => g.texts.length)
+      .map((g) => ({ title: g.title, items: g.texts.map((text) => ({ text, kind: g.kind })) }));
+  }, [concepts, phrases]);
+}
+
+/** Click things you've researched to choose them; type anything else below. */
+function Picker({
+  picked,
+  onToggle,
+  onAdd,
+  full,
+  placeholder,
+  disabled,
+}: {
+  picked: string[];
+  onToggle: (text: string) => void;
+  onAdd: (text: string) => void;
+  full: boolean;
+  placeholder: string;
+  disabled: boolean;
+}) {
+  const groups = useResearchOptions();
+  const [own, setOwn] = useState('');
+  return (
+    <div className="flex flex-col gap-4">
+      {groups.length ? (
+        groups.map((group) => (
+          <div key={group.title} className="flex flex-col gap-2">
+            <Eyebrow>{group.title}</Eyebrow>
+            <div className="flex flex-wrap gap-2">
+              {group.items.map((item) => {
+                const on = picked.includes(item.text);
+                return (
+                  <button
+                    key={item.text}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={disabled || (full && !on)}
+                    onClick={() => onToggle(item.text)}
+                    className={cn(
+                      'max-w-full rounded-[12px] px-3 py-2 text-left text-[14px] leading-[1.35] ring-1 transition-colors disabled:opacity-40',
+                      on ? 'bg-ink-black text-paper-white ring-ink-black' : 'bg-paper-white text-ink-black ring-ink-black/15 hover:ring-ink-black/40',
+                    )}
+                  >
+                    {item.text}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))
+      ) : (
+        <p className="text-[14px] text-smoke">Nothing to pick yet. Once Nora writes post ideas they’ll appear here.</p>
+      )}
+      <div className="flex flex-col gap-2">
+        <Eyebrow>Or write your own</Eyebrow>
+        <div className="flex gap-2">
+          <TextInput value={own} onChange={(event) => setOwn(event.target.value)} placeholder={placeholder} disabled={disabled || full} />
+          <PillButton
+            variant="ghost"
+            disabled={disabled || full || !own.trim()}
+            onClick={() => {
+              onAdd(own.trim());
+              setOwn('');
+            }}
+          >
+            Add
+          </PillButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WallView({ result }: { result: WallResult }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <PageTitle as="h2">How it landed</PageTitle>
+      <p className="text-[15px] text-graphite">“{result.concept}”</p>
+      <p className="text-[15px] font-medium text-ink-black">
+        {result.summary.would_share} of {result.summary.responded} would share it.
+      </p>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {result.reactions.map((reaction) => (
+          <Card key={reaction.persona_id} radius={22} className="flex flex-col gap-1.5">
+            <span className="text-[15px] font-semibold text-ink-black">{reaction.persona_name}</span>
+            {reaction.reaction ? <p className="text-[14px] leading-[1.45] text-graphite">{reaction.reaction}</p> : null}
+            {reaction.objection ? (
+              <p className="text-[14px] leading-[1.45] text-graphite">
+                <span className="font-semibold text-ink-black">What puts them off: </span>
+                {reaction.objection}
+              </p>
+            ) : null}
+          </Card>
+        ))}
+      </div>
+      <p className="text-[12px] leading-[1.5] text-smoke">
+        These are AI customers built from the research. Use this to sharpen an idea before testing it on real people.
+      </p>
+    </div>
+  );
+}
+
+function IdeaTester() {
+  const wall = usePanelWall();
+  const [idea, setIdea] = useState('');
+  return (
+    <Card radius={26} className="flex flex-col gap-4">
+      <p className="text-[15px] leading-[1.45] text-graphite">
+        Got one idea, not a choice between options? Pick or write it, and each customer tells you honestly what they think.
+      </p>
+      <Picker
+        picked={idea ? [idea] : []}
+        onToggle={(text) => setIdea((now) => (now === text ? '' : text))}
+        onAdd={setIdea}
+        full={false}
+        placeholder="Describe your idea, e.g. A bundle for gifting"
+        disabled={wall.isPending}
+      />
+      {idea ? (
+        <p className="rounded-[12px] bg-ash-mist px-3 py-2 text-[14px] text-ink-black">
+          <span className="font-semibold">Testing: </span>
+          {idea}
+        </p>
+      ) : null}
+      <div className="flex items-center justify-end gap-3">
+        <span className="text-[12px] text-smoke">Uses AI credits.</span>
+        <PillButton variant="primary" disabled={!idea || wall.isPending} onClick={() => wall.mutate({ concept: idea, persona_ids: [] })}>
+          {wall.isPending ? 'Asking your customers...' : 'Test this idea'}
+        </PillButton>
+      </div>
+      {wall.isError ? <ErrorState className="py-0" message={`The test did not finish: ${wall.error.message}`} /> : null}
+      {wall.isPending ? <Skeleton className="h-48 w-full" radius={22} /> : null}
+      {!wall.isPending && wall.data?.kind === 'wall' ? <WallView result={wall.data.result} /> : null}
+    </Card>
+  );
+}
+
 export default function Vera() {
   const personasQuery = usePersonas('active');
   const testsQuery = useABTests();
   const run = useRunABTest();
 
-  // A hook sent from Nora's posts arrives as ?variant=... and fills the first box.
+  // A hook sent from Nora's posts arrives as ?variant=... and starts picked.
   const [searchParams] = useSearchParams();
-  const [variants, setVariants] = useState<string[]>(() => [searchParams.get('variant') ?? '', '']);
-  const [label, setLabel] = useState('');
+  const [mode, setMode] = useState<'compare' | 'idea'>('compare');
+  const [picked, setPicked] = useState<string[]>(() => {
+    const sent = searchParams.get('variant');
+    return sent ? [sent] : [];
+  });
   const [shownId, setShownId] = useState<string | null>(null);
   const shown = useABTest(shownId);
 
-  const filled = variants.map((v) => v.trim()).filter(Boolean);
   const personaCount = personasQuery.data?.length ?? 0;
-  const canRun = !run.isPending && filled.length >= MIN_VARIANTS && personaCount > 0;
+  const canRun = !run.isPending && picked.length >= MIN_VARIANTS && personaCount > 0;
 
-  function update(index: number, value: string) {
-    setVariants((previous) => previous.map((v, i) => (i === index ? value : v)));
+  function toggle(text: string) {
+    setPicked((now) => (now.includes(text) ? now.filter((t) => t !== text) : now.length < MAX_VARIANTS ? [...now, text] : now));
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!canRun) return;
-    run.mutate(
-      { variants: filled, persona_ids: [], label: label.trim() || 'A/B test' },
-      { onSuccess: (test) => setShownId(test.id) },
-    );
+    run.mutate({ variants: picked, persona_ids: [], label: 'A/B test' }, { onSuccess: (test) => setShownId(test.id) });
   }
 
   if (personasQuery.isLoading) {
@@ -198,57 +351,68 @@ export default function Vera() {
     <PageShell>
       <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5">
         <div className="flex flex-col gap-2">
-          <PageTitle>Vera: A/B test</PageTitle>
+          <PageTitle>Vera’s testing room</PageTitle>
           <p className="text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-            Write 2 to 5 versions of a message. All {personaCount} active personas score each one
-            from 1 to 5 and say what puts them off.
+            Try your ideas on your {personaCount} AI customers before you spend anything on them.
           </p>
         </div>
 
+        <div className="flex flex-wrap gap-2" role="group" aria-label="What to test">
+          {(
+            [
+              ['compare', 'Compare options'],
+              ['idea', 'Test one idea'],
+            ] as const
+          ).map(([id, text]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={mode === id}
+              onClick={() => setMode(id)}
+              className={cn(
+                'rounded-full px-4 py-1.5 text-[14px] transition-colors',
+                mode === id ? 'bg-ink-black text-paper-white' : 'bg-paper-white text-graphite shadow-hairline hover:text-ink-black',
+              )}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'idea' ? (
+          <IdeaTester />
+        ) : (
+          <>
         <Card radius={26}>
           <form onSubmit={submit} className="flex flex-col gap-4">
-            <TextInput
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
-              placeholder="Name this test (optional), e.g. Launch caption"
+            <p className="text-[15px] leading-[1.45] text-graphite">
+              Click 2 to 5 things to put head to head. Every customer scores each one from 1 to 5 and says what puts them off.
+            </p>
+            <Picker
+              picked={picked}
+              onToggle={toggle}
+              onAdd={(text) => setPicked((now) => (now.includes(text) || now.length >= MAX_VARIANTS ? now : [...now, text]))}
+              full={picked.length >= MAX_VARIANTS}
+              placeholder="A caption, headline or ad line"
               disabled={run.isPending}
             />
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {variants.map((value, index) => (
-                <div key={LETTERS[index]} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <Eyebrow>Variant {LETTERS[index]}</Eyebrow>
-                    {variants.length > MIN_VARIANTS ? (
-                      <button
-                        type="button"
-                        onClick={() => setVariants((prev) => prev.filter((_, i) => i !== index))}
-                        disabled={run.isPending}
-                        className="text-[12px] tracking-[-0.24px] text-smoke hover:text-ink-black"
-                      >
-                        Remove
-                      </button>
-                    ) : null}
-                  </div>
-                  <TextArea
-                    rows={4}
-                    value={value}
-                    onChange={(event) => update(index, event.target.value)}
-                    placeholder="Caption, headline, or ad copy"
-                    disabled={run.isPending}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <PillButton
-                variant="ghost"
-                onClick={() => setVariants((prev) => [...prev, ''])}
-                disabled={run.isPending || variants.length >= MAX_VARIANTS}
-              >
-                Add a variant
-              </PillButton>
+            {picked.length ? (
+              <ol className="flex flex-col gap-1.5 rounded-[14px] bg-ash-mist p-3">
+                {picked.map((text, index) => (
+                  <li key={text} className="flex items-start gap-2.5 text-[14px] leading-[1.35] text-ink-black">
+                    <span className="font-semibold">{LETTERS[index]}</span>
+                    <span className="min-w-0 flex-1">{text}</span>
+                    <button type="button" onClick={() => toggle(text)} className="shrink-0 text-[12px] text-smoke hover:text-ink-black">
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              <span className="text-[12px] text-smoke">Uses AI credits.</span>
               <PillButton type="submit" variant="primary" disabled={!canRun}>
-                {run.isPending ? 'Personas are scoring...' : `Test ${filled.length} variants`}
+                {run.isPending ? 'Your customers are scoring...' : picked.length >= MIN_VARIANTS ? `Test ${picked.length} options` : 'Pick at least 2'}
               </PillButton>
             </div>
           </form>
@@ -261,6 +425,8 @@ export default function Vera() {
           <Skeleton className="h-64 w-full" radius={26} />
         ) : null}
         {!run.isPending && shown.data ? <ResultView result={shown.data.result} /> : null}
+          </>
+        )}
 
         {tests.length > 0 ? (
           <div className="flex flex-col gap-2">

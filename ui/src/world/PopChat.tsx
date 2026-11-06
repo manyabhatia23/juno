@@ -58,7 +58,7 @@ function useCouncilOpening(company: string | null): Line[] {
         id: 'j1',
         from: 'atrium' as const,
         text: company
-          ? `This is the team’s group chat for ${company}. Type @ to give someone a job, like “@Nora write 3 post ideas”. They’ll update their page and ping you here when it’s done.`
+          ? `Tag anyone with @ to hand them a job, like “@Nora write 3 post ideas”. They’ll ping you here when it’s done.`
           : 'Hi, I’m Juno. Name any company or product on the home page and the team gets to work.',
       },
     ],
@@ -495,10 +495,10 @@ export function PopChat() {
             <AgentSeal room={room} size={36} />
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="text-[14px] font-semibold text-ink-black">
-                {isHome ? 'Team group chat' : room.agent}
+                {isHome ? 'The Group Chat' : room.agent}
               </span>
               <span className="text-[12px] text-smoke">
-                {isHome ? (company ? `On ${company} · type @ to mention someone` : 'Juno and the agents') : `${room.role} · ${room.label}`}
+                {isHome ? (company ? `On ${company}` : 'Juno and the agents') : `${room.role} · ${room.label}`}
               </span>
             </div>
             <button
@@ -625,7 +625,7 @@ export function PopChat() {
         )}
       >
         <span className="text-[13px] font-medium whitespace-nowrap text-ink-black max-sm:sr-only">
-          {open ? 'Close' : isHome ? 'Team group chat' : `Ask ${who}`}
+          {open ? 'Close' : isHome ? 'The Group Chat' : `Ask ${who}`}
         </span>
         <span className="relative">
           <AgentSeal room={room} size={40} />

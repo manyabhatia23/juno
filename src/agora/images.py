@@ -450,7 +450,7 @@ def competitor_logos(names: list[str]) -> dict[str, str]:
 # ------------------------------------------------------------------ the brand's own site
 
 # Bumped when the reader improves, so older projects read their site again.
-OFFICIAL_VERSION = 2
+OFFICIAL_VERSION = 3
 # Sites that refuse scripts are read from the Wayback Machine's public copy.
 WAYBACK = "https://web.archive.org/web/{stamp}id_/{url}"
 _RANGE_LINK_RE = re.compile(
@@ -464,7 +464,8 @@ _NOT_A_PRODUCT_RE = re.compile(
 _NOT_A_LINE_RE = re.compile(
     r"welcome|featured|favou?rites|popular|best.?sell|about|services|community|contact|download|"
     r"leaving|follow|newsletter|sign up|explore|deals?\b|offers?\b|careers|help|legal|"
-    r"meals?\b|value|combo|bundle|sauces?|condiment|what.?s new|new arrivals",
+    r"meals?\b|value|combo|bundle|sauces?|condiment|what.?s new|new arrivals|"
+    r"account|login|early access|your bag|your cart|wishlist",
     re.I,
 )
 # Headings that introduce categories rather than name one ("Shop products by type").
@@ -616,6 +617,50 @@ def _in_market(link: str, market: str | None) -> str:
     return re.sub(r"/[a-z]{2}/en[-_][a-z]{2}\b", f"/{code}/en-{code}", link, count=1, flags=re.I)
 
 
+_NOT_FOR_SALE_RE = re.compile(r"merch|gift ?card|sample|shipping|insurance|phone case", re.I)
+
+
+def store_feed_range(website: str) -> dict[str, Any]:
+    """Product lines from a shop's own public product feed, or ``{}``.
+
+    Shopify stores (most direct-to-consumer brands) publish this feed: real
+    categories, product names and the shop's own pictures.
+    """
+    feed = urljoin(website if website.endswith("/") else f"{website}/", "products.json?limit=250")
+    try:
+        _check_public(feed)
+        products = requests.get(feed, headers={"User-Agent": WIKIMEDIA_AGENT}, timeout=15).json()
+        products = products["products"]
+    except (BrandFetchError, requests.RequestException, ValueError, KeyError, TypeError):
+        return {}
+    lines: dict[str, list[dict[str, str]]] = {}
+    for product in products:
+        kind = str(product.get("product_type") or "").strip()
+        images = product.get("images") or []
+        if not kind or not images or _NOT_FOR_SALE_RE.search(kind):
+            continue
+        lines.setdefault(kind, []).append(
+            {
+                "name": _MARKS_RE.sub("", str(product.get("title") or "")).strip(),
+                "image": images[0].get("src", ""),
+                "source_url": urljoin(website, f"/products/{product.get('handle', '')}"),
+            }
+        )
+    every = [item for items in lines.values() for item in items]
+    if len(every) < 4:
+        return {}
+    biggest = sorted(lines.items(), key=lambda line: -len(line[1]))
+    return {
+        "version": OFFICIAL_VERSION,
+        "website": website,
+        "page": website,
+        "read_from": "store",
+        "lines": [{"name": name, "items": items} for name, items in biggest][:8],
+        "items": every[:60],
+        "hero": biggest[0][1][0],
+    }
+
+
 def official_range(
     website: str | None, known: list[str] | None = None, market: str | None = None
 ) -> dict[str, Any]:
@@ -627,6 +672,9 @@ def official_range(
     """
     if not website:
         return {}
+    feed = store_feed_range(website)
+    if feed:
+        return feed
     home = _read_site_page(website)
     if home is None:
         return {}

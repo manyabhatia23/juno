@@ -28,6 +28,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any
 
+import requests
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
@@ -40,8 +41,10 @@ from agora.brand import (
     candidate_sites,
     fetch_brand,
     icon_brand,
+    neutral_accent,
     readable_on_white,
 )
+from agora.brand import _get as _site_get
 from agora.config import Config
 from agora.connectors.web import search_web, web_search_requirements_error
 from agora.images import (
@@ -780,6 +783,7 @@ def _newest_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 PPTX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DEFAULT_WORKSPACE = Path("~/agora-projects").expanduser()
+ACTIVE_FILE = ".active"
 DEFAULT_RESEARCH_GOAL = (
     "Understand {company}'s brand, customers and competitors well enough to plan a campaign"
 )
@@ -916,6 +920,12 @@ def _learn_brand(path: Path, company: str, website: str | None = None) -> dict[s
     ink = None if pair else logo_ink(portfolio.get("logo_files") or [])
     if ink:
         pair = [ink]
+    if not pair and brand.get("website"):
+        # No logo on file: a site dressed in neutrals gets its own quiet colour.
+        with contextlib.suppress(BrandFetchError, requests.RequestException):
+            quiet = neutral_accent(_site_get(brand["website"]).text)
+            if quiet:
+                brand = {**brand, "accent": quiet, "accent_text": quiet, "palette_from": "site"}
     if pair:
         brand = {
             **brand,
@@ -960,6 +970,8 @@ class ResearchUpdateRequest(BaseModel):
     market: str | None = None
     horizon: str | None = None
     focus: str | None = None
+    # Keep the sources already gathered, e.g. to resume a run that stopped.
+    reuse_sources: bool = False
 
 
 def create_app(
@@ -967,6 +979,7 @@ def create_app(
     *,
     auto_prime: bool = False,
     workspace: str | Path | None = None,
+    remember_active: bool = False,
 ) -> FastAPI:
     """Build the FastAPI application bound to a project directory.
 
@@ -995,6 +1008,12 @@ def create_app(
     app.state.config = config
     app.state.workspace = Path(workspace).expanduser() if workspace else DEFAULT_WORKSPACE
     app.state.projects = {project_dir.resolve()}
+    # The app itself reopens on the company you were using, not the start project.
+    if remember_active:
+        with contextlib.suppress(OSError, ValueError):
+            last = (app.state.workspace / ACTIVE_FILE).read_text(encoding="utf-8").strip()
+            if last and _is_project(app.state.workspace / last):
+                app.state.config = Config.load(app.state.workspace / last)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
@@ -1420,7 +1439,13 @@ def create_app(
     def deck(conn: ConnDep) -> dict[str, Any]:
         """The latest research as slides with chart data (counted in code)."""
         meta = _project_meta(app.state.config.project_dir)
-        data = build_deck(conn, _visuals(conn), market=meta.get("market"))
+        visuals = _visuals(conn)
+        site_logo = (meta.get("brand") or {}).get("logo")
+        if visuals and site_logo and not (visuals.get("portfolio") or {}).get("logo"):
+            # Not on Wikidata (newer brands): the logo from its own website.
+            portfolio = {**(visuals.get("portfolio") or {}), "logo": site_logo}
+            visuals = {**visuals, "portfolio": portfolio}
+        data = build_deck(conn, visuals, market=meta.get("market"))
         data["visuals_ready"] = meta.get("visuals") is not None
         return data
 
@@ -1601,6 +1626,13 @@ def create_app(
         }
 
     # --------------------------------------------------------------- projects
+    def _remember_active(path: Path) -> None:
+        """Keep the company in use across restarts."""
+        if not remember_active:
+            return
+        with contextlib.suppress(OSError):
+            (app.state.workspace / ACTIVE_FILE).write_text(path.name, encoding="utf-8")
+
     def _known_projects() -> list[Path]:
         """Every project the UI knows: the workspace's projects plus the start one."""
         found = set(app.state.projects)
@@ -1643,7 +1675,13 @@ def create_app(
     @app.get("/api/projects")
     def projects() -> list[dict[str, Any]]:
         """List every company the UI knows, the active one flagged."""
-        return [_project_row(path) for path in _known_projects()]
+        # Hidden companies stay on disk and can be brought back from project.json.
+        return [
+            _project_row(path)
+            for path in _known_projects()
+            if not _project_meta(path).get("hidden")
+            or path.resolve() == app.state.config.project_dir.resolve()
+        ]
 
     @app.post("/api/projects")
     def project_start(body: ProjectRequest) -> dict[str, Any]:
@@ -1662,6 +1700,7 @@ def create_app(
         for path in _known_projects():
             if path.name == slug:
                 app.state.config = Config.load(path)
+                _remember_active(path)
                 return _project_row(path)
         path = (app.state.workspace / slug).resolve()
         path.mkdir(parents=True, exist_ok=True)
@@ -1693,6 +1732,7 @@ def create_app(
         )
         app.state.projects.add(path)
         app.state.config = new_config
+        _remember_active(path)
         # The look can be read while the research runs; failures just leave the default.
         threading.Thread(
             target=_quiet_brand, args=(path, company), daemon=True, name="agora-brand"
@@ -1721,6 +1761,8 @@ def create_app(
         goal = meta.get("goal") or DEFAULT_RESEARCH_GOAL.format(company=company)
         argv = ["foundation", "--company", company, "--goal", goal]
         argv += ["--personas", "0" if active >= 3 else "5", *_brief_flags(market, horizon, focus)]
+        if body.reuse_sources:
+            argv.append("--skip-search")
         record = JOBS.create(argv, path)
         _update_project_meta(
             path, company=company, market=market, horizon=horizon, focus=focus, job_id=record["id"]
@@ -1840,9 +1882,10 @@ def create_app(
         """Make a known project the one every other endpoint reads."""
         path = _find_project(project_id)
         app.state.config = Config.load(path)
+        _remember_active(path)
         meta = _project_meta(path)
         # Colours guessed by an older version are read again from the logo (free).
-        if (meta.get("brand") or {}).get("palette_from") != "logo":
+        if (meta.get("brand") or {}).get("palette_from") not in ("logo", "site"):
             db = connect(path / "agora.db")
             try:
                 latest = BriefStore(db).latest()
@@ -1904,7 +1947,8 @@ def create_app(
             root = dist_dir.resolve()
             if full_path and root in candidate.parents and candidate.is_file():
                 return FileResponse(str(candidate))
-            return FileResponse(str(root / "index.html"))
+            # Never cached: it names the current build, so a refresh always gets it.
+            return FileResponse(str(root / "index.html"), headers={"Cache-Control": "no-store"})
 
     if auto_prime:
         threading.Thread(

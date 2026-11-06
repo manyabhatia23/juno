@@ -53,71 +53,91 @@ const SPOTS: Spot[] = [
 
 // ------------------------------------------------------------------ the scene
 
-function Backdrop() {
+// The square takes on the feel of what the brand sells.
+const SCENE_TINTS: Partial<Record<Category, [string, number]>> = {
+  beauty: ['#f4c6c0', 0.5],
+  tech: ['#c7d3e2', 0.6],
+  sport: ['#cde3c6', 0.4],
+  drinks: ['#f2c6b6', 0.28],
+  coffee: ['#d8bfa4', 0.4],
+  retail: ['#ddd6e6', 0.42],
+};
+
+function sceneTint(category: Category): (hex: string) => string {
+  const tint = SCENE_TINTS[category];
+  if (!tint) return (hex) => hex;
+  const [colour, share] = tint;
+  const at = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return (hex) =>
+    `rgb(${[0, 1, 2].map((i) => Math.round(at(hex, i) * (1 - share) + at(colour, i) * share * (at(hex, i) / 235))).join(', ')})`;
+}
+
+function Backdrop({ category }: { category: Category }) {
+  const c = sceneTint(category);
   const columns = Array.from({ length: 17 }, (_, i) => 92 + i * 64);
   return (
     <g>
       <defs>
         <linearGradient id="ag-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f9f1e3" />
-          <stop offset="1" stopColor="#f2e5cf" />
+          <stop offset="0" stopColor={c('#f9f1e3')} />
+          <stop offset="1" stopColor={c('#f2e5cf')} />
         </linearGradient>
         <radialGradient id="ag-sun" cx="0.82" cy="0.05" r="0.55">
-          <stop offset="0" stopColor="#fff7e3" stopOpacity="0.95" />
-          <stop offset="1" stopColor="#fff7e3" stopOpacity="0" />
+          <stop offset="0" stopColor={c('#fff7e3')} stopOpacity="0.95" />
+          <stop offset="1" stopColor={c('#fff7e3')} stopOpacity="0" />
         </radialGradient>
         <linearGradient id="ag-floor" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ebe0cc" />
-          <stop offset="1" stopColor="#e4d6bf" />
+          <stop offset="0" stopColor={c('#ebe0cc')} />
+          <stop offset="1" stopColor={c('#e4d6bf')} />
         </linearGradient>
       </defs>
       <rect width={W} height={H} fill="url(#ag-sky)" />
       <rect width={W} height={H} fill="url(#ag-sun)" />
       {/* Distant cypresses and hills behind the colonnade. */}
-      <path d="M0 230 Q160 200 330 222 T700 214 T1200 220 V260 H0 Z" fill="#dfe2cf" />
+      <path d="M0 230 Q160 200 330 222 T700 214 T1200 220 V260 H0 Z" fill={c('#dfe2cf')} />
       {[60, 1150, 1010].map((x, i) => (
-        <path key={x} d={`M${x} ${236 - i * 4} Q${x - 9} 190 ${x} ${150 + i * 10} Q${x + 9} 190 ${x} ${236 - i * 4} Z`} fill="#b8c2a2" />
+        <path key={x} d={`M${x} ${236 - i * 4} Q${x - 9} 190 ${x} ${150 + i * 10} Q${x + 9} 190 ${x} ${236 - i * 4} Z`} fill={c('#b8c2a2')} />
       ))}
       {/* Colonnade: pale stone, light from the left. */}
-      <rect x="64" y="70" width="1072" height="14" rx="2" fill="#efe5d4" />
-      <rect x="56" y="84" width="1088" height="12" fill="#e7dbc6" />
+      <rect x="64" y="70" width="1072" height="14" rx="2" fill={c('#efe5d4')} />
+      <rect x="56" y="84" width="1088" height="12" fill={c('#e7dbc6')} />
       {columns.map((x) => (
         <g key={x}>
-          <rect x={x} y="96" width="20" height="150" fill="#f4ece0" />
-          <rect x={x + 13} y="96" width="7" height="150" fill="#e3d6c1" />
-          <rect x={x - 4} y="96" width="28" height="5" rx="1.5" fill="#ece2d0" />
-          <rect x={x - 4} y="242" width="28" height="7" rx="1.5" fill="#e7dbc6" />
+          <rect x={x} y="96" width="20" height="150" fill={c('#f4ece0')} />
+          <rect x={x + 13} y="96" width="7" height="150" fill={c('#e3d6c1')} />
+          <rect x={x - 4} y="96" width="28" height="5" rx="1.5" fill={c('#ece2d0')} />
+          <rect x={x - 4} y="242" width="28" height="7" rx="1.5" fill={c('#e7dbc6')} />
         </g>
       ))}
-      <rect x="40" y="248" width="1120" height="8" fill="#ddcfb7" />
+      <rect x="40" y="248" width="1120" height="8" fill={c('#ddcfb7')} />
       {/* The paved square. */}
       <rect x="0" y="256" width={W} height={H - 256} fill="url(#ag-floor)" />
       {Array.from({ length: 13 }, (_, i) => (
-        <line key={i} x1={600 + (i - 6) * 40} y1="256" x2={600 + (i - 6) * 150} y2={H} stroke="#d8c9b0" strokeWidth="0.8" />
+        <line key={i} x1={600 + (i - 6) * 40} y1="256" x2={600 + (i - 6) * 150} y2={H} stroke={c('#d8c9b0')} strokeWidth="0.8" />
       ))}
       {[300, 352, 410, 470].map((y) => (
-        <line key={y} x1="0" y1={y} x2={W} y2={y} stroke="#d8c9b0" strokeWidth="0.7" />
+        <line key={y} x1="0" y1={y} x2={W} y2={y} stroke={c('#d8c9b0')} strokeWidth="0.7" />
       ))}
       {/* A plane tree on the left, its shade on the paving. */}
-      <ellipse cx="200" cy="452" rx="150" ry="16" fill="#cbbb9c" opacity="0.35" />
-      <path d="M186 452 L192 250 L208 250 L216 452 Z" fill="#a08566" />
-      <path d="M200 452 L208 250 L216 452 Z" fill="#8b7155" />
+      <ellipse cx="200" cy="452" rx="150" ry="16" fill={c('#cbbb9c')} opacity="0.35" />
+      <path d="M186 452 L192 250 L208 250 L216 452 Z" fill={c('#a08566')} />
+      <path d="M200 452 L208 250 L216 452 Z" fill={c('#8b7155')} />
       <g>
-        <ellipse cx="200" cy="200" rx="120" ry="78" fill="#a9b48f" />
-        <ellipse cx="140" cy="226" rx="70" ry="48" fill="#9aa680" />
-        <ellipse cx="262" cy="222" rx="74" ry="50" fill="#b3bd99" />
-        <ellipse cx="206" cy="160" rx="80" ry="50" fill="#bac39f" />
-        <ellipse cx="236" cy="236" rx="60" ry="30" fill="#8f9b76" opacity="0.6" />
+        <ellipse cx="200" cy="200" rx="120" ry="78" fill={c('#a9b48f')} />
+        <ellipse cx="140" cy="226" rx="70" ry="48" fill={c('#9aa680')} />
+        <ellipse cx="262" cy="222" rx="74" ry="50" fill={c('#b3bd99')} />
+        <ellipse cx="206" cy="160" rx="80" ry="50" fill={c('#bac39f')} />
+        <ellipse cx="236" cy="236" rx="60" ry="30" fill={c('#8f9b76')} opacity="0.6" />
       </g>
       {/* A fountain on the right. */}
-      <ellipse cx="1080" cy="420" rx="96" ry="14" fill="#cbbb9c" opacity="0.4" />
-      <path d="M984 362 L990 412 Q1080 432 1170 412 L1176 362 Z" fill="#e6dac5" />
-      <path d="M1080 366 L1176 362 L1170 412 Q1130 424 1080 424 Z" fill="#d9ccb4" />
-      <ellipse cx="1080" cy="362" rx="96" ry="12" fill="#efe6d6" />
-      <ellipse cx="1080" cy="362" rx="84" ry="8" fill="#b9d2e1" />
-      <rect x="1072" y="296" width="16" height="66" rx="3" fill="#ebe1cf" />
-      <ellipse cx="1080" cy="296" rx="30" ry="6" fill="#efe6d6" />
-      <path d="M1080 290 Q1066 270 1056 296 M1080 290 Q1094 270 1104 296" stroke="#b9d2e1" strokeWidth="2" fill="none" />
+      <ellipse cx="1080" cy="420" rx="96" ry="14" fill={c('#cbbb9c')} opacity="0.4" />
+      <path d="M984 362 L990 412 Q1080 432 1170 412 L1176 362 Z" fill={c('#e6dac5')} />
+      <path d="M1080 366 L1176 362 L1170 412 Q1130 424 1080 424 Z" fill={c('#d9ccb4')} />
+      <ellipse cx="1080" cy="362" rx="96" ry="12" fill={c('#efe6d6')} />
+      <ellipse cx="1080" cy="362" rx="84" ry="8" fill={c('#b9d2e1')} />
+      <rect x="1072" y="296" width="16" height="66" rx="3" fill={c('#ebe1cf')} />
+      <ellipse cx="1080" cy="296" rx="30" ry="6" fill={c('#efe6d6')} />
+      <path d="M1080 290 Q1066 270 1056 296 M1080 290 Q1094 270 1104 296" stroke={c('#b9d2e1')} strokeWidth="2" fill="none" />
       {/* Steps in the middle of the square. */}
       {[
         { y: 290, h: 40, x0: 330, x1: 770, top: '#efe6d6', face: '#e2d5bf' },
@@ -127,24 +147,24 @@ function Backdrop() {
         <g key={step.y}>
           <rect x={step.x0} y={step.y} width={step.x1 - step.x0} height="12" fill={step.top} />
           <rect x={step.x0} y={step.y + 12} width={step.x1 - step.x0} height={step.h - 12} fill={step.face} />
-          <rect x={step.x0} y={step.y + 12} width={step.x1 - step.x0} height="3" fill="#d6c7ad" opacity="0.6" />
+          <rect x={step.x0} y={step.y + 12} width={step.x1 - step.x0} height="3" fill={c('#d6c7ad')} opacity="0.6" />
         </g>
       ))}
       {/* A bench on the right of the steps, with its back. */}
       <g>
-        <rect x="760" y="330" width="236" height="8" rx="2" fill="#8c6c4e" />
-        <rect x="760" y="344" width="236" height="8" rx="2" fill="#9a7a5a" />
-        <rect x="772" y="330" width="7" height="70" fill="#6f5640" />
-        <rect x="978" y="330" width="7" height="70" fill="#6f5640" />
-        <rect x="752" y="396" width="252" height="10" rx="2.5" fill="#a5835f" />
-        <rect x="766" y="406" width="9" height="56" fill="#6f5640" />
-        <rect x="982" y="406" width="9" height="56" fill="#6f5640" />
+        <rect x="760" y="330" width="236" height="8" rx="2" fill={c('#8c6c4e')} />
+        <rect x="760" y="344" width="236" height="8" rx="2" fill={c('#9a7a5a')} />
+        <rect x="772" y="330" width="7" height="70" fill={c('#6f5640')} />
+        <rect x="978" y="330" width="7" height="70" fill={c('#6f5640')} />
+        <rect x="752" y="396" width="252" height="10" rx="2.5" fill={c('#a5835f')} />
+        <rect x="766" y="406" width="9" height="56" fill={c('#6f5640')} />
+        <rect x="982" y="406" width="9" height="56" fill={c('#6f5640')} />
       </g>
       {/* Two potted bay trees framing the steps. */}
       {[296, 1014].map((x) => (
         <g key={x}>
-          <path d={`M${x - 14} 330 L${x + 14} 330 L${x + 10} 356 L${x - 10} 356 Z`} fill="#c98b5d" />
-          <circle cx={x} cy="316" r="16" fill="#9aa680" />
+          <path d={`M${x - 14} 330 L${x + 14} 330 L${x + 10} 356 L${x - 10} 356 Z`} fill={c('#c98b5d')} />
+          <circle cx={x} cy="316" r="16" fill={c('#9aa680')} />
         </g>
       ))}
     </g>
@@ -212,24 +232,21 @@ function useReducedMotion(): boolean {
 
 const STYLE = `
 .ag-person, .ag-person * { cursor: pointer; outline: none !important; }
-.ag-person { transition: opacity 800ms ease, filter 800ms ease; }
-.ag-person:hover:not(.ag-away), .ag-person:focus-visible:not(.ag-away) { filter: drop-shadow(0 0 7px rgba(255, 226, 160, 0.95)) brightness(1.04); }
-.ag-away { opacity: 0.42; filter: blur(1.6px) saturate(0.75); }
-.ag-away:hover { opacity: 0.8; filter: none; }
-.ag-pool { opacity: 0; transition: opacity 420ms ease; }
+.ag-person { transition: opacity 350ms ease; }
+.ag-away { opacity: 0.4; }
+.ag-away:hover { opacity: 0.85; }
+.ag-pool { opacity: 0; transition: opacity 350ms ease; }
 .ag-person[aria-pressed='true'] .ag-pool { opacity: 1; }
 .ag-body { transition: transform 420ms ease; }
 .ag-listen .ag-body { transform: rotate(calc(var(--lean) * 0.8)); }
-.ag-pin { transition: opacity 200ms ease; }
 @media (prefers-reduced-motion: no-preference) {
+  .ag-camera { transition: transform 900ms cubic-bezier(.65,0,.35,1); }
+  .ag-slide { transition: transform 900ms cubic-bezier(.65,0,.35,1); }
   .ag-speak .ag-body { animation: ag-talk 1.5s ease-in-out infinite; }
   .ag-bubble { animation: ag-pop 260ms ease-out both; }
-  .ag-slide { transition: width 900ms cubic-bezier(.65,0,.35,1); }
-  .ag-panel { animation: ag-panel 500ms ease 250ms both; }
 }
 @keyframes ag-talk { 0%, 100% { transform: rotate(0deg); } 30% { transform: rotate(var(--lean)); } 60% { transform: rotate(calc(var(--lean) * 0.25)); } 80% { transform: rotate(calc(var(--lean) * 0.8)); } }
 @keyframes ag-pop { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
-@keyframes ag-panel { from { opacity: 0; } to { opacity: 1; } }
 `;
 
 /** What the camera sees: a window onto the scene, in scene units. */
@@ -252,39 +269,6 @@ function onStage(view: View, stage: { w: number; h: number }, x: number, y: numb
 }
 
 const MOVE_MS = 900;
-
-/** Glides the camera to ``target``; everything drawn stays crisp at any zoom. */
-function useCamera(target: View, reduced: boolean): View {
-  const [view, setView] = useState(target);
-  const now = useRef(target);
-  useEffect(() => {
-    const from = now.current;
-    if (reduced) {
-      now.current = target;
-      setView(target);
-      return undefined;
-    }
-    let frame = 0;
-    const start = performance.now();
-    const tick = (time: number) => {
-      const t = Math.min(1, (time - start) / MOVE_MS);
-      // Eases in and out, so the move never starts or stops with a jolt.
-      const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
-      const next = {
-        x: from.x + (target.x - from.x) * eased,
-        y: from.y + (target.y - from.y) * eased,
-        w: from.w + (target.w - from.w) * eased,
-        h: from.h + (target.h - from.h) * eased,
-      };
-      now.current = next;
-      setView(next);
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, reduced]);
-  return view;
-}
 
 function hipOf(spot: Spot): number {
   return spot.kind === 'stand' ? spot.y - 84 * spot.scale : spot.y;
@@ -328,6 +312,7 @@ function Person({
   placed,
   category,
   selected,
+  looking,
   speaking,
   listening,
   away,
@@ -338,6 +323,8 @@ function Person({
   placed: Placed;
   category: Category;
   selected: boolean;
+  /** Turned to face you. */
+  looking: boolean;
   speaking: boolean;
   listening: boolean;
   away: boolean;
@@ -356,7 +343,7 @@ function Person({
   const [gaze, setGaze] = useState(side);
   const gazeNow = useRef(side);
   useEffect(() => {
-    const goal = selected ? 0 : side;
+    const goal = looking ? 0 : side;
     if (!motion) {
       gazeNow.current = goal;
       setGaze(goal);
@@ -373,7 +360,7 @@ function Person({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [selected, side, motion]);
+  }, [looking, side, motion]);
   function onKey(event: ReactKeyboardEvent) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -490,7 +477,7 @@ function TablePanel({
       role="dialog"
       aria-label={`${persona.name}'s table`}
       data-agora-card
-      className="ag-panel flex min-w-0 flex-col bg-paper-white p-5"
+      className="flex min-w-0 flex-col bg-paper-white p-5"
     >
       <button
         type="button"
@@ -692,9 +679,11 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
 
   const focusPlaced = seated.find((s) => s.persona.id === focus);
   const table = focusPlaced ? tableOf(focusPlaced, seated) : [];
-  // Everything is sized from the frame's width up front, so the camera and the
-  // panel move together towards a known layout instead of reacting to each other.
+  // Everything is sized from the frame's width up front. The whole scene then
+  // moves as one layer with the panel sliding over it, so the browser's graphics
+  // chip does the work and nothing is redrawn while it moves.
   const wrapRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const [frameW, setFrameW] = useState(0);
   useLayoutEffect(() => {
     const el = wrapRef.current;
@@ -707,26 +696,46 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
   }, [seated.length > 0]);
   const sideBySide = frameW >= 768;
   const panelW = Math.round(Math.min(440, frameW * 0.42));
-  const stage = focus
-    ? sideBySide
-      ? { w: frameW - panelW, h: (frameW * H) / W }
-      : { w: frameW, h: frameW * 0.75 }
-    : { w: sideBySide ? frameW : 760, h: ((sideBySide ? frameW : 760) * H) / W };
+  const fullW = sideBySide || focus ? frameW : 760;
+  const sceneH = (fullW * H) / W;
+  const stageH = focus && !sideBySide ? fullW * 0.75 : sceneH;
+  // What's left of the scene once the panel covers its right side.
+  const stage = { w: focus && sideBySide ? fullW - panelW : fullW, h: stageH };
   const target = useMemo(() => (focusPlaced ? viewFor(table, stage) : WIDE), [focus, stage.w, stage.h, seated]);
-  const view = useCamera(target, reduced);
+  const zoom = fullW ? Math.max(stage.w / target.w, stage.h / target.h) / (fullW / W) : 1;
+  const shiftX = stage.w / 2 - (target.x + target.w / 2) * (fullW / W) * zoom;
+  const shiftY = stage.h / 2 - (target.y + target.h / 2) * (fullW / W) * zoom;
   const at: At = (x, y) => onStage(target, stage, x, y);
-  // Words wait until the camera has stopped; the panel stays while it closes.
+  // Words and dimming wait until the camera has stopped; the panel stays while it closes.
   const [moving, setMoving] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
+  const [panelH, setPanelH] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) setShown(focus);
+    if (reduced) {
+      if (!focus) setShown(null);
+      return undefined;
+    }
     setMoving(true);
+    svgRef.current?.pauseAnimations();
     const timer = window.setTimeout(() => {
       setMoving(false);
+      svgRef.current?.unpauseAnimations();
       if (!focus) setShown(null);
     }, MOVE_MS);
     return () => window.clearTimeout(timer);
-  }, [focus]);
+  }, [focus, reduced]);
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) {
+      setPanelH(0);
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => setPanelH(el.offsetHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shown]);
   const panelPlaced = seated.find((s) => s.persona.id === (focus ?? shown));
   const panelTable = panelPlaced ? tableOf(panelPlaced, seated) : [];
   const line = useConversations(seated, profiles, Boolean(group || (hover && !focus)), table.map((p) => p.persona.id));
@@ -770,11 +779,9 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
       <div ref={wrapRef} className={cn(!focus && !sideBySide && 'overflow-x-auto')}>
         <style>{STYLE}</style>
         <div
-          className={cn(
-            'force-light relative flex overflow-clip rounded-[16px] bg-paper-white ring-1 ring-black/10',
-            sideBySide ? 'flex-row' : 'flex-col',
-            !focus && !sideBySide && 'w-[760px]',
-          )}
+          className={cn('force-light relative overflow-clip rounded-[16px] ring-1 ring-black/10', !focus && !sideBySide && 'w-[760px]')}
+          // The paving carries on below the scene when a long profile is open.
+          style={{ background: sceneTint(category)('#e4d6bf'), ...(sideBySide && focus ? { minHeight: Math.max(sceneH, panelH) } : {}) }}
           onMouseDown={(event) => {
             const element = event.target as Element;
             if (focus && !element.closest('[data-agora-card]') && !element.closest('.ag-person')) setFocus(null);
@@ -782,38 +789,43 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
         >
           {/* The scene stays in view beside the panel, however long the profile gets. */}
           <div
-            className={cn('relative min-w-0 flex-1 overflow-hidden', sideBySide && 'sticky top-20 self-start')}
-            style={frameW ? { height: stage.h } : { aspectRatio: `${W} / ${H}` }}
+            className={cn('relative overflow-hidden', sideBySide && 'sticky top-20')}
+            style={frameW ? { height: stageH } : { aspectRatio: `${W} / ${H}` }}
           >
-            <svg
-              viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-              preserveAspectRatio="xMidYMid slice"
-              className="absolute inset-0 h-full w-full"
-              role="group"
-              aria-label="People in the square"
+            <div
+              className="ag-camera absolute top-0 left-0 origin-top-left"
+              style={{
+                width: fullW || '100%',
+                height: sceneH || '100%',
+                transform: `translate(${shiftX}px, ${shiftY}px) scale(${zoom})`,
+                willChange: moving ? 'transform' : undefined,
+              }}
             >
-              <Backdrop />
-              {/* Further back first, so nearer people overlap them. */}
-              {[...seated]
-                .sort((a, b) => a.spot.y * a.spot.scale - b.spot.y * b.spot.scale)
-                .map((placed) => {
-                  const here = table.some((p) => p.persona.id === placed.persona.id);
-                  return (
-                    <Person
-                      key={placed.persona.id}
-                      placed={placed}
-                      category={category}
-                      selected={focus === placed.persona.id}
-                      speaking={line?.by === placed.persona.id}
-                      listening={Boolean(line) && line?.by !== placed.persona.id && (here || placed.spot.partner !== undefined && seated.find((p) => p.spot === SPOTS[placed.spot.partner!])?.persona.id === line?.by)}
-                      away={Boolean(focus) && !here}
-                      motion={!reduced}
-                      onOpen={() => setFocus(focus === placed.persona.id ? null : placed.persona.id)}
-                      onHover={(on) => setHover(on ? placed.persona.id : null)}
-                    />
-                  );
-                })}
-            </svg>
+              <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="h-full w-full" role="group" aria-label="People in the square">
+                <Backdrop category={category} />
+                {/* Further back first, so nearer people overlap them. */}
+                {[...seated]
+                  .sort((a, b) => a.spot.y * a.spot.scale - b.spot.y * b.spot.scale)
+                  .map((placed) => {
+                    const here = table.some((p) => p.persona.id === placed.persona.id);
+                    return (
+                      <Person
+                        key={placed.persona.id}
+                        placed={placed}
+                        category={category}
+                        selected={focus === placed.persona.id}
+                        looking={(focus === placed.persona.id && !moving) || (hover === placed.persona.id && !moving)}
+                        speaking={!moving && line?.by === placed.persona.id}
+                        listening={!moving && Boolean(line) && line?.by !== placed.persona.id && (here || (placed.spot.partner !== undefined && seated.find((p) => p.spot === SPOTS[placed.spot.partner!])?.persona.id === line?.by))}
+                        away={Boolean(focus) && !here && !moving}
+                        motion={!reduced}
+                        onOpen={() => setFocus(focus === placed.persona.id ? null : placed.persona.id)}
+                        onHover={(on) => setHover(on ? placed.persona.id : null)}
+                      />
+                    );
+                  })}
+              </svg>
+            </div>
             {hoverPlaced && !moving ? <Thought placed={hoverPlaced} at={at} stageWidth={stage.w} /> : null}
             {speaking && line && !hoverPlaced && !moving ? <Said placed={speaking} text={line.text} at={at} stageWidth={stage.w} /> : null}
             {active > 1 && !focus ? (
@@ -828,23 +840,21 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
           </div>
           {panelPlaced ? (
             <div
-              className={cn('min-w-0 shrink-0', sideBySide && 'ag-slide overflow-hidden')}
-              style={sideBySide ? { width: focus ? panelW : 0 } : undefined}
+              ref={panelRef}
+              className={cn('min-w-0 bg-paper-white', sideBySide && 'ag-slide absolute top-0 right-0 z-20 shadow-[-12px_0_30px_-20px_rgba(0,0,0,0.3)]')}
+              style={sideBySide ? { width: panelW, minHeight: '100%', transform: focus ? 'none' : 'translateX(105%)' } : undefined}
             >
-              {/* A fixed width inside, so the words don't reflow as the panel opens. */}
-              <div style={sideBySide ? { width: panelW } : undefined}>
-                <TablePanel
-                  key={panelPlaced.persona.id}
-                  placed={panelPlaced}
-                  table={panelTable}
-                  onPick={setFocus}
-                  onClose={() => setFocus(null)}
-                  onGroup={(ids) => {
-                    setGroup(ids);
-                    setFocus(null);
-                  }}
-                />
-              </div>
+              <TablePanel
+                key={panelPlaced.persona.id}
+                placed={panelPlaced}
+                table={panelTable}
+                onPick={setFocus}
+                onClose={() => setFocus(null)}
+                onGroup={(ids) => {
+                  setGroup(ids);
+                  setFocus(null);
+                }}
+              />
             </div>
           ) : null}
         </div>

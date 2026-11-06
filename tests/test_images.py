@@ -91,6 +91,7 @@ def test_site_range_reads_lines_and_skips_logos_and_marks() -> None:
 
 
 def test_official_range_uses_the_archive_when_the_site_refuses(monkeypatch) -> None:
+    monkeypatch.setattr(images, "store_feed_range", lambda site: {})
     calls: list[str] = []
 
     def refuse(url):
@@ -121,6 +122,7 @@ def test_market_moves_a_locale_link() -> None:
 
 
 def test_a_page_of_stories_is_not_a_product_range(monkeypatch) -> None:
+    monkeypatch.setattr(images, "store_feed_range", lambda site: {})
     page = """<h2>About</h2>
     <a href="/a"><img src="https://x.example/a.jpg" alt="What Makes Us Who We Are"></a>
     <a href="/b"><img src="https://x.example/b.jpg" alt="Your Privacy Choices"></a>
@@ -130,6 +132,7 @@ def test_a_page_of_stories_is_not_a_product_range(monkeypatch) -> None:
 
 
 def test_one_heading_over_many_tiles_makes_the_tiles_the_lines(monkeypatch) -> None:
+    monkeypatch.setattr(images, "store_feed_range", lambda site: {})
     tiles = "".join(
         f'<a href="/{n}"><img src="https://x.example/{n}.jpg" alt="{n}"></a>'
         for n in ["Vacuums", "Hair care", "Air purifiers", "Lighting"]
@@ -142,3 +145,24 @@ def test_one_heading_over_many_tiles_makes_the_tiles_the_lines(monkeypatch) -> N
         "Air purifiers",
         "Lighting",
     ]
+
+
+def test_a_shops_own_feed_gives_real_lines(monkeypatch) -> None:
+    def product(title: str, kind: str) -> dict:
+        return {
+            "title": title,
+            "product_type": kind,
+            "handle": title.replace(" ", "-"),
+            "images": [{"src": f"https://cdn.example/{title}.png"}],
+        }
+
+    class Feed:
+        def json(self) -> dict:
+            names = [("tint a", "Lip"), ("tint b", "Lip"), ("balm", "Lip"), ("glow", "Skin")]
+            return {"products": [product(*n) for n in names] + [product("tee", "Merch")]}
+
+    monkeypatch.setattr(images, "_check_public", lambda url: None)
+    monkeypatch.setattr(images.requests, "get", lambda url, **kw: Feed())
+    found = images.official_range("https://shop.example")
+    assert [line["name"] for line in found["lines"]] == ["Lip", "Skin"]
+    assert found["hero"]["name"] == "tint a" and found["read_from"] == "store"
