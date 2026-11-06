@@ -4,7 +4,8 @@ Listing, photo search, picking a photo and downloading are code only (photo
 search calls Openverse, never a model). ``POST /api/posts/revise`` is the one
 route that asks Nora (the model) to rewrite posts from the user's feedback.
 Creator photos saved by :mod:`agora.creators` are served from the project
-folder.
+folder. ``POST /api/collabs/{idea}/creators/{handle}/dossier`` researches one
+creator with a web search (uses the API and costs credits).
 """
 
 from __future__ import annotations
@@ -17,8 +18,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
+from agora.connectors.web import WebSearchUnavailable
 from agora.creators import photo_path
 from agora.pipeline import posts as posts_pipeline
+from agora.pipeline.collabs import run_dossier
 from agora.store.db import connect
 
 
@@ -104,14 +107,34 @@ def register_post_routes(app: FastAPI) -> None:
         """The post as a ready-to-share 1080x1350 image."""
         item = post_or_404(post_id)
         photo = None
-        if item["image"]:
-            photo = posts_pipeline.photo_bytes(project(), post_id, item["image"]["url"])
+        image = item["image"] or {}
+        if image.get("provider") == "illustration":
+            db = conn()
+            try:
+                photo = posts_pipeline.illustration_bytes(db, project(), post_id)
+            finally:
+                db.close()
+        elif image:
+            photo = posts_pipeline.photo_bytes(project(), post_id, image["url"])
         name = re.sub(r"[^a-z0-9]+", "-", item["hook"].lower()).strip("-")[:40] or "post"
+        main, _second = posts_pipeline.brand_colours(project())
         return Response(
-            posts_pipeline.compose_png(item, photo),
+            posts_pipeline.compose_png(item, photo, main or "#1d3f6e"),
             media_type="image/png",
             headers={"Content-Disposition": f'attachment; filename="{name}.png"'},
         )
+
+    @app.get("/api/posts/{post_id}/illustration.png")
+    def illustration(post_id: str) -> Response:
+        """Nora's drawing of the post's scene, used when no photo shows it."""
+        db = conn()
+        try:
+            data = posts_pipeline.illustration_bytes(db, project(), post_id)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="no such post") from error
+        finally:
+            db.close()
+        return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=300"})
 
     @app.get("/api/posts/{post_id}/caption.txt")
     def download_caption(post_id: str) -> Response:
@@ -142,3 +165,24 @@ def register_post_routes(app: FastAPI) -> None:
         if path is None:
             raise HTTPException(status_code=404, detail="no photo")
         return FileResponse(path, media_type="image/jpeg")
+
+    @app.post("/api/collabs/{idea_id}/creators/{handle}/dossier")
+    def creator_dossier(idea_id: str, handle: str) -> dict[str, Any]:
+        """Research one creator on the web: what they do, reach, posts, competitor work."""
+        db = conn()
+        try:
+            return run_dossier(
+                db,
+                project(),
+                idea_id,
+                handle,
+                model=app.state.config.api_model_for("analyst"),
+            )
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="no such creator") from error
+        except WebSearchUnavailable as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except RuntimeError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        finally:
+            db.close()

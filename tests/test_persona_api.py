@@ -66,6 +66,7 @@ def test_persona_sources_lists_the_pages_used(project: Path) -> None:
     assert rows[0]["title"] == "Why diners are trading down"
     assert rows[0]["domain"] == "news.example"
     assert rows[0]["url"] == "https://news.example/burgers"
+    assert rows[0]["citation"] == "News, Why diners are trading down (news.example)"
     assert client.get("/api/personas/nope/sources").status_code == 404
 
 
@@ -142,3 +143,19 @@ def test_generate_with_angle_and_replace_retires_old_personas(
     finally:
         conn.close()
     assert by_name == {"Old": "retired", "Dana": "active"}
+
+
+def test_persona_poster_route(project: Path) -> None:
+    persona_id = _seed(project)
+    client = TestClient(create_app(project, workspace=project.parent / "ws"))
+    body = client.get(f"/api/personas/{persona_id}/poster").json()
+    assert body["name"] == "Lucas"
+    assert [d["label"] for d in body["demographics"]] == [
+        "Age",
+        "Gender",
+        "Income",
+        "Education",
+        "City",
+    ]
+    assert body["quote"] == "I will not pay for something I cannot control."
+    assert client.get("/api/personas/nope/poster").status_code == 404

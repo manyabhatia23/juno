@@ -11,7 +11,9 @@
 
 import type { ReactNode } from 'react';
 import { hash } from './personaLook';
-import { itemsFor, type Accessory, type Category, type FloorItem, type HandItem, type SideItem } from './personaItems';
+import { itemsFor, type Accessory, type Category, type FloorItem, type HandItem, type Items, type SideItem } from './personaItems';
+import { PROPS_BY_KEY } from './propCatalog';
+import { PROP_ICONS, PROP_ICON_SIZE } from './propIcons';
 
 const LINE = 'rgba(74, 58, 46, 0.5)';
 const EYE = '#2b2420';
@@ -94,6 +96,8 @@ export interface HumanLook {
   accessory: Accessory;
   /** What the items say about them, for labels ("football", "their dog"). */
   interests: string[];
+  /** A woodcut object from the prop catalogue, when ``prop`` is 'icon'. */
+  iconProp?: string;
 }
 
 export interface HumanSubject {
@@ -103,6 +107,8 @@ export interface HumanSubject {
   profile?: Record<string, unknown>;
   /** The company's category, so people can hold its product. */
   category?: Category;
+  /** Items already chosen for the whole square (unique props); else picked alone. */
+  items?: Items;
 }
 
 function pick<T>(list: T[], seed: number, salt: number): T {
@@ -158,6 +164,25 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
   else if (/(pr|marketing|account|sales|retail)/.test(job)) garment = female ? 'blouse' : 'shirt';
   else garment = pick<Garment>(female ? ['blouse', 'sweater', 'cardigan'] : ['shirt', 'sweater', 'workjacket'], seed, 9);
 
+  // Their own description of how they dress beats the guess from their job.
+  const appearance = text(profile.appearance).toLowerCase();
+  const worn: Array<[RegExp, Garment]> = [
+    [/hoodie|sweatshirt/, 'hoodie'],
+    [/blazer|suit\b|tailored/, 'blazer'],
+    [/scrubs|uniform/, garment === 'workjacket' ? 'workjacket' : 'scrubs'],
+    [/cardigan/, 'cardigan'],
+    [/jumper|sweater|knitwear/, 'sweater'],
+    [/hi-?vis|work jacket|overalls|workwear|fleece/, 'workjacket'],
+    [/blouse/, 'blouse'],
+    [/shirt\b|button-down|polo/, 'shirt'],
+  ];
+  for (const [pattern, choice] of worn) {
+    if (pattern.test(appearance)) {
+      garment = choice;
+      break;
+    }
+  }
+
   const tops: Record<Garment, string[]> = {
     workjacket: [PALETTE.rust, PALETTE.olive, PALETTE.navy, PALETTE.mustard],
     blazer: [PALETTE.navy, PALETTE.charcoal, PALETTE.beige],
@@ -180,6 +205,25 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     if (age >= 52 && seed % 3 === 0) hairStyle = 'bald';
   }
 
+  const styled: Array<[RegExp, HairStyle]> = [
+    [/braid/, 'braids'],
+    [/\bbun\b|top knot/, 'bun'],
+    [/ponytail/, 'ponytail'],
+    [/\bbob\b/, 'bob'],
+    [/curl|afro|coily/, textured ? 'coily' : 'wavy'],
+    [/wav/, 'wavy'],
+    [/bald|shaved head/, 'bald'],
+    [/long hair|long (dark|brown|black|blonde|red|grey)/, 'long'],
+    [/side part|swept/, 'sidepart'],
+    [/short hair|buzz|crop/, 'crop'],
+  ];
+  for (const [pattern, style] of styled) {
+    if (pattern.test(appearance)) {
+      hairStyle = style;
+      break;
+    }
+  }
+
   let prop: Prop;
   const drinks = /(soda|cola|coke|diet|sparkling)/.test(habits) ? 'can' : /(coffee|latte|tea|espresso)/.test(habits) ? 'cup' : null;
   if (/(student|teacher|librar|writer)/.test(job)) prop = 'book';
@@ -189,7 +233,7 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
   else if (/(dispatch|driver|sales|pr |courier)/.test(job)) prop = 'phone';
   else prop = pick<Prop>(['phone', 'cup', 'book'], seed, 5);
   // Their own hobbies and the company's product come first when we know them.
-  const items = itemsFor(profile, subject.category ?? 'other', seed);
+  const items = subject.items ?? itemsFor(profile, subject.category ?? 'other', seed);
   if (items.hand) prop = items.hand;
 
   const actions: Record<Prop, Action> = {
@@ -205,6 +249,7 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     controller: 'play',
     compact: 'hold',
     bottle: 'sip',
+    icon: 'hold',
     none: 'look',
   };
 
@@ -235,6 +280,7 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     floor: items.floor,
     accessory: items.accessory,
     interests: items.interests,
+    iconProp: prop === 'icon' ? items.prop : undefined,
   };
 }
 
@@ -426,6 +472,17 @@ export function HumanHead({ look, turn = 0, eyesDown = false }: { look: HumanLoo
           <circle cx="0" cy="-102" r="0.9" fill={tint(look.top === '#24466b' ? '#b0654b' : '#24466b', 0.2)} />
         </g>
       ) : null}
+      {look.accessory === 'beanie' ? (
+        <g>
+          {/* A knitted beanie, ribbed cuff and a little bobble. */}
+          <path d="M-12 -89 Q-12.5 -104 0 -105 Q12.5 -104 12 -89 Z" fill={look.top === '#7b3b46' ? '#3f5f86' : '#7b3b46'} />
+          <rect x="-12.6" y="-91.5" width="25.2" height="4.4" rx="2" fill={tint(look.top === '#7b3b46' ? '#3f5f86' : '#7b3b46', 0.18)} />
+          {[-9, -5, -1, 3, 7].map((rx) => (
+            <path key={rx} d={`M${rx} -91 L${rx} -87.6`} stroke="#000" strokeOpacity="0.15" strokeWidth="0.6" />
+          ))}
+          <circle cx="0" cy="-105.5" r="2.4" fill="#efe6d4" />
+        </g>
+      ) : null}
     </g>
   );
 }
@@ -492,6 +549,14 @@ function Torso({ look, slump = 0 }: { look: HumanLook; slump?: number }) {
       ) : null}
       {look.garment === 'sweater' ? (
         <path d={`M-5.5 ${y0 - 2.8} Q0 ${y0 + 2.5} 5.5 ${y0 - 2.8}`} stroke={tint(top, 0.2)} strokeWidth="1.6" fill="none" />
+      ) : null}
+      {look.accessory === 'scarf' ? (
+        <g>
+          {/* A scarf looped once, ends hanging on the chest. */}
+          <path d={`M-9 ${y0 - 2} Q0 ${y0 + 5} 9 ${y0 - 2} Q9 ${y0 + 3} 0 ${y0 + 6} Q-9 ${y0 + 3} -9 ${y0 - 2} Z`} fill={look.top === '#b0654b' ? '#3f6f5a' : '#b0654b'} />
+          <path d={`M2 ${y0 + 4} L7 ${y0 + 4} L8 ${y0 + 22} L3 ${y0 + 21} Z`} fill={tint(look.top === '#b0654b' ? '#3f6f5a' : '#b0654b', 0.12)} />
+          <path d={`M3 ${y0 + 19} L8 ${y0 + 20}`} stroke="#000" strokeOpacity="0.2" strokeWidth="0.6" />
+        </g>
       ) : null}
       {look.lanyard ? (
         <g>
@@ -694,6 +759,47 @@ function PropAt({ prop, at, motion, begin }: { prop: Prop; at: Pt; motion: boole
   }
 }
 
+// Objects too big to hold in a lap stand beside the person instead.
+const BIG_PROPS = new Set(['dutch-bike', 'surf-board', 'camping-tent', 'guitar', 'golf-flag', 'fishing-pole', 'rolling-suitcase', 'toolbox']);
+
+/** Whether a catalogue prop stands on the ground beside its owner. */
+export function propStands(key: string | undefined): boolean {
+  const icon = key ? PROPS_BY_KEY[key]?.icon : undefined;
+  return Boolean(icon && BIG_PROPS.has(icon));
+}
+
+/**
+ * A woodcut object from game-icons.net, centred on ``at``, in its own colour
+ * with a paper-coloured edge so it reads against clothes and benches.
+ */
+export function IconProp({ name, at, size = 20, tilt = 0 }: { name: string; at: Pt; size?: number; tilt?: number }) {
+  const entry = PROPS_BY_KEY[name];
+  const body = entry?.icon ? PROP_ICONS[entry.icon] : undefined;
+  if (!entry || !body) return null;
+  return (
+    <g transform={`translate(${at[0]} ${at[1]}) rotate(${tilt})`}>
+      <svg
+        x={-size / 2}
+        y={-size / 2}
+        width={size}
+        height={size}
+        viewBox={`0 0 ${PROP_ICON_SIZE} ${PROP_ICON_SIZE}`}
+        overflow="visible"
+        aria-hidden="true"
+      >
+        <g
+          style={{ color: entry.color ?? '#3a3f49' }}
+          stroke="#fbf6ea"
+          strokeWidth="30"
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          dangerouslySetInnerHTML={{ __html: body }}
+        />
+      </svg>
+    </g>
+  );
+}
+
 /** The company's product set down beside someone; its base sits at (x, y). */
 function SideAt({ item, x, y }: { item: SideItem; x: number; y: number }) {
   switch (item) {
@@ -883,6 +989,10 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
     rightHand = [5, -34];
     leftHand = [-4, -28];
     propAt = [4, -36];
+  } else if (prop === 'icon' && !propStands(look.iconProp)) {
+    leftHand = lap(-9, -12);
+    rightHand = lap(9, -12);
+    propAt = lap(0, -18);
   }
   const rightElbow: Pt = [sw + 1, -30];
   const sip = drink && motion && !lean ? { elbow: [sw - 3, -44] as Pt, hand: [3, -71] as Pt, dur: 10, begin } : undefined;
@@ -938,10 +1048,15 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
               <PropAt prop={prop} at={[0, 0]} motion={motion} begin={begin} />
             </g>
           </g>
+        ) : prop === 'icon' ? (
+          propStands(look.iconProp) ? null : <IconProp name={look.iconProp ?? ''} at={propAt} size={21} tilt={d * -6} />
         ) : (
           <PropAt prop={prop} at={propAt} motion={motion} begin={begin} />
         )}
       </g>
+      {prop === 'icon' && propStands(look.iconProp) ? (
+        <IconProp name={look.iconProp ?? ''} at={[d * (sw + 30), 30]} size={40} tilt={d * -8} />
+      ) : null}
     </g>
   );
 }
@@ -952,7 +1067,7 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
   const sw = look.build;
   const prop = look.prop;
   const drink = prop === 'can' || prop === 'cup' || prop === 'bottle';
-  const held = prop === 'camera' || prop === 'burger' || prop === 'controller';
+  const held = prop === 'camera' || prop === 'burger' || prop === 'controller' || (prop === 'icon' && !propStands(look.iconProp));
   const handheld = prop === 'phone' || prop === 'compact';
   const rightHand: Pt = handheld ? [5, -34] : drink ? [6, -38] : held ? [7, -38] : prop === 'football' ? [sw + 1, -26] : [sw - 1, -4];
   const leftHand: Pt = handheld ? [-4, -28] : held ? [-7, -38] : [-sw + 1, -4];
@@ -987,6 +1102,10 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
         </g>
       ) : handheld ? (
         <PropAt prop={prop} at={[4, -38]} motion={motion} begin={begin} />
+      ) : held && prop === 'icon' ? (
+        <IconProp name={look.iconProp ?? ''} at={[0, -40]} size={21} />
+      ) : prop === 'icon' ? (
+        <IconProp name={look.iconProp ?? ''} at={[(sw + 22) * (turn < 0 ? -1 : 1), 62]} size={42} />
       ) : held ? (
         <PropAt prop={prop} at={[0, -40]} motion={motion} begin={begin} />
       ) : prop === 'football' ? (

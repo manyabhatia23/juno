@@ -15,7 +15,7 @@ from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.sources.citations import label_consumer_reported, render_sources, resolver_from
 from agora.types import Brief, Evidence, new_id
 
-MAX_BRIEF_EVIDENCE = 12
+MAX_BRIEF_EVIDENCE = 30
 _SNIPPET_CHARS = 800
 
 

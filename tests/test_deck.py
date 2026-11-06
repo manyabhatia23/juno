@@ -210,3 +210,40 @@ def test_strategy_slides_from_ansoff_and_swot(tmp_path) -> None:  # noqa: ANN001
     # Notes about the evidence stay off the headline.
     assert by_kind["headline"]["items"] == ["Sales in the U.S. fell for two quarters."]
     assert kinds[:3] == ["title", "headline", "portfolio"]
+
+
+def test_slides_carry_acts_and_map_logos(tmp_path) -> None:  # noqa: ANN001
+    """Each slide names its act; the map's brands come with their logos."""
+    from agora.pipeline.deck import build_deck
+    from agora.store.db import connect
+    from agora.store.deliverables import DeliverableStore
+    from agora.store.research import BriefStore
+    from agora.types import Brief, Deliverable
+
+    conn = connect(tmp_path / "agora.db")
+    BriefStore(conn).save(Brief(id="b", company="Acme", markdown="# B\n\n## Summary\nFine."))
+    DeliverableStore(conn).save(
+        Deliverable(
+            id="m",
+            kind="perceptual_map",
+            markdown="## Summary\nMap.",
+            gate={},
+            meta={
+                "chart_data": {
+                    "perceptual_map": {
+                        "x_axis": "Cheap to Premium",
+                        "y_axis": "Classic to Trendy",
+                        "points": [
+                            {"label": "Acme", "x": 0.8, "y": 0.6, "source": "[E:ev_1]"},
+                            {"label": "Rival Co", "x": 0.2, "y": 0.4, "source": "[assumption: x]"},
+                        ],
+                    }
+                }
+            },
+        )
+    )
+    deck = build_deck(conn, {"logos": {"Rival Co.": "https://commons.example/r.svg"}})
+    scatter = next(s for s in deck["slides"] if s["kind"] == "scatter")
+    assert scatter["act"] == "The market"
+    assert scatter["logos"] == {"Rival Co": "https://commons.example/r.svg"}
+    assert [p.get("assumed", False) for p in scatter["points"]] == [False, True]

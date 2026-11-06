@@ -1376,6 +1376,12 @@ def test_brand_endpoints(seeded_client: TestClient, monkeypatch: pytest.MonkeyPa
     body = seeded_client.post("/api/brand", json={}).json()
     assert body["accent"] == "#ffbc0d" and body["from_icon"] is True
 
+    # The official logo's colours win: red to fill, yellow as the second colour.
+    monkeypatch.setattr(server, "brand_portfolio", lambda company: {"logo_files": ["A logo.svg"]})
+    monkeypatch.setattr(server, "logo_colours", lambda files: ["#fdc82f", "#d52b1e", "#ffdd00"])
+    body = seeded_client.post("/api/brand", json={}).json()
+    assert body["accent"] == "#d52b1e" and body["accent2"] == "#fdc82f"
+
 
 def test_ask_juno_answers_with_checked_sources(
     seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -1491,7 +1497,8 @@ def test_collabs_checked_and_saved(
         if handle != "real.one":
             return None
         return {"handle": "real.one", "name": "Real One", "followers": "40K", "bio": "Money.",
-                "url": "https://www.instagram.com/real.one/", "photo": True}
+                "url": "https://www.instagram.com/real.one/", "photo": True,
+                "verified_by": "instagram profile page"}
 
     monkeypatch.setattr(collabs_module, "verify_instagram", fake_verify)
     monkeypatch.setattr(server, "build_llm", lambda config, conn: FakeLLM([_json.dumps(reply)]))
@@ -1502,9 +1509,11 @@ def test_collabs_checked_and_saved(
     assert idea["persona_ids"] == ["per_active"] and idea["persona_names"] == ["Dana Reyes"]
     assert idea["evidence_ids"] == ["evi_1"] and "ev_made_up" not in idea["why"]
     assert [c["name"] for c in idea["named_creators"]] == ["Pricing"]
-    assert [c["handle"] for c in idea["creators"]] == ["real.one"]
+    # An unconfirmed name is kept, clearly marked, until it is researched.
+    assert [c["handle"] for c in idea["creators"]] == ["real.one", "made_up_99"]
     assert idea["creators"][0]["why"] == "Explains prices." and idea["creators"][0]["verified"]
-    assert body["unverified_dropped"] == 1
+    assert idea["creators"][1]["verified"] is False and idea["creators"][1]["name"] == "Made Up"
+    assert body["unconfirmed"] == 1
     assert any("tiktok.com/search?q=pricing+tips" in s["url"] for s in idea["search"])
     assert any(s["url"].endswith("/tags/pricingtips/") for s in idea["search"])
     assert seeded_client.get("/api/collabs").json()["ideas"][0]["archetype"] == idea["archetype"]

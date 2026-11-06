@@ -403,3 +403,24 @@ def icon_brand(domain: str) -> dict[str, Any]:
         "image": None,
         "from_icon": True,
     }
+
+
+def brand_pair(colours: list[str]) -> list[str]:
+    """Up to two clearly different brand colours, darker first.
+
+    The darker one fills covers (it carries white text); the other is the
+    second colour for numbers, rules and highlights. Colours closer than 30
+    degrees of hue count as one.
+    """
+    picked: list[tuple[str, float, float]] = []
+    for colour in colours:
+        rgb = _parse_color(colour)
+        if rgb is None:
+            continue
+        hue, lightness, _ = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+        if all(min(abs(hue - h), 1 - abs(hue - h)) * 360 >= 30 for _, h, _ in picked):
+            picked.append((_hex(*rgb), hue, lightness))
+        if len(picked) == 2:
+            break
+    picked.sort(key=lambda p: p[2])
+    return [p[0] for p in picked]

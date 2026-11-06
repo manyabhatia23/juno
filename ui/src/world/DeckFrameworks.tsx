@@ -89,6 +89,49 @@ function placeLabels(dots: { x: number; y: number; label: string }[], width: num
   });
 }
 
+/**
+ * Push marks that sit on top of each other apart (a few rounds of gentle
+ * repulsion), keeping each one's true spot as tx/ty so a thin line can lead
+ * back to it. Two brands at 0.84 and 0.85 should both be readable.
+ */
+function spread<T extends { x: number; y: number }>(
+  dots: T[],
+  gap: number,
+  box: { x0: number; x1: number; y0: number; y1: number },
+): T[] {
+  const out = dots.map((d) => ({ ...d }));
+  for (let round = 0; round < 60; round += 1) {
+    let moved = false;
+    for (let i = 0; i < out.length; i += 1) {
+      for (let j = i + 1; j < out.length; j += 1) {
+        const a = out[i];
+        const b = out[j];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let dist = Math.hypot(dx, dy);
+        if (dist >= gap) continue;
+        if (dist < 0.01) {
+          dx = 1;
+          dy = 0.4 * (j % 2 ? 1 : -1);
+          dist = Math.hypot(dx, dy);
+        }
+        const push = (gap - dist) / 2;
+        a.x -= (dx / dist) * push;
+        a.y -= (dy / dist) * push;
+        b.x += (dx / dist) * push;
+        b.y += (dy / dist) * push;
+        moved = true;
+      }
+    }
+    for (const d of out) {
+      d.x = Math.min(box.x1, Math.max(box.x0, d.x));
+      d.y = Math.min(box.y1, Math.max(box.y0, d.y));
+    }
+    if (!moved) break;
+  }
+  return out;
+}
+
 /** A labelled scatter: brand map (0–1 axes) or BCG (share × growth). */
 function Scatter({ slide }: { slide: DeckSlide }) {
   const points = slide.points ?? [];
@@ -107,7 +150,11 @@ function Scatter({ slide }: { slide: DeckSlide }) {
   const [yLow, yHigh, yName] = axisEnds(slide.y_axis);
   const own = (label: string) =>
     !!slide.highlight && label.toLowerCase().replace(/[^a-z0-9]/g, '') === slide.highlight.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const dots = points.map((p) => ({ ...p, x: sx(p.x), y: sy(p.y), raw: p }));
+  const dots = spread(
+    points.map((p) => ({ ...p, x: sx(p.x), y: sy(p.y), tx: sx(p.x), ty: sy(p.y), raw: p })),
+    slide.logos && Object.keys(slide.logos).length ? 86 : 26,
+    { x0: pad + 20, x1: W - pad - 20, y0: pad + 20, y1: H - pad - 30 },
+  );
   const labels = placeLabels(dots, W);
   return (
     <figure className="flex h-full flex-col gap-2">
@@ -139,23 +186,54 @@ function Scatter({ slide }: { slide: DeckSlide }) {
             return (
               <g key={d.label} onMouseEnter={() => setHover(d.label)} onMouseLeave={() => setHover(null)}>
                 <circle cx={d.x} cy={d.y} r={18} fill="transparent" />
-                {Math.abs(label.y - 4 - d.y) > 6 ? (
+                {Math.hypot(d.x - d.tx, d.y - d.ty) > 4 ? (
+                  <>
+                    <line x1={d.tx} y1={d.ty} x2={d.x} y2={d.y} stroke="currentColor" className="text-ink-black/30" />
+                    <circle cx={d.tx} cy={d.ty} r={2.5} className="fill-ink-black/50" />
+                  </>
+                ) : null}
+                {!slide.logos?.[d.label] && Math.abs(label.y - 4 - d.y) > 6 ? (
                   <line x1={d.x} y1={d.y} x2={label.x} y2={label.y - 4} stroke="currentColor" className="text-ink-black/30" />
                 ) : null}
-                <circle
-                  cx={d.x}
-                  cy={d.y}
-                  r={mine ? 10 : on ? 8 : 7}
-                  style={{ fill: mine ? 'var(--brand-fill, #1d3f6e)' : undefined }}
-                  className={mine ? undefined : 'fill-graphite'}
-                  stroke="white"
-                  strokeWidth={2}
-                />
+                {slide.logos?.[d.label] ? (
+                  <g>
+                    <circle
+                      cx={d.x}
+                      cy={d.y}
+                      r={mine ? 24 : 20}
+                      className="fill-paper-white"
+                      stroke={mine ? 'var(--brand-fill, #1d3f6e)' : 'currentColor'}
+                      strokeWidth={mine ? 3 : 1.5}
+                      strokeDasharray={d.raw.assumed && !mine ? '3 2' : undefined}
+                      style={mine ? undefined : { color: 'rgba(15,29,51,0.35)' }}
+                    />
+                    <image
+                      href={slide.logos[d.label]}
+                      x={d.x - (mine ? 16 : 13)}
+                      y={d.y - (mine ? 16 : 13)}
+                      width={mine ? 32 : 26}
+                      height={mine ? 32 : 26}
+                      preserveAspectRatio="xMidYMid meet"
+                    />
+                  </g>
+                ) : d.raw.assumed && !mine ? (
+                  <circle cx={d.x} cy={d.y} r={on ? 8 : 7} className="fill-paper-white stroke-graphite" strokeWidth={2} strokeDasharray="3 2" />
+                ) : (
+                  <circle
+                    cx={d.x}
+                    cy={d.y}
+                    r={mine ? 10 : on ? 8 : 7}
+                    style={{ fill: mine ? 'var(--brand-fill, #1d3f6e)' : undefined }}
+                    className={mine ? undefined : 'fill-graphite'}
+                    stroke="white"
+                    strokeWidth={2}
+                  />
+                )}
                 <text
-                  x={label.x}
-                  y={label.y}
-                  textAnchor={label.anchor}
-                  className={cn('fill-ink-black text-[14px]', mine && 'font-semibold')}
+                  x={slide.logos?.[d.label] ? d.x : label.x}
+                  y={slide.logos?.[d.label] ? d.y + (mine ? 40 : 35) : label.y}
+                  textAnchor={slide.logos?.[d.label] ? 'middle' : label.anchor}
+                  className={cn('fill-ink-black', slide.logos?.[d.label] ? 'text-[12px]' : 'text-[14px]', mine && 'font-semibold')}
                 >
                   {d.label}
                   {on ? ` (${d.raw.x}, ${d.raw.y})` : ''}
@@ -165,9 +243,21 @@ function Scatter({ slide }: { slide: DeckSlide }) {
           })}
         </svg>
       </div>
-      <figcaption className="flex justify-between pl-7 text-[12px] text-smoke">
-        <span>{xLow}</span>
-        <span>{xHigh} →</span>
+      <figcaption className="flex flex-col gap-1.5 pl-7 text-[12px] text-smoke">
+        <span className="flex justify-between">
+          <span>{xLow}</span>
+          <span>{xHigh} →</span>
+        </span>
+        {points.some((p) => p.assumed) ? (
+          <span className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-graphite" /> placed from the sources
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full border-2 border-dashed border-graphite" /> placed by category knowledge, not evidence
+            </span>
+          </span>
+        ) : null}
       </figcaption>
     </figure>
   );
@@ -257,6 +347,50 @@ export function DraftMissing({ missing, product }: { missing: string[]; product:
           className="ml-auto rounded-[9px] bg-ink-black px-4 py-2 text-[13px] font-medium text-paper-white hover:opacity-90"
         >
           Draft them (uses AI credits)
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A map with only two or three brands says little. Offer to redraw it with
+ * the five or six main competitors (a background job; costs AI credits).
+ */
+export function RedrawMap({ deck, product }: { deck: { slides: DeckSlide[] }; product: string }) {
+  const client = useQueryClient();
+  const create = useCreateJob();
+  const [jobId, setJobId] = useState('');
+  const status = useJob(jobId).data?.status;
+  useEffect(() => {
+    if (status === 'completed' || status === 'failed') void client.invalidateQueries({ queryKey: keys.deck });
+  }, [status, client]);
+  const map = deck.slides.find((s) => s.kind === 'scatter' && s.title === 'Where the brands sit');
+  const count = map?.points?.length ?? 0;
+  const busy = create.isPending || status === 'running';
+  if (!map || (count >= 5 && !busy)) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-ink-black/10 bg-paper-white px-4 py-3">
+      <span className="text-[15px] text-graphite">
+        {busy ? (
+          <span className="inline-flex items-center gap-2">
+            <Loader2 size={14} className="animate-spin" /> Athena is redrawing the positioning map with the main competitors…
+          </span>
+        ) : (
+          <>The positioning map shows only {count} brands.</>
+        )}
+      </span>
+      {!busy ? (
+        <button
+          type="button"
+          onClick={() =>
+            create.mutate(['deliverable', 'generate', 'perceptual-map', '--product', product], {
+              onSuccess: (res) => setJobId(res.id),
+            })
+          }
+          className="ml-auto rounded-[9px] bg-ink-black px-4 py-2 text-[13px] font-medium text-paper-white hover:opacity-90"
+        >
+          Redraw with 5–6 competitors (uses AI credits)
         </button>
       ) : null}
     </div>

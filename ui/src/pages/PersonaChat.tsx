@@ -16,7 +16,7 @@ import { usePersona, useChat, useSavedChat } from '../lib/queries';
 import type { ChatResponse, ChatTurn, Persona } from '../lib/api';
 import { PersonaCall } from '../world/PersonaCall';
 import { PersonaPortrait } from '../world/PersonaPortrait';
-import { PersonaSources } from '../world/PersonaSources';
+import { PersonaPoster } from '../world/PersonaPoster';
 
 // How many evidence chips to show under a reply before collapsing to "+N".
 const MAX_EVIDENCE_CHIPS = 6;
@@ -80,28 +80,32 @@ function AvatarDisc({ name, size }: { name: string; size: 'sm' | 'lg' }) {
   );
 }
 
-function HeaderCard({ persona, onCall }: { persona: Persona; onCall: () => void }) {
+function HeaderCard({ persona, onCall, startOpen }: { persona: Persona; onCall: () => void; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const meta: string[] = [];
   if (persona.occupation) meta.push(persona.occupation);
   if (typeof persona.age === 'number') meta.push(String(persona.age));
   if (persona.segment_name) meta.push(persona.segment_name);
   return (
-    <Card radius={26} className="flex items-start gap-4">
-      <PersonaPortrait persona={persona} size={64} />
-      <div className="flex flex-col gap-2">
-        <span className="text-[18px] font-semibold leading-[1.2] tracking-[-0.36px] text-ink-black">
-          {persona.name}
-        </span>
-        {meta.length > 0 ? (
-          <span className="text-[14px] leading-[1.3] tracking-[-0.28px] text-smoke">
-            {meta.join(', ')}
-          </span>
-        ) : null}
-        <PersonaSources personaId={persona.id} />
+    <Card radius={26} className="flex flex-col gap-4">
+      <div className="flex items-start gap-4">
+        {open ? null : <PersonaPortrait persona={persona} size={56} />}
+        {open ? null : (
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-[18px] font-semibold leading-[1.2] tracking-[-0.36px] text-ink-black">{persona.name}</span>
+            {meta.length > 0 ? <span className="text-[14px] leading-[1.3] text-smoke">{meta.join(', ')}</span> : null}
+          </div>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <PillButton variant="ghost" onClick={() => setOpen(!open)}>
+            {open ? 'Hide profile' : 'Show profile'}
+          </PillButton>
+          <PillButton variant="primary" onClick={onCall}>
+            <Phone size={14} aria-hidden="true" /> Call
+          </PillButton>
+        </div>
       </div>
-      <PillButton variant="primary" onClick={onCall} className="ml-auto shrink-0">
-        <Phone size={14} aria-hidden="true" /> Call
-      </PillButton>
+      {open ? <PersonaPoster personaId={persona.id} portrait={<PersonaPortrait persona={persona} size={120} />} /> : null}
     </Card>
   );
 }
@@ -283,7 +287,7 @@ export default function PersonaChat() {
   return (
     <PageShell>
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
-        <HeaderCard persona={persona} onCall={() => setOnCall(true)} />
+        <HeaderCard persona={persona} onCall={() => setOnCall(true)} startOpen={turns.length === 0} />
         {turns.length > 0 ? (
           <div className="flex items-center justify-between gap-3">
             <span className="text-[13px] leading-none tracking-[-0.26px] text-smoke">

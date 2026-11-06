@@ -5,7 +5,7 @@ import { JunoLogo } from '../../world/JunoLogo';
 import { ThemeToggle } from '../../world/theme';
 
 /**
- * The top bar, kept quiet: Juno's logo (which is also the way home), the
+ * The top bar, kept quiet: Juno's logo, then "Juno" (home) and the other
  * rooms as plain words with a thin underline on the one you're in, and the
  * light/dark switch. Everything else lives in the rooms themselves.
  */
@@ -27,13 +27,19 @@ export function NavCapsule() {
             '[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           )}
         >
-          {ROOMS.filter((room) => room.id !== 'atrium').map((room) => {
+          {ROOMS.map((room) => {
             const active = room.id === here.id;
             return (
               <li key={room.id} className="shrink-0">
                 <NavLink
                   to={room.links[0].to}
-                  title={room.id === 'agora' ? 'The Agora: your customers' : `${room.agent}: ${room.label}`}
+                  title={
+                    room.id === 'atrium'
+                      ? 'Back to Juno'
+                      : room.id === 'agora'
+                        ? 'The Agora: your customers'
+                        : `${room.agent}: ${room.label}`
+                  }
                   aria-current={active ? 'page' : undefined}
                   className={cn(
                     'relative block whitespace-nowrap px-2 py-1.5 text-[13px] transition-colors sm:px-2.5',
@@ -41,7 +47,7 @@ export function NavCapsule() {
                     !room.awake && !active && 'opacity-60',
                   )}
                 >
-                  {room.label}
+                  {room.id === 'atrium' ? 'Juno' : room.label}
                   {active ? (
                     <span className="absolute inset-x-2 -bottom-px h-[1.5px] rounded-full bg-ink-black sm:inset-x-2.5" aria-hidden="true" />
                   ) : null}

@@ -338,9 +338,13 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
         {
             "kind": "title",
             "title": company,
-            "subtitle": "Growth opportunities, risks and customers",
+            "subtitle": (
+                f"Product research · made by {portfolio['maker']}"
+                if portfolio.get("kind") == "product" and portfolio.get("maker")
+                else "Growth opportunities, risks and customers"
+            ),
             "logo": portfolio.get("logo"),
-            "image": photos[0] if photos else None,
+            "image": _cover_image(portfolio, photos),
             "facts": [
                 {"label": "sources read", "value": len(evidence)},
                 {"label": "websites", "value": len(domains)},
@@ -361,7 +365,11 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
         slides.append(
             {
                 "kind": "portfolio",
-                "title": "The portfolio",
+                "title": (
+                    f"{company} and the {portfolio['maker']} range"
+                    if portfolio.get("kind") == "product" and portfolio.get("maker")
+                    else "The portfolio"
+                ),
                 "caption": (
                     "Product lines listed for the company on Wikidata; "
                     "photos from Wikimedia Commons."
@@ -556,15 +564,66 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
             }
         )
 
+    logos = visuals.get("logos") or {}
+    squash = {re.sub(r"[^a-z0-9]", "", k.lower()): v for k, v in logos.items()}
     for number, slide in enumerate(slides, start=1):
         slide["number"] = number
+        slide["act"] = _ACTS.get(slide["kind"], "")
+        if slide["title"] in _APPENDIX:
+            slide["act"] = "Appendix"
+        elif slide["title"] in ("What we recommend", "Where growth can come from"):
+            slide["act"] = "The strategy"
+        if slide["kind"] == "scatter" and slide["title"] == "Where the brands sit":
+            # Brands drawn as their logos, the way positioning maps are presented.
+            slide["logos"] = {
+                p["label"]: squash[key]
+                for p in slide["points"]
+                if (key := re.sub(r"[^a-z0-9]", "", p["label"].lower())) in squash
+            }
     have = {d.kind for d in deliverables.list()}
     return {
+        "logo": portfolio.get("logo"),
         "company": company,
         "created_at": brief.created_at,
         "slides": slides,
         "missing_frameworks": [kind for kind in DESK_FRAMEWORKS if kind not in have],
     }
+
+
+# The act each slide belongs to, shown as a small eyebrow above its title.
+_ACTS = {
+    "headline": "The situation",
+    "portfolio": "The situation",
+    "opportunities": "The strategy",
+    "risks": "The strategy",
+    "moves": "The strategy",
+    "segments": "The customers",
+    "voices": "The customers",
+    "abtest": "The customers",
+    "swot": "The market",
+    "pestle": "The market",
+    "forces": "The market",
+    "scatter": "The market",
+    "matrix": "The market",
+    "bullets": "The market",
+    "chart": "Appendix",
+    "sources": "Appendix",
+}
+_APPENDIX = ("What we still don't know", "How this was built")
+
+
+def _cover_image(portfolio: dict[str, Any], photos: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The product itself first (its Commons photo), then a photo of the brand."""
+    own = portfolio.get("image")
+    if own:
+        return {
+            "url": own,
+            "title": portfolio.get("name") or "",
+            "creator": None,
+            "license": "Wikimedia Commons",
+            "source_url": portfolio.get("wikidata") or own,
+        }
+    return photos[0] if photos else None
 
 
 def _risks(swot_parts: dict[str, str], porter: Any) -> list[dict[str, str]]:
@@ -597,7 +656,13 @@ def _scatter(data: dict[str, Any], x_key: str, y_key: str) -> list[dict[str, Any
             continue
         label = str(point.get("label") or point.get("name") or "").strip()
         if label:
-            points.append({"label": label[:40], "x": x, "y": y})
+            entry: dict[str, Any] = {"label": label[:40], "x": x, "y": y}
+            if "source" in point and not re.search(
+                r"\b(?:E:\s*\w+|evi?_\w+)", str(point.get("source") or "")
+            ):
+                # Placed by judgement, not by a cited source: drawn hollow.
+                entry["assumed"] = True
+            points.append(entry)
     return points
 
 

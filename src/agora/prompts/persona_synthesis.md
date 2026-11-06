@@ -38,6 +38,19 @@ must differ clearly in age, occupation, circumstances, and attitude toward this
 market. Sample from a wide range of reasonable possibilities so the batch reads
 like a diverse panel of real people, not variations on one archetype.
 
+Across the batch, vary all of these:
+
+  - life stage (student, young professional, parent of young children, empty
+    nester, retiree, and so on) and household;
+  - occupation and income band (no two people with the same job);
+  - where they live (different cities or regions, urban and rural);
+  - attitude to the brand (loyal fan, lapsed customer, loyal to a competitor,
+    sceptic who rarely buys, occasional treat buyer);
+  - hobbies and pastimes outside work. No pastime may appear for more than one
+    person: if one person plays football, nobody else does. Pick hobbies that
+    fit each person's life (a nurse who gardens, a student who climbs, a
+    retiree who restores furniture), not stock choices.
+
 ## Generation Rules
 
   - Be creative and deep. Sample from a wide range of reasonable possibilities and
@@ -87,6 +100,15 @@ object in the array MUST contain these keys:
   "goals": ["at least 3 concrete goals, mixing short and long term"],
   "pains": ["at least 3 concrete frustrations or unmet needs in this market"],
   "media_diet": ["at least 4 specific sources this person reads, watches, or follows"],
+  "hobbies": ["3 to 5 specific pastimes outside work, none shared with another persona"],
+  "income": "their income as a short range with currency and period, e.g. \"$70,000–$110,000 a year\"",
+  "education": "highest education, e.g. \"Bachelor's degree\"",
+  "brand_opinion": "2 to 3 sentences on what this person currently thinks of the brand in the brief, in plain words: aware or not, trust, what they expect, what has let them down",
+  "purchase_trigger": "1 sentence on the moment or situation that makes them buy in this category",
+  "time_to_buy": "how long they take from first thought to purchase, e.g. \"minutes, in the car\" or \"a week of comparing\"",
+  "follows": ["2 to 4 accounts, creators or publications they follow (handles where natural)"],
+  "favorite_brands": ["3 to 5 brands they love, inside or outside this category"],
+  "appearance": "one sentence on how they look day to day: hair, usual clothes, and one thing they always have with them",
   "buying_behavior": "2 to 4 sentences on how this person researches, evaluates, and decides on purchases, including price sensitivity and who else is involved",
   "quote": "one first-person sentence, in this person's voice, capturing their attitude toward this market",
   "context": "2 to 3 sentences on the life situation in which this person meets this category: when, where, with whom, and what else is going on",

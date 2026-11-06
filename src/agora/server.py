@@ -34,9 +34,16 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from agora.brand import BrandFetchError, candidate_sites, fetch_brand, icon_brand
+from agora.brand import (
+    BrandFetchError,
+    brand_pair,
+    candidate_sites,
+    fetch_brand,
+    icon_brand,
+    readable_on_white,
+)
 from agora.config import Config
-from agora.images import brand_portfolio, hunt_brand_images
+from agora.images import brand_portfolio, hunt_brand_images, logo_colours
 from agora.llm.base import LLM
 from agora.persona_api import register_persona_routes
 from agora.pipeline.ab_test import ab_test, render_ab_report
@@ -812,17 +819,35 @@ def _quiet_brand(path: Path, company: str) -> None:
         _learn_brand(path, company)
 
 
+def _map_brands(path: Path) -> list[str]:
+    """The brands on the latest positioning map, for their logos."""
+    conn = connect(path / "agora.db")
+    try:
+        found = DeliverableStore(conn).latest("perceptual_map") or DeliverableStore(
+            conn
+        ).latest("competitive_landscape")
+    finally:
+        conn.close()
+    charts = ((found.meta or {}).get("chart_data") or {}) if found else {}
+    data = charts.get("perceptual_map") or charts.get("positioning_map") or {}
+    return [
+        str(p.get("label") or p.get("name"))
+        for p in data.get("points") or []
+        if isinstance(p, dict) and (p.get("label") or p.get("name"))
+    ]
+
+
 def _hunt_visuals(path: Path, company: str, urls: list[str], hunting: set[str]) -> None:
     """Background picture hunt for the deck; stores whatever was found."""
     try:
-        visuals = hunt_brand_images(company, urls)
+        visuals = hunt_brand_images(company, urls, _map_brands(path))
     except Exception:  # noqa: BLE001 - a failed hunt just means no pictures
         visuals = {"portfolio": {}, "photos": [], "articles": []}
     finally:
         hunting.discard(str(path))
     # A flaky second hunt never wipes out pictures found before.
     before = _project_meta(path).get("visuals") or {}
-    for key in ("portfolio", "photos", "articles"):
+    for key in ("portfolio", "photos", "articles", "logos"):
         if not visuals.get(key) and before.get(key):
             visuals[key] = before[key]
     _update_project_meta(path, visuals=visuals)
@@ -843,13 +868,14 @@ def _learn_brand(path: Path, company: str, website: str | None = None) -> dict[s
     finally:
         conn.close()
     sites = [website] if website else candidate_sites(company, urls)
+    portfolio = brand_portfolio(company)
     try:
         brand = fetch_brand(sites)
     except BrandFetchError as error:
         # Many big sites refuse to be read. Fall back to the colour of the
         # site's icon, trying the official website Wikidata lists first.
         brand = None
-        listed = None if website else (brand_portfolio(company).get("website"))
+        listed = None if website else portfolio.get("website")
         for site in [s for s in (website or listed, *sites) if s]:
             try:
                 brand = icon_brand(site)
@@ -859,6 +885,17 @@ def _learn_brand(path: Path, company: str, website: str | None = None) -> dict[s
         if brand is None:
             _update_project_meta(path, brand={"error": str(error), "website": website})
             raise
+    # The official logo's own colours beat a guess from a stylesheet or icon:
+    # McDonald's is red and yellow, not just the yellow of its favicon.
+    pair = brand_pair(logo_colours(portfolio.get("logo_files") or []))
+    if pair:
+        brand = {
+            **brand,
+            "accent": pair[0],
+            "accent_text": readable_on_white(pair[0]),
+            "accent2": pair[1] if len(pair) > 1 else None,
+            "palette_from": "logo",
+        }
     _update_project_meta(path, brand=brand)
     return brand
 

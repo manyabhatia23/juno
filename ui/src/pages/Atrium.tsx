@@ -275,7 +275,7 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
               </div>
               <div data-rise className="flex flex-wrap gap-x-5 gap-y-2 text-[14px] text-smoke">
                 <button type="button" onClick={() => setNewCompany(true)} className="hover:text-ink-black hover:underline">
-                  Study another company
+                  Study another company or product
                 </button>
                 <Link to="/sources" className="hover:text-ink-black hover:underline">
                   Add your own files and links
@@ -293,7 +293,7 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
                 className="font-display text-[44px] leading-[1.04] tracking-[-0.01em] text-ink-black md:text-[72px]"
               />
               <p data-rise className="max-w-[600px] text-[20px] leading-[1.4] text-graphite">
-                Name any company. Juno’s team researches the market, builds the customers you can
+                Name any company or product. Juno’s team researches the market, builds the customers you can
                 talk to, drafts the content and tests it, while you get on with your day.
               </p>
               <div data-rise className="flex max-w-[640px] flex-col gap-3 pt-1">

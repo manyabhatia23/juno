@@ -27,6 +27,7 @@ import os
 import re
 import sqlite3
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -34,7 +35,7 @@ from urllib.parse import quote
 import requests
 
 from agora.brand import BrandFetchError, _get
-from agora.images import find_images
+from agora.images import brand_portfolio, find_images, page_image
 from agora.llm.base import LLM
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.concepts import ConceptStore
@@ -78,6 +79,8 @@ _STOP = set(
     small large big new real someone person people brand logo product pov per week day
     planner style uncluttered flat minimal mon tue wed thu fri sat sun monday tuesday
     wednesday thursday friday saturday sunday
+    has had get got gets still just even every everyone everybody nobody anyone something
+    nothing thing things really much many may might must need needs make makes made way
     """.split()
 )
 
@@ -226,6 +229,169 @@ def _overlap(image: dict[str, Any], words: set[str]) -> int:
     return len(words & {w.lower() for w in _WORD_RE.findall(image.get("title") or "")})
 
 
+# Licences that allow commercial use and adding words over the photo.
+_COMMERCIAL_RE = re.compile(r"\bCC0\b|PDM|public domain|CC BY(?:-SA)? |CC BY(?:-SA)?$|pexels", re.I)
+# Bump when the photo rule changes, so stored picks made under an older rule
+# are searched again (unless the user chose or searched the photo themselves).
+PHOTO_RULE = 2
+_BRAND_STOP = {"the", "company", "inc", "corp", "corporation", "group", "plc", "ltd", "co"}
+
+
+def _norm(text: str) -> str:
+    """Lower case, possessives and punctuation removed: "McDonald's" -> "mcdonald"."""
+    return re.sub(r"[^a-z0-9 ]", "", re.sub(r"['’]s\b", "", (text or "").lower()))
+
+
+def brand_words(company: str) -> set[str]:
+    """The distinctive words of a company name, apostrophes dropped but the
+    possessive kept, so "McDonald's" must appear as "mcdonalds" and a person
+    called McDonald does not count."""
+    plain = re.sub(r"[^a-z0-9 ]", "", (company or "").lower().replace("’", "'").replace("'", ""))
+    return {w for w in plain.split() if len(w) > 2 and w not in _BRAND_STOP}
+
+
+def scene_words(concept: dict[str, Any], query: str | None = None, limit: int = 8) -> set[str]:
+    """What the picture should show: the user's words, else what the post says
+    (hook and caption), with the visual direction only when they say too little."""
+    if query:
+        return set(keywords(query, limit))
+    said = keywords(f"{concept.get('hook', '')} {concept.get('caption', '')}", limit)
+    if len(said) < 2:
+        said += keywords(concept.get("visual", ""), limit - len(said))
+    return set(said)
+
+
+def relevance(image: dict[str, Any], brand: set[str], scene: set[str]) -> tuple[bool, int]:
+    """Whether a picture names the brand, and how many scene words it names.
+
+    Reads the title, tags and source page title. A scene word of four letters
+    or more also counts inside a longer word ("burger" in "hamburger").
+    """
+    raw = " ".join(
+        [
+            str(image.get("title") or ""),
+            " ".join(image.get("tags") or []),
+            str(image.get("page_title") or ""),
+        ]
+    )
+    text = _norm(raw)
+    tokens = set(text.split())
+    squeezed = re.sub(r"[^a-z0-9 ]", " ", raw.lower().replace("’", "").replace("'", ""))
+    names_brand = bool(brand) and all(word in squeezed.split() for word in brand)
+    hits = sum(1 for word in scene if word in tokens or (len(word) >= 4 and word in text))
+    return names_brand, hits
+
+
+def _score(
+    image: dict[str, Any], brand: set[str], scene: set[str], min_hits: int = 2
+) -> float | None:
+    """Rank a candidate; None when it shows neither the brand nor the scene.
+
+    ``min_hits`` is how many scene words a picture without the brand must
+    name: two for words taken from the post, one for words someone chose.
+    """
+    names_brand, hits = relevance(image, brand, scene)
+    if image.get("provider") == "product photo":
+        names_brand = True
+    if not names_brand and hits < min_hits:
+        return None
+    score = (3.0 if names_brand else 0.0) + hits
+    if image.get("provider") == "web page":
+        score += 1.0  # the brand's own context: news and campaign coverage
+    if _COMMERCIAL_RE.search(str(image.get("license") or "")):
+        score += 0.5
+    return score
+
+
+def _project_meta(project_dir: Path | None) -> dict[str, Any]:
+    if project_dir is None:
+        return {}
+    try:
+        data = json.loads((Path(project_dir) / "project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+_PORTFOLIOS: dict[str, dict[str, Any]] = {}
+
+
+def _portfolio(company: str, project_dir: Path | None) -> dict[str, Any]:
+    """The company's Wikidata products: from the deck's picture hunt, else looked up once."""
+    stored = (_project_meta(project_dir).get("visuals") or {}).get("portfolio")
+    if stored:
+        return stored
+    if company not in _PORTFOLIOS:
+        _PORTFOLIOS[company] = brand_portfolio(company) if company else {}
+    return _PORTFOLIOS[company]
+
+
+def _page_images(evidence: list[Any], brand: set[str], scene: set[str]) -> list[dict[str, Any]]:
+    """Share images of the evidence pages most about this post, credited to the page."""
+    ranked = []
+    for row in evidence:
+        url = getattr(row, "url", None)
+        if not url or not str(url).startswith("https://"):
+            continue
+        names_brand, hits = relevance(
+            {"title": f"{row.title or ''} {row.text[:400]}"}, brand, scene
+        )
+        if names_brand or hits:
+            ranked.append((hits + (2 if names_brand else 0), row))
+    ranked.sort(key=lambda pair: -pair[0])
+    rows = [row for _, row in ranked[:4]]
+    if not rows:
+        return []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        found = list(pool.map(lambda r: page_image(r.url), rows))
+    out = []
+    for row, image in zip(rows, found, strict=True):
+        if not image:
+            continue
+        host = re.sub(r"^www\.", "", re.sub(r"^https?://", "", row.url).split("/")[0])
+        out.append(
+            {
+                **image,
+                "title": row.title or image.get("title") or host,
+                "page_title": f"{row.title or ''} {row.text[:300]}",
+                "creator": host,
+                "license": f"© {host}, credit the source",
+            }
+        )
+    return out
+
+
+def _product_photos(portfolio: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "url": p["image"],
+            "thumbnail": p["image"],
+            "title": p["name"],
+            "page_title": p.get("description") or "",
+            "creator": "Wikimedia Commons",
+            "license": "See Commons page",
+            "source_url": p.get("source_url") or p["image"],
+            "provider": "product photo",
+        }
+        for p in portfolio.get("products") or []
+        if p.get("image")
+    ]
+
+
+def illustration_for(concept_id: str) -> dict[str, Any]:
+    """The drawn scene, offered as a candidate like any photo."""
+    url = f"/api/posts/{quote(concept_id)}/illustration.png"
+    return {
+        "url": url,
+        "thumbnail": url,
+        "title": "Illustration of the scene",
+        "creator": "Drawn by Nora",
+        "license": "Yours to use",
+        "source_url": url,
+        "provider": "illustration",
+    }
+
+
 def pexels_images(query: str, n: int = _CANDIDATES) -> list[dict[str, Any]]:
     """Modern stock photos from Pexels when ``PEXELS_API_KEY`` is set; else []."""
     key = os.environ.get("PEXELS_API_KEY", "").strip()
@@ -257,34 +423,62 @@ def pexels_images(query: str, n: int = _CANDIDATES) -> list[dict[str, Any]]:
     ]
 
 
-def find_photos(concept: dict[str, Any], company: str, query: str | None = None) -> dict[str, Any]:
-    """Search for candidate photos; returns ``{"query", "candidates"}``.
+def find_photos(
+    concept: dict[str, Any],
+    company: str,
+    query: str | None = None,
+    *,
+    evidence: list[Any] | None = None,
+    project_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Pictures that really show the brand or the scene; returns ``{"query", "candidates"}``.
 
-    Searches are tried in order. Nora's own photo words are used whenever they
-    find anything; a search built in code is used when one of its results names
-    at least half of the searched words in its title, and those results lead,
-    so an off-topic library match never does.
-    Pexels is searched first when a key is set, since its photos are modern.
+    Sources, best first: share images of the evidence pages about this post
+    (credited to the page), the brand's own product photos from Wikidata, open
+    library photos (Openverse) and Pexels when a key is set. A picture is kept
+    only when its title, tags or page name the brand, or name at least two of
+    the scene's words; everything else is dropped, however good it looks.
+    An empty list means the post gets Nora's illustration instead.
     """
-    queries = list(dict.fromkeys(([query] if query else []) + image_queries(concept, company)))
-    fallback: dict[str, Any] | None = None
-    for q in queries:
-        stock = pexels_images(q)
-        if stock:
-            return {"query": q, "candidates": stock[:_CANDIDATES]}
-        found = find_images(q, _CANDIDATES * 2, commercial=True)
-        if not found:
-            continue
-        words = {w.lower() for w in _WORD_RE.findall(q)}
-        need = max(1, (len(words) + 1) // 2)
-        if company and q.startswith(f"{company} "):
-            # A brand search only counts when the photo really shows the brand.
-            need = len(words)
-        ranked = sorted(found, key=lambda f: -_overlap(f, words))
-        if q in (query, company) or _overlap(ranked[0], words) >= need:
-            return {"query": q, "candidates": ranked[:_CANDIDATES]}
-        fallback = fallback or {"query": q, "candidates": ranked[:_CANDIDATES]}
-    return fallback or {"query": query or "", "candidates": []}
+    brand = brand_words(company)
+    scene = scene_words(concept, query)
+    pool: list[dict[str, Any]] = []
+    if evidence:
+        pool += _page_images(evidence, brand, scene)
+    if company:
+        pool += _product_photos(_portfolio(company, project_dir))
+    said = f"{concept.get('hook', '')} {concept.get('caption', '')} {concept.get('visual', '')}"
+    words = keywords(query, 4) if query else [w for w in keywords(said, 12) if w in scene][:4]
+    searches = list(
+        dict.fromkeys(
+            ([f"{company} {w}" for w in words[:3]] + [company] if company else [])
+            + ([query] if query else [" ".join(words[:2])] if words else [])
+        )
+    )
+    for q in searches:
+        if q.strip():
+            pool += find_images(q, _CANDIDATES * 2)
+    if query or words:
+        pool += pexels_images(query or " ".join(words[:3]))
+    scored: dict[str, tuple[float, dict[str, Any]]] = {}
+    for image in pool:
+        url = image.get("url")
+        score = _score(image, brand, scene, 1 if query else 2) if url else None
+        if score is not None and (url not in scored or scored[url][0] < score):
+            scored[url] = (score, image)
+    ranked = [image for _, image in sorted(scored.values(), key=lambda pair: -pair[0])]
+    # Strong: the lead picture shows the moment, not just the brand: it names
+    # the brand and a scene word, or two scene words.
+    strong = False
+    if ranked:
+        names_brand, hits = relevance(ranked[0], brand, scene)
+        names_brand = names_brand or ranked[0].get("provider") == "product photo"
+        strong = (names_brand and hits >= 1) or hits >= 2
+    return {
+        "query": query or " ".join(words[:3]),
+        "candidates": ranked[:_CANDIDATES],
+        "strong": strong,
+    }
 
 
 def view(
@@ -342,11 +536,29 @@ def ensure_post(conn: sqlite3.Connection, project_dir: Path, concept_id: str) ->
     if concept is None:
         raise KeyError(concept_id)
     state = load_media(project_dir).get(concept_id, {})
-    if "candidates" not in state:
-        found = find_photos(concept, _company(conn), state.get("query_hint"))
+    stale = state.get("photo_rule") != PHOTO_RULE and not state.get("picked_by_user")
+    if "candidates" not in state or stale:
         store = EvidenceStore(conn)
-        refs = references_for(concept, store.recent(max(1, store.count())))
-        state = update_state(project_dir, concept_id, {**found, "chosen": 0, "references": refs})
+        evidence = store.recent(max(1, store.count()))
+        found = find_photos(
+            concept,
+            _company(conn),
+            state.get("query_hint"),
+            evidence=evidence,
+            project_dir=project_dir,
+        )
+        drawing = illustration_for(concept_id)
+        strong = found.pop("strong", False)
+        # A picture that only shows the brand, not the moment, loses to the drawing.
+        found["candidates"] = (
+            [*found["candidates"], drawing] if strong else [drawing, *found["candidates"]]
+        )
+        refs = references_for(concept, evidence)
+        state = update_state(
+            project_dir,
+            concept_id,
+            {**found, "chosen": 0, "references": refs, "photo_rule": PHOTO_RULE},
+        )
     persona = PersonaStore(conn).get(concept["persona_id"])
     return view(concept, state, persona.name if persona else None)
 
@@ -359,10 +571,12 @@ def search_photo(
     if not query:
         raise ValueError("type a few words to search for")
     ensure_post(conn, project_dir, concept_id)
-    found = find_photos({}, "", query)
+    found = find_photos({}, _company(conn), query, project_dir=project_dir)
+    found.pop("strong", None)
     if not found["candidates"]:
-        raise ValueError(f"no openly licensed photos found for “{query}”")
-    update_state(project_dir, concept_id, {**found, "chosen": 0})
+        raise ValueError(f"no photos found that show “{query}”")
+    found["candidates"] = [*found["candidates"], illustration_for(concept_id)]
+    update_state(project_dir, concept_id, {**found, "chosen": 0, "picked_by_user": True})
     return ensure_post(conn, project_dir, concept_id)
 
 
@@ -373,7 +587,7 @@ def choose_photo(
     post = ensure_post(conn, project_dir, concept_id)
     if not 0 <= index < len(post["candidates"]):
         raise ValueError("there is no photo with that number")
-    update_state(project_dir, concept_id, {"chosen": index})
+    update_state(project_dir, concept_id, {"chosen": index, "picked_by_user": True})
     return ensure_post(conn, project_dir, concept_id)
 
 
@@ -406,6 +620,30 @@ def _wrap(draw: Any, text: str, font: Any, width: int) -> list[str]:
         else:
             lines.append(word)
     return lines
+
+
+def brand_colours(project_dir: Path) -> tuple[str | None, str | None]:
+    """The company's main and second colour from its stored brand, if known."""
+    brand = _project_meta(project_dir).get("brand") or {}
+    return brand.get("accent"), brand.get("secondary") or brand.get("accent2")
+
+
+def illustration_bytes(conn: sqlite3.Connection, project_dir: Path, concept_id: str) -> bytes:
+    """Nora's drawing of the post's scene, in the brand's colours.
+
+    Raises
+    ------
+    KeyError
+        If there is no such concept.
+    """
+    from agora.illustrate import illustrate
+
+    concept = ConceptStore(conn).get(concept_id)
+    if concept is None:
+        raise KeyError(concept_id)
+    main, second = brand_colours(project_dir)
+    text = f"{concept.get('visual', '')} {concept.get('hook', '')} {concept.get('caption', '')}"
+    return illustrate(text, main, second)
 
 
 def photo_bytes(project_dir: Path, concept_id: str, url: str) -> bytes | None:
@@ -453,6 +691,8 @@ def compose_png(post: dict[str, Any], photo: bytes | None, brand_hex: str = "#1d
         draw.text((80, y), line, font=font, fill="white")
         y += 86
     image = post.get("image") or {}
+    if image.get("provider") == "illustration":
+        image = {}
     credit = " · ".join(
         part
         for part in (
@@ -474,7 +714,7 @@ def caption_text(post: dict[str, Any]) -> str:
     tags = " ".join(f"#{t}" for t in post["hashtags"] if f"#{t}" not in post["caption"])
     image = post.get("image") or {}
     credit = ""
-    if image:
+    if image and image.get("provider") != "illustration":
         bits = [image.get("creator") and f"by {image['creator']}", image.get("license")]
         credit = "\n\nPhoto " + ", ".join(b for b in bits if b) + f": {image.get('source_url')}"
     return f"{post['hook']}\n\n{post['caption']}" + (f"\n\n{tags}" if tags else "") + credit + "\n"
@@ -547,8 +787,10 @@ def revise_posts(
         changes: dict[str, Any] = {"revisions": revisions}
         query = " ".join(str(raw.get("image_query") or "").split()[:6])
         if query and query.lower() != (state.get("query") or "").lower():
-            found = find_photos({}, "", query)
+            found = find_photos({}, company, query, project_dir=project_dir)
+            found.pop("strong", None)
             if found["candidates"]:
+                found["candidates"] = [*found["candidates"], illustration_for(raw["id"])]
                 changes.update(found, chosen=0)
         update_state(project_dir, raw["id"], changes)
         changed.append(raw["id"])

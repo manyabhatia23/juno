@@ -375,62 +375,150 @@ function Cleo({ detail }: { detail: boolean }) {
   );
 }
 
-// The Agora looks like the person who asked for her: fair skin, long straight
-// black hair, red lips.
-const AGORA_SKIN: Skin = { base: '#f6e0cf', shade: '#e8c5ad', lip: '#b3303c', blush: '#f0a094' };
+// The Agora is drawn after someone real: fair, warm skin; thick, very fluffy
+// black hair parted in the middle and falling to both sides; thick brows,
+// long lashes, a cute round button nose, rosy red lips and a big warm smile.
+const AGORA_SKIN: Skin = { base: '#f5dcc7', shade: '#e6bea3', lip: '#c8323f', blush: '#f0857e' };
+const AGORA_HAIR = '#1a1311';
+const AGORA_SHEEN = '#4a3328';
 
-function Agora({ detail }: { detail: boolean }) {
-  const hair = '#141016';
-  const sheen = '#3a3340';
+// Soft clouds of hair: (x, y, r) circles that together make the volume.
+const HAIR_CLOUD: Array<[number, number, number]> = [
+  // Crown and top.
+  [100, 46, 26], [80, 50, 22], [120, 50, 22], [66, 62, 20], [134, 62, 20],
+  // Sides by the temples and cheeks.
+  [60, 80, 19], [140, 80, 19], [57, 100, 19], [143, 100, 19],
+  // Falling past the jaw to the shoulders, widest at the bottom.
+  [58, 120, 20], [142, 120, 20], [56, 140, 21], [144, 140, 21],
+  [60, 160, 21], [140, 160, 21], [66, 176, 18], [134, 176, 18],
+];
+
+function AgoraFace({ detail }: { detail: boolean }) {
+  const skin = AGORA_SKIN;
   return (
     <g>
-      {/* The crowd she speaks for: faint figures and speech marks in the disc. */}
-      <g opacity="0.16" fill={NAVY}>
+      <path d="M89 108 L88 136 Q100 141 112 136 L111 108 Z" fill={skin.base} />
+      <path d="M89 110 Q100 122 111 110 L111 118 Q100 128 89 118 Z" fill={skin.shade} />
+      {/* A soft, slightly round face. */}
+      <path d="M74 82 Q73 104 86 115 Q100 123 114 115 Q127 104 126 82 Q125 53 100 52 Q75 53 74 82 Z" fill={skin.base} />
+      <path d="M113 56 Q126 64 126 82 Q127 104 114 115 Q107 120 101 121 Q118 104 118 82 Q118 64 113 56 Z" fill={skin.shade} opacity="0.4" />
+      {/* Rosy cheeks, lifted by the smile. */}
+      <ellipse cx="84.5" cy="99.5" rx="6.6" ry="3.8" fill={skin.blush} opacity="0.2" />
+      <ellipse cx="115.5" cy="99.5" rx="6.6" ry="3.8" fill={skin.blush} opacity="0.17" />
+      {/* Thick, softly arched brows. */}
+      <path d="M78.5 77.5 Q85 70.5 94.5 73.8 Q95.2 76.4 93.8 76.6 Q86 74.6 80 78.8 Z" fill={AGORA_HAIR} />
+      <path d="M121.5 77.5 Q115 70.5 105.5 73.8 Q104.8 76.4 106.2 76.6 Q114 74.6 120 78.8 Z" fill={AGORA_HAIR} />
+      <AgoraEye cx={87.5} side={-1} detail={detail} />
+      <AgoraEye cx={112.5} side={1} detail={detail} />
+      {/* A cute button nose: a short bridge and a round tip. */}
+      <path d="M101.5 88 Q103 94 102.6 97.5" stroke={skin.shade} strokeWidth="1.3" fill="none" strokeLinecap="round" />
+      <ellipse cx="100" cy="100" rx="5" ry="3.9" fill={skin.shade} opacity="0.45" />
+      <ellipse cx="99.2" cy="98.9" rx="2.2" ry="1.6" fill="#fff4ea" opacity="0.35" />
+      <path d="M95.4 101.6 Q97 103.4 98.6 102.4 M101.4 102.4 Q103 103.4 104.6 101.6" stroke="#b98a72" strokeWidth="1" fill="none" strokeLinecap="round" />
+      {/* A big, warm smile: rosy red lips parted over a row of teeth. */}
+      <path d="M91 107.6 Q95.5 105.4 100 106.4 Q104.5 105.4 109 107.6 Q105.6 116.4 100 116.6 Q94.4 116.4 91 107.6 Z" fill={skin.lip} />
+      <path d="M92.8 108.4 Q100 107.4 107.2 108.4 Q104.6 111.4 100 111.6 Q95.4 111.4 92.8 108.4 Z" fill="#fffaf5" />
+      <path d="M91 107.6 Q95.5 105.4 100 106.4 Q104.5 105.4 109 107.6" stroke="#9a2633" strokeWidth="0.8" fill="none" strokeLinecap="round" />
+      <path d="M96.4 114.4 Q100 115.4 103.6 114.4" stroke="#f3a2a6" strokeWidth="1" fill="none" strokeLinecap="round" opacity="0.8" />
+      {/* Smile creases at the corners. */}
+      <path d="M89.4 106.2 Q89.8 108.4 91.2 109.2 M110.6 106.2 Q110.2 108.4 108.8 109.2" stroke={skin.shade} strokeWidth="0.8" fill="none" strokeLinecap="round" />
+    </g>
+  );
+}
+
+/** A smiling eye: lifted lower lid, a dark iris and long lashes. */
+function AgoraEye({ cx, side, detail }: { cx: number; side: -1 | 1; detail: boolean }) {
+  const cy = 86.5;
+  return (
+    <g>
+      <path d={`M${cx - 7} ${cy} Q${cx} ${cy - 5.6} ${cx + 7} ${cy} Q${cx} ${cy + 2.6} ${cx - 7} ${cy} Z`} fill="#fbf8f3" />
+      <circle cx={cx} cy={cy - 0.8} r="3.6" fill="#2f2019" />
+      <circle cx={cx} cy={cy - 0.8} r="1.8" fill="#120c0a" />
+      <circle cx={cx + 1.3} cy={cy - 2.1} r="1" fill="#ffffff" />
+      {/* Heavy upper lid line. */}
+      <path d={`M${cx - 7.6} ${cy + 0.4} Q${cx} ${cy - 6.8} ${cx + 7.8} ${cy - 0.2}`} stroke="#1a1311" strokeWidth={detail ? 2.1 : 2.6} fill="none" strokeLinecap="round" />
+      {/* Lashes, longest at the outer corner. */}
+      <path
+        d={`M${cx + side * 7.4} ${cy - 0.6} q${side * 2.6} -0.6 ${side * 3.8} -3.2 M${cx + side * 5.4} ${cy - 3.4} q${side * 1.8} -0.8 ${side * 2.4} -3`}
+        stroke="#1a1311"
+        strokeWidth={detail ? 1 : 1.4}
+        fill="none"
+        strokeLinecap="round"
+      />
+      {/* The smile lifts the lower lid. */}
+      <path d={`M${cx - 5.6} ${cy + 2.4} Q${cx} ${cy + 0.4} ${cx + 5.6} ${cy + 2.4}`} stroke="#b98a72" strokeWidth="0.8" fill="none" strokeLinecap="round" />
+    </g>
+  );
+}
+
+function Agora({ detail }: { detail: boolean }) {
+  return (
+    <g>
+      {/* The crowd she speaks for: faint figures in the disc. */}
+      <g opacity="0.14" fill={NAVY}>
         {[
-          [30, 74, 1],
-          [52, 58, 0.8],
-          [158, 60, 0.85],
-          [176, 84, 1],
+          [24, 70, 1],
+          [44, 40, 0.8],
+          [160, 36, 0.8],
+          [180, 70, 1],
         ].map(([x, y, s]) => (
           <g key={x} transform={`translate(${x} ${y}) scale(${s})`}>
             <circle cx="0" cy="-10" r="7" />
             <path d="M-13 16 Q-12 0 0 0 Q12 0 13 16 Z" />
           </g>
         ))}
-        {detail ? (
-          <text x="38" y="36" fontSize="26" fontFamily="Georgia, serif">
-            “
-          </text>
-        ) : null}
-        {detail ? (
-          <text x="150" y="40" fontSize="26" fontFamily="Georgia, serif">
-            ”
-          </text>
-        ) : null}
       </g>
-      {/* Long, straight black hair falling behind the shoulders. */}
-      <path d="M72 74 Q66 56 82 49 Q100 43 118 49 Q134 56 128 74 Q134 112 136 168 L114 170 Q118 130 116 100 L84 100 Q82 130 86 170 L64 168 Q66 112 72 74 Z" fill={hair} />
+      {/* The volume of her hair, behind everything. */}
+      <g fill={AGORA_HAIR}>
+        {HAIR_CLOUD.map(([x, y, r]) => (
+          <circle key={`${x}-${y}`} cx={x} cy={y} r={r} />
+        ))}
+        <path d="M44 120 Q46 70 100 34 Q154 70 156 120 L158 186 L42 186 Z" />
+      </g>
+      {detail ? (
+        <g stroke={AGORA_SHEEN} strokeWidth="1.6" fill="none" strokeLinecap="round" opacity="0.85">
+          {/* Waves catching the light. */}
+          <path d="M52 92 Q46 110 54 128 Q60 142 52 160" />
+          <path d="M148 92 Q154 110 146 128 Q140 142 148 160" />
+          <path d="M62 66 Q54 80 58 96" />
+          <path d="M138 66 Q146 80 142 96" />
+        </g>
+      ) : null}
       <Chiton fill="#efe8da" shade="#d6c8ad" detail={detail}>
-        {/* A deep red himation over one shoulder. */}
-        <path d="M22 210 Q24 162 70 144 Q96 150 128 206 L22 210 Z" fill="#8e2f3a" />
-        <path d="M70 144 Q96 150 128 206 L114 208 Q90 162 64 150 Z" fill="#6f2230" opacity="0.7" />
+        {/* A deep rose himation over one shoulder. */}
+        <path d="M22 210 Q24 162 70 144 Q96 150 128 206 L22 210 Z" fill="#a33a4a" />
+        <path d="M70 144 Q96 150 128 206 L114 208 Q90 162 64 150 Z" fill="#7f2a3a" opacity="0.7" />
       </Chiton>
-      {/* Hair over the front of the shoulders, on her left. */}
-      <path d="M118 104 Q124 130 122 168 L134 166 Q136 128 128 96 Z" fill={hair} />
-      {/* An open hand, raised in welcome. */}
-      <g transform="translate(-30 -20)">
-        <path d="M150 236 Q150 184 155 162" stroke="#8e2f3a" strokeWidth="16" strokeLinecap="round" fill="none" />
+      {/* Hair falling over the front of both shoulders. */}
+      <g fill={AGORA_HAIR}>
+        <path d="M74 100 Q62 128 66 168 Q70 184 82 190 Q76 160 84 120 Z" />
+        <path d="M126 100 Q138 128 134 168 Q130 184 118 190 Q124 160 116 120 Z" />
+        <circle cx="70" cy="176" r="11" />
+        <circle cx="130" cy="176" r="11" />
+      </g>
+      {/* An open hand, raised in welcome, inside the frame. */}
+      <g transform="translate(-34 -26)">
+        <path d="M150 236 Q150 184 155 162" stroke="#a33a4a" strokeWidth="16" strokeLinecap="round" fill="none" />
         <path d="M148 166 Q146 150 150 140 L154 140 L155 150 L157 136 L161 136 L161 150 L164 138 L168 139 L166 152 L170 146 L173 148 Q170 162 162 170 Q154 172 148 166 Z" fill={AGORA_SKIN.base} stroke={AGORA_SKIN.shade} strokeWidth="0.8" />
       </g>
-      <Face skin={AGORA_SKIN} iris="#2a1f1a" brow="#141016" detail={detail} smile={0.6} gaze={0.2} />
-      {/* Front of the hair: a side part, sweeping across the brow. */}
-      <path d="M74 92 Q69 60 88 50 Q120 47 127 90 Q121 70 107 63 Q97 59 89 56 Q81 66 77 82 Z" fill={hair} />
+      <AgoraFace detail={detail} />
+      {/* The middle parting and the two curtains of hair framing her face. */}
+      <g fill={AGORA_HAIR}>
+        {/* Each side sweeps from the parting over the temple and down past the cheek. */}
+        <path d="M100 50 Q90 52 84.5 60 Q78.5 68 77 81 Q75.5 94 77 108 L62 108 Q60 72 72 54 Q84 41 100 42 Z" />
+        <path d="M100 50 Q110 52 115.5 60 Q121.5 68 123 81 Q124.5 94 123 108 L138 108 Q140 72 128 54 Q116 41 100 42 Z" />
+        <path d="M100 47 Q91 50 85 57 Q79 64 77 74 Q83 62 91 57 Q96 54 100 54 Z" />
+        <path d="M100 47 Q109 50 115 57 Q121 64 123 74 Q117 62 109 57 Q104 54 100 54 Z" />
+      </g>
       {detail ? (
-        <path d="M92 52 Q110 52 120 68 M87 55 Q80 62 77 74" stroke={sheen} strokeWidth="1.4" fill="none" strokeLinecap="round" />
+        <g stroke={AGORA_SHEEN} strokeWidth="1.1" fill="none" strokeLinecap="round" opacity="0.9">
+          <path d="M96 46 Q86 50 80 62 Q76 72 76 84" />
+          <path d="M104 46 Q114 50 120 62 Q124 72 124 84" />
+        </g>
       ) : null}
       {/* Small gold studs. */}
-      <circle cx="72.5" cy="99" r="2" fill={GOLD} />
-      <circle cx="127.5" cy="99" r="2" fill={GOLD} />
+      <circle cx="73" cy="100" r="2" fill={GOLD} />
+      <circle cx="127" cy="100" r="2" fill={GOLD} />
     </g>
   );
 }

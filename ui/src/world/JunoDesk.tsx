@@ -43,8 +43,8 @@ export function CompanySearch({ dark = false }: { dark?: boolean }) {
         <input
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="Name any company or brand"
-          aria-label="Company or brand to research"
+          placeholder="Name a company or a product (e.g. Big Mac)"
+          aria-label="Company or product to research"
           maxLength={120}
           className={cn(
             'min-w-0 flex-1 bg-transparent py-2 text-[20px] italic outline-none',

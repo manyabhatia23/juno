@@ -52,6 +52,60 @@ export interface Revision {
   posts: Post[];
 }
 
+export interface SourcedItem {
+  url: string;
+  summary: string | null;
+  date?: string | null;
+  brand?: string | null;
+  likes?: number | null;
+  comments?: number | null;
+  exclusivity?: string | null;
+}
+
+/** Engagement rate over the last 12 posts; null rate when there is no post data. */
+export interface Engagement {
+  rate: number | null;
+  posts: number;
+  below_floor?: boolean;
+  reason?: string;
+  formula: string | null;
+}
+
+/** What a web search found about a creator; every listed item links to its page. */
+export interface CreatorDossier {
+  checked_at: string;
+  sources_checked: number;
+  sources: { title: string; url: string }[];
+  confirmed_by_search: boolean;
+  what_they_do: string | null;
+  video_format: string | null;
+  location?: string | null;
+  platforms?: string[];
+  engagement?: Engagement;
+  posts_per_week?: number | null;
+  audience: string | null;
+  followers: { count: number; url: string } | null;
+  recent_posts: SourcedItem[];
+  campaigns: SourcedItem[];
+  competitors_checked: string[];
+  competitor_work: SourcedItem[];
+  competitor_status: 'worked_with_competitor' | 'none_found';
+}
+
+/** Estimated reach per post, worked out in code from the follower count. */
+export interface CreatorReach {
+  followers: number;
+  tier: string;
+  /** Industry benchmark for one Instagram post at this tier, e.g. "$5K–20K". */
+  cost_per_post: string | null;
+  cost_basis: string;
+  reach_rate: number;
+  estimated_reach: number;
+  formula: string;
+  basis: string;
+  source_url: string | null;
+}
+
 export interface Creator {
   handle: string;
   name: string;
@@ -61,7 +115,11 @@ export interface Creator {
   photo: boolean;
   why: string;
   evidence_id: string | null;
+  /** False until Instagram's profile card or a web search confirms the handle. */
   verified: boolean;
+  verified_by?: string | null;
+  dossier?: CreatorDossier;
+  reach?: CreatorReach | null;
 }
 
 /** A collab idea with the real creators Nora suggested and Instagram confirmed. */
@@ -152,5 +210,22 @@ export function useRevisePosts(): UseMutationResult<
       void client.invalidateQueries({ queryKey: postKeys.all });
       void client.invalidateQueries({ queryKey: keys.concepts });
     },
+  });
+}
+
+/** Research one creator on the web (uses AI credits); updates the saved ideas. */
+export function useCreatorDossier(): UseMutationResult<
+  Creator,
+  Error,
+  { ideaId: string; handle: string }
+> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ideaId, handle }) =>
+      call<Creator>(
+        `/collabs/${encodeURIComponent(ideaId)}/creators/${encodeURIComponent(handle)}/dossier`,
+        {},
+      ),
+    onSuccess: () => void client.invalidateQueries({ queryKey: keys.collabs }),
   });
 }

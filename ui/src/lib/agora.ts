@@ -13,6 +13,8 @@ export interface PersonaSource {
   url: string | null;
   source_type: string;
   tier: string;
+  /** A short, paper-style label: "Form 8-K, McDonald's Corp, 2026 (sec.gov)". */
+  citation?: string;
 }
 
 export interface ReworkResult {
@@ -42,6 +44,34 @@ export function usePersonaSources(id: string | undefined): UseQueryResult<Person
   return useQuery({
     queryKey: ['persona-sources', id],
     queryFn: () => call<PersonaSource[]>(`/personas/${encodeURIComponent(id ?? '')}/sources`),
+    enabled: Boolean(id),
+    staleTime: 60_000,
+  });
+}
+
+// A persona laid out as a poster (GET /api/personas/{id}/poster); sections the
+// profile has nothing for are empty or null.
+export interface PersonaPosterData {
+  name: string;
+  nickname: string | null;
+  bio: string;
+  demographics: { label: string; value: string }[];
+  quote: string | null;
+  motivations: { bold: string; rest: string }[];
+  frustrations: { bold: string; rest: string }[];
+  opinion: { title: string; text: string } | null;
+  decision: { label: string; value: string }[];
+  platforms: string[];
+  follows: string[];
+  media: string[];
+  brands: string[];
+  hobbies: string[];
+}
+
+export function usePersonaPoster(id: string | undefined): UseQueryResult<PersonaPosterData> {
+  return useQuery({
+    queryKey: ['persona-poster', id],
+    queryFn: () => call<PersonaPosterData>(`/personas/${encodeURIComponent(id ?? '')}/poster`),
     enabled: Boolean(id),
     staleTime: 60_000,
   });
