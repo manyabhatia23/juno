@@ -173,8 +173,27 @@ def own_pages(creator: dict[str, Any]) -> list[str]:
         if _OWN_PAGE_RE.search(url) or own_site:
             found.append(url)
     if handle:
+        found.append(f"https://linktr.ee/{handle}")
         found.append(f"https://www.youtube.com/@{handle}")
-    return list(dict.fromkeys(found))[:5]
+    return list(dict.fromkeys(found))[:6]
+
+
+def _own_page_image(url: str) -> dict[str, Any] | None:
+    """A page's share image and title, reading the whole page (YouTube puts
+    its og:image far down a 2 MB document)."""
+    from agora.brand import BrandFetchError, _get
+    from agora.images import share_image
+
+    try:
+        page = _get(url)
+    except (BrandFetchError, requests.RequestException):
+        return None
+    text = page.text[:4_000_000]
+    image = share_image(text, page.url)
+    title = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
+    if not image:
+        return None
+    return {"url": image, "title": html.unescape(title.group(1)).strip() if title else ""}
 
 
 def find_own_photo(
@@ -187,7 +206,7 @@ def find_own_photo(
     the page the photo came from, or None.
     """
     if fetch_page is None:
-        from agora.images import page_image as fetch_page
+        fetch_page = _own_page_image
     clean = clean_handle(creator.get("handle") or "")
     if clean is None:
         return None

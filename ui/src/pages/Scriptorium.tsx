@@ -82,9 +82,9 @@ function AskNora() {
         <Eyebrow>Ask Nora</Eyebrow>
       </div>
       <p className="text-[17px] text-graphite">
-        Nora reads your evidence for phrases customers actually used, then writes finished
-        Instagram posts aimed at one person, each with a real, openly licensed photo from the web.
-        Each run uses AI credits and takes a minute or two.
+        Nora reads your evidence for phrases customers actually used, then writes post ideas aimed
+        at one person, each drawn as a sketch of the scene. Add your own picture to any idea and it’s
+        ready to post. Each run uses a little AI credit and takes a minute or two.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <PillButton variant="ghost" disabled={job.busy} onClick={() => job.start(['language', 'build'])}>
@@ -107,7 +107,7 @@ function AskNora() {
           disabled={job.busy || !chosen}
           onClick={() => job.start(['concepts', 'generate', '--persona', chosen, '-n', '3'])}
         >
-          Write 3 posts
+          Write 3 ideas
         </PillButton>
       </div>
       {job.busy ? <p className="text-[15px] italic text-smoke">Nora is writing…</p> : null}
@@ -120,6 +120,30 @@ function AskNora() {
         </pre>
       ) : null}
     </Card>
+  );
+}
+
+/** Nothing gathered yet: a nudge and the one button that fills the bank. */
+function EmptyBank() {
+  const job = useNoraJob();
+  return (
+    <div className="flex max-w-[720px] flex-col items-start gap-3 rounded-[14px] border border-dashed border-ink-black/20 bg-paper-white px-6 py-5">
+      <p className="text-[19px] leading-[1.4] text-ink-black">
+        Nora’s quill is ready. Say the word and she’ll pull your customers’ best lines straight from
+        the evidence, word for word.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <PillButton variant="primary" disabled={job.busy} onClick={() => job.start(['language', 'build'])}>
+          {job.busy ? 'Gathering…' : 'Gather their words'}
+        </PillButton>
+        <span className="text-[13px] text-smoke">Uses a little AI credit.</span>
+      </div>
+      {job.status === 'failed' || job.error ? (
+        <pre className="max-h-40 w-full overflow-auto rounded-[12px] bg-ash-mist p-3 text-[12px] whitespace-pre-wrap">
+          {job.error ?? job.tail}
+        </pre>
+      ) : null}
+    </div>
   );
 }
 
@@ -188,12 +212,10 @@ export default function Scriptorium() {
           <Skeleton className="h-40 w-full" radius={22} />
         ) : languageQ.error ? (
           <ErrorState message="The language bank could not be loaded." onRetry={() => void languageQ.refetch()} />
+        ) : phrases.length === 0 ? (
+          <EmptyBank />
         ) : shown.length === 0 ? (
-          <p className="text-[17px] italic text-smoke">
-            {phrases.length
-              ? 'No phrases match these filters.'
-              : 'No phrases yet. Ask Nora to gather them from your evidence.'}
-          </p>
+          <p className="text-[17px] italic text-smoke">No phrases match these filters.</p>
         ) : (
           <div className="columns-1 gap-5 md:columns-2 lg:columns-3 [&>*]:mb-5 [&>*]:break-inside-avoid">
             {(allPhrases ? shown : shown.slice(0, 9)).map((phrase, i) => (
@@ -216,11 +238,11 @@ export default function Scriptorium() {
 
       <section className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <Eyebrow>Posts</Eyebrow>
-          <PageTitle as="h2">Ready for the feed</PageTitle>
+          <Eyebrow>Ideas</Eyebrow>
+          <PageTitle as="h2">Ideas for the feed</PageTitle>
           <p className="max-w-[640px] text-[17px] text-graphite">
-            Finished posts, each aimed at one persona. Open one to download it, swap the photo, see
-            related posts from your research, or tell Nora what to change.
+            Each idea is sketched so you can see it. Found a picture you like? Open the idea, add it,
+            and Nora makes it ready to post. You can also tell her what to change.
           </p>
         </div>
         {conceptsQ.isLoading ? (
@@ -228,7 +250,7 @@ export default function Scriptorium() {
         ) : conceptsQ.error ? (
           <ErrorState message="Concepts could not be loaded." onRetry={() => void conceptsQ.refetch()} />
         ) : concepts.length === 0 ? (
-          <p className="text-[17px] italic text-smoke">No posts yet. Pick a persona above and ask Nora.</p>
+          <p className="text-[17px] italic text-smoke">No ideas yet. Pick a persona above and ask Nora.</p>
         ) : (
           <div className="flex flex-col gap-5">
             <PostGrid concepts={concepts} brand={brand} phrases={byId} />
@@ -251,8 +273,8 @@ export default function Scriptorium() {
           <Eyebrow>Influencer collabs</Eyebrow>
           <PageTitle as="h2">Creators to work with</PageTitle>
           <p className="max-w-[640px] text-[17px] text-graphite">
-            Real creators who already reach your personas, checked on Instagram, and what you could
-            make together.
+            The kinds of creators worth working with, the top three in each, and a budget split
+            across tiers. Open a creator for the full picture.
           </p>
         </div>
         <Collabs />

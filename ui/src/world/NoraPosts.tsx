@@ -1,8 +1,9 @@
-// Nora's posts as an Instagram profile: a grid of finished posts, each a real
-// picture that shows the brand or the scene (a credited photo from the web, or
-// Nora's drawing of the scene when no photo fits) with the hook over it,
-// and a viewer with the caption and hashtags, related posts from the research,
-// downloads, a different-photo search, and a box to tell Nora what to change.
+// Nora's ideas: each one drawn as an engraved plate of its scene in the
+// brand's colours (the same line art as the room backdrops), with the hook,
+// the caption, who it is for and the format. A viewer adds the caption and
+// hashtags, related posts from the research, downloads, "use your own image"
+// (upload or paste a link, then it is ready to post) and a box to tell Nora
+// what to change.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -24,13 +25,12 @@ import {
   Footprints,
   GalleryHorizontal,
   Hand,
-  Image as ImageIcon,
   Lamp,
+  Link2,
   ListChecks,
   Loader2,
   type LucideIcon,
   Plug,
-  Search,
   Send,
   Shirt,
   Smartphone,
@@ -38,19 +38,23 @@ import {
   Sun,
   Table2,
   Type,
+  Upload,
   X,
 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import type { Concept, LanguagePhrase } from '../lib/api';
 import {
   postUrls,
-  useChoosePhoto,
-  usePost,
+  useClearOwnImage,
+  useOwnImageLink,
+  useOwnImageUpload,
+  usePosts,
   useRevisePosts,
-  useSearchPhoto,
   type Post,
-  type PostPhoto,
 } from '../lib/nora';
+import { useBrand, useStatus } from '../lib/queries';
+import { categoryOf, type Category } from './personaItems';
+import { IdeaArt } from './IdeaArt';
 
 // ------------------------------------------------------------------ text
 
@@ -102,16 +106,6 @@ function handleOf(brand: string): string {
   return brand.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'brand';
 }
 
-function initials(name: string | null): string {
-  if (!name) return '?';
-  return name
-    .split(/\s+/)
-    .map((part) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-
 const FORMAT_ICON: Record<string, LucideIcon> = {
   reel: Clapperboard,
   carousel: GalleryHorizontal,
@@ -155,95 +149,115 @@ function Avatar({ brand, size = 32 }: { brand: string; size?: number }) {
   );
 }
 
-function credit(photo: PostPhoto): string {
-  if (photo.provider === 'illustration') return 'Drawn by Nora from the post’s scene, yours to use';
-  return [photo.creator && `Photo: ${photo.creator}`, photo.license, photo.provider]
-    .filter(Boolean)
-    .join(' · ');
+// ------------------------------------------------------------------ art
+
+/** The words that decide the drawing: what the idea shows and says. */
+function sceneText(post: Pick<Post, 'visual' | 'hook' | 'caption'>): string {
+  return `${post.visual} ${post.hook} ${post.caption}`;
 }
 
-// ----------------------------------------------------------------- photo
-
-/** The post's photo with its hook over it, as it would be published. */
-function PostImage({ post, large = false }: { post: Post | undefined; large?: boolean }) {
-  // Thumbnail first on the grid, the full photo in the viewer; on a load error
-  // try the other one before giving up.
-  const [failures, setFailures] = useState(0);
-  const photo = post?.image ?? null;
-  useEffect(() => setFailures(0), [photo?.url]);
-  const order = photo
-    ? (large ? [photo.url, photo.thumbnail] : [photo.thumbnail, photo.url]).filter(Boolean)
-    : [];
-  const src = (order[failures] as string | undefined) ?? null;
-  const broken = Boolean(photo) && !src;
+/** The idea's picture: the user's own image when they gave one, else Nora's plate. */
+function IdeaPicture({
+  post,
+  colours,
+  large = false,
+  svgRef,
+}: {
+  post: Post;
+  colours: Colours;
+  large?: boolean;
+  svgRef?: (el: SVGSVGElement | null) => void;
+}) {
   return (
-    <div className="relative aspect-[4/5] w-full overflow-hidden bg-ink-black">
-      {src && !broken ? (
-        <img
-          src={src}
-          alt={photo?.title || ''}
-          onError={() => setFailures((n) => n + 1)}
-          className="absolute inset-0 h-full w-full object-cover"
-          loading="lazy"
-        />
+    <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#f7f1e3]">
+      {post.own_image ? (
+        <img src={post.own_image.url} alt="Your picture" className="absolute inset-0 h-full w-full object-cover" />
       ) : (
-        <span className="absolute inset-0 flex items-center justify-center text-paper-white/50">
-          {post && !post.searched ? (
-            <Loader2 size={20} className="animate-spin" aria-label="Finding a photo" />
-          ) : (
-            <ImageIcon size={22} aria-hidden="true" />
-          )}
+        <span ref={(el) => svgRef?.(el?.querySelector('svg') ?? null)} className="absolute inset-0">
+          <IdeaArt text={sceneText(post)} brand={colours.main} second={colours.second} category={colours.category} className="h-full w-full" title={post.hook} />
         </span>
       )}
-      <span className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-[rgba(8,12,20,0.85)] to-transparent" />
-      {post ? (
-        <span
-          className={cn(
-            'absolute inset-x-0 bottom-0 p-4 font-semibold leading-[1.15] text-white',
-            large ? 'p-7 text-[30px]' : 'text-[15px] md:text-[18px]',
-          )}
-        >
-          {post.hook}
-        </span>
-      ) : null}
+      <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[rgba(20,14,8,0.88)] to-transparent" />
+      <span
+        className={cn(
+          'absolute inset-x-0 bottom-0 font-semibold leading-[1.15] text-white [overflow-wrap:anywhere]',
+          large ? 'p-7 text-[28px]' : 'p-4 text-[15px] md:text-[17px]',
+        )}
+      >
+        {post.hook}
+      </span>
     </div>
   );
 }
 
-// ----------------------------------------------------------------- tiles
-
-function Tile({ concept, onOpen }: { concept: Concept; onOpen: () => void }) {
-  const post = usePost(concept.id).data;
-  const Icon = FORMAT_ICON[concept.format];
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      data-post-tile
-      aria-label={`Open post: ${post?.hook ?? concept.hook}`}
-      className="group relative w-full overflow-hidden text-left focus-visible:z-10"
-    >
-      <PostImage post={post ?? { ...placeholder(concept) }} />
-      {Icon ? (
-        <Icon size={18} className="absolute top-3 right-3 text-white drop-shadow" aria-hidden="true" />
-      ) : null}
-      <span
-        className="absolute top-3 left-3 flex h-7 w-7 items-center justify-center rounded-full bg-paper-white/90 text-[11px] font-semibold text-ink-black"
-        title={concept.persona_name ? `Made for ${concept.persona_name}` : undefined}
-      >
-        {initials(concept.persona_name)}
-      </span>
-      {post?.revisions ? (
-        <span className="absolute top-3 left-12 rounded-full bg-paper-white/90 px-2 py-0.5 text-[11px] font-medium text-ink-black">
-          Revised
-        </span>
-      ) : null}
-      <span className="absolute inset-0 bg-ink-black/0 transition-colors group-hover:bg-ink-black/15" />
-    </button>
-  );
+interface Colours {
+  main: string | null;
+  second: string | null;
+  /** What the brand sells, so the drawings show its world (burgers, a Dyson…). */
+  category: Category;
 }
 
-/** A post-shaped stand-in while the real one loads. */
+function useColours(): Colours {
+  const brand = useBrand().data;
+  const company = useStatus().data?.company ?? '';
+  return {
+    main: brand?.accent ?? null,
+    second: brand?.accent2 ?? null,
+    category: categoryOf(company, `${brand?.name ?? ''} ${company}`),
+  };
+}
+
+/** Draw the plate and the hook into a 1080×1350 PNG in the browser. */
+async function downloadPlate(svg: SVGSVGElement, post: Post, handle: string): Promise<void> {
+  const markup = new XMLSerializer().serializeToString(svg);
+  const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('could not draw the picture'));
+      image.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(image, 0, 0, 1080, 1350);
+    const shade = ctx.createLinearGradient(0, 700, 0, 1350);
+    shade.addColorStop(0, 'rgba(20,14,8,0)');
+    shade.addColorStop(1, 'rgba(20,14,8,0.9)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 700, 1080, 650);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 66px "Helvetica Neue", Arial, sans-serif';
+    const words = post.hook.split(/\s+/);
+    const lines: string[] = [];
+    for (const word of words) {
+      const trial = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+      if (lines.length && ctx.measureText(trial).width <= 920) lines[lines.length - 1] = trial;
+      else lines.push(word);
+    }
+    const shown = lines.slice(0, 5);
+    shown.forEach((line, i) => ctx.fillText(line, 80, 1350 - 120 - (shown.length - 1 - i) * 80));
+    ctx.font = '500 30px "Helvetica Neue", Arial, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillText(`@${handle}`, 80, 1310);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${post.hook.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'idea'}.png`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// ----------------------------------------------------------------- cards
+
+/** A post-shaped stand-in from the concept, before the post list arrives. */
 function placeholder(concept: Concept): Post {
   return {
     id: concept.id,
@@ -264,8 +278,48 @@ function placeholder(concept: Concept): Post {
     searches: [],
     revisions: 0,
     nora_note: null,
+    own_image: null,
     created_at: concept.created_at,
   };
+}
+
+function firstSentence(text: string): string {
+  const one = text.replace(/#\w+/g, '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0] ?? '';
+  return one.length > 130 ? `${one.slice(0, 127).trimEnd()}…` : one;
+}
+
+function IdeaCard({ post, colours, onOpen }: { post: Post; colours: Colours; onOpen: () => void }) {
+  const Icon = FORMAT_ICON[post.format];
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      data-post-tile
+      aria-label={`Open idea: ${post.hook}`}
+      className="group flex min-w-0 flex-col overflow-hidden rounded-[14px] bg-paper-white text-left shadow-hairline transition-shadow hover:shadow-glow"
+    >
+      <div className="relative">
+        <IdeaPicture post={post} colours={colours} />
+        <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-paper-white/90 px-2.5 py-1 text-[12px] font-semibold text-ink-black">
+          {Icon ? <Icon size={13} aria-hidden="true" /> : null}
+          {FORMAT_LABEL[post.format] ?? 'Single post'}
+        </span>
+        {post.own_image ? (
+          <span className="absolute top-3 right-3 rounded-full bg-paper-white/90 px-2.5 py-1 text-[12px] font-semibold text-ink-black">
+            Ready to post
+          </span>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-col gap-1.5 p-4">
+        <p className="line-clamp-2 text-[14px] leading-[1.4] text-graphite [overflow-wrap:anywhere]">{firstSentence(post.caption)}</p>
+        {post.persona_name ? (
+          <span className="text-[13px] text-smoke">
+            For <span className="font-medium text-ink-black">{post.persona_name}</span>
+          </span>
+        ) : null}
+      </div>
+    </button>
+  );
 }
 
 interface PostGridProps {
@@ -274,41 +328,28 @@ interface PostGridProps {
   phrases: Map<string, LanguagePhrase>;
 }
 
-/** The profile header, persona filter chips, and the grid of posts. */
+/** Nora's ideas: an engraved picture of each, who it is for, and a viewer. */
 export function PostGrid({ concepts, brand, phrases }: PostGridProps) {
+  const listed = usePosts().data;
+  const colours = useColours();
+  const byId = useMemo(() => new Map((listed ?? []).map((p) => [p.id, p])), [listed]);
+  const posts = concepts.map((c) => byId.get(c.id) ?? placeholder(c));
   const [persona, setPersona] = useState<string>('all');
   const [open, setOpen] = useState<number | null>(null);
   const people = useMemo(() => {
     const seen = new Map<string, string>();
-    concepts.forEach((c) => {
-      if (c.persona_name && !seen.has(c.persona_id)) seen.set(c.persona_id, c.persona_name);
+    posts.forEach((p) => {
+      if (p.persona_name && !seen.has(p.persona_id)) seen.set(p.persona_id, p.persona_name);
     });
     return [...seen.entries()];
-  }, [concepts]);
-  const shown = persona === 'all' ? concepts : concepts.filter((c) => c.persona_id === persona);
+  }, [posts]);
+  const shown = persona === 'all' ? posts : posts.filter((p) => p.persona_id === persona);
 
   return (
     <div className="force-light flex flex-col gap-5">
-      <header className="flex w-full max-w-[880px] flex-wrap items-center gap-5 rounded-[14px] bg-paper-white p-5 shadow-hairline">
-        <Avatar brand={brand} size={64} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[20px] font-semibold text-ink-black">{handleOf(brand)}</span>
-          <span className="text-[15px] text-graphite">
-            <strong className="text-ink-black">{concepts.length}</strong>{' '}
-            {concepts.length === 1 ? 'post' : 'posts'} ·{' '}
-            <strong className="text-ink-black">{people.length}</strong>{' '}
-            {people.length === 1 ? 'persona' : 'personas'}
-          </span>
-          <span className="text-[15px] italic text-smoke">
-            Drafted by Nora. Pictures show the brand or the scene, credited to their source, or
-            Nora draws the scene when no photo fits. Ready to download.
-          </span>
-        </div>
-      </header>
-
       {people.length > 1 ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by persona">
-          {[['all', 'All'] as [string, string], ...people].map(([id, name]) => (
+          {[['all', 'Everyone'] as [string, string], ...people].map(([id, name]) => (
             <button
               key={id}
               type="button"
@@ -316,90 +357,89 @@ export function PostGrid({ concepts, brand, phrases }: PostGridProps) {
               onClick={() => setPersona(id)}
               className={cn(
                 'rounded-full px-4 py-1.5 text-[14px] transition-colors',
-                persona === id
-                  ? 'bg-ink-black text-paper-white'
-                  : 'bg-paper-white text-graphite shadow-hairline hover:text-ink-black',
+                persona === id ? 'bg-ink-black text-paper-white' : 'bg-paper-white text-graphite shadow-hairline hover:text-ink-black',
               )}
             >
-              {id === 'all' ? `All ${concepts.length}` : name.split(' ')[0]}
+              {id === 'all' ? `Everyone (${posts.length})` : name.split(' ')[0]}
             </button>
           ))}
         </div>
       ) : null}
 
-      <div className="grid w-full max-w-[880px] grid-cols-2 gap-1 overflow-hidden rounded-[18px] md:grid-cols-3">
-        {shown.map((concept) => (
-          <Tile key={concept.id} concept={concept} onOpen={() => setOpen(concepts.indexOf(concept))} />
+      <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map((post) => (
+          <IdeaCard key={post.id} post={post} colours={colours} onOpen={() => setOpen(posts.indexOf(post))} />
         ))}
       </div>
 
-      {open !== null && concepts[open] ? (
-        <PostViewer
-          concepts={concepts}
-          index={open}
-          onIndex={setOpen}
-          onClose={() => setOpen(null)}
-          brand={brand}
-          phrases={phrases}
-        />
+      {open !== null && posts[open] ? (
+        <PostViewer posts={posts} index={open} onIndex={setOpen} onClose={() => setOpen(null)} brand={brand} phrases={phrases} colours={colours} />
       ) : null}
     </div>
   );
 }
 
-// ---------------------------------------------------------- photo picker
+// ------------------------------------------------------------ own image
 
-function PhotoPicker({ post }: { post: Post }) {
-  const choose = useChoosePhoto(post.id);
-  const search = useSearchPhoto(post.id);
-  const [query, setQuery] = useState('');
+/** "Found a picture you like?": upload it or paste its link to make the post. */
+function OwnImage({ post }: { post: Post }) {
+  const upload = useOwnImageUpload(post.id);
+  const link = useOwnImageLink(post.id);
+  const clear = useClearOwnImage(post.id);
+  const input = useRef<HTMLInputElement>(null);
+  const [url, setUrl] = useState('');
+  const busy = upload.isPending || link.isPending || clear.isPending;
+  const error = upload.error?.message ?? link.error?.message ?? null;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (query.trim()) search.mutate(query.trim());
+    if (url.trim()) link.mutate(url.trim(), { onSuccess: () => setUrl('') });
   }
   return (
-    <div className="flex flex-col gap-2 bg-ink-black px-3 py-3">
-      {post.candidates.length > 1 ? (
-        <div className="flex gap-1.5 overflow-x-auto" role="group" aria-label="Other photos">
-          {post.candidates.map((photo, i) => (
-            <button
-              key={`${photo.url}-${i}`}
-              type="button"
-              onClick={() => choose.mutate(i)}
-              aria-pressed={post.chosen === i}
-              title={photo.title}
-              className={cn(
-                'relative h-14 w-11 shrink-0 overflow-hidden rounded-[4px] opacity-70 hover:opacity-100',
-                post.chosen === i && 'opacity-100 ring-2 ring-white',
-              )}
-            >
-              <img src={photo.thumbnail ?? photo.url} alt="" className="h-full w-full object-cover" loading="lazy" />
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <form onSubmit={submit} className="flex items-center gap-2 rounded-[8px] bg-white/10 px-2.5 py-1.5">
-        <Search size={13} className="text-white/60" aria-hidden="true" />
+    <div className="flex flex-col gap-2 bg-ink-black px-4 py-3 text-white">
+      <span className="text-[13px] leading-[1.4] text-white/85">
+        {post.own_image
+          ? 'Using your picture. The download is ready to post.'
+          : 'Found a picture you like? Upload it and I’ll make it ready to post.'}
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          disabled={busy}
+          className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-semibold text-ink-black disabled:opacity-50"
+        >
+          {upload.isPending ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} aria-hidden="true" />}
+          {post.own_image ? 'Use a different picture' : 'Use your own image'}
+        </button>
+        {post.own_image ? (
+          <button type="button" onClick={() => clear.mutate()} disabled={busy} className="text-[13px] text-white/75 underline hover:text-white">
+            Back to Nora’s drawing
+          </button>
+        ) : null}
         <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={post.image_query ? `Searched “${post.image_query}”. Try other words` : 'Find a different photo'}
-          aria-label="Search for a different photo"
+          ref={input}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) upload.mutate(file);
+            event.target.value = '';
+          }}
+        />
+      </div>
+      <form onSubmit={submit} className="flex items-center gap-2 rounded-[8px] bg-white/10 px-2.5 py-1.5">
+        <Link2 size={13} className="text-white/60" aria-hidden="true" />
+        <input
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          placeholder="Or paste an image link"
+          aria-label="Image link"
           className="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/50"
         />
-        {search.isPending ? <Loader2 size={13} className="animate-spin text-white" /> : null}
+        {link.isPending ? <Loader2 size={13} className="animate-spin" /> : null}
       </form>
-      {search.error ? <span className="text-[12px] text-white/80">{search.error.message}</span> : null}
-      {post.image ? (
-        <a
-          href={post.image.source_url}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-[11px] text-white/70 hover:text-white"
-        >
-          {credit(post.image) || 'Photo source'} <ExternalLink size={10} aria-hidden="true" />
-        </a>
-      ) : null}
+      {error ? <span className="text-[12px] text-white/80">{error}</span> : null}
     </div>
   );
 }
@@ -490,29 +530,30 @@ export function NoraFeedback({ ids, compact = false }: { ids?: string[]; compact
 // ----------------------------------------------------------------- viewer
 
 interface PostViewerProps {
-  concepts: Concept[];
+  posts: Post[];
   index: number;
   onIndex: (index: number) => void;
   onClose: () => void;
   brand: string;
   phrases: Map<string, LanguagePhrase>;
+  colours: Colours;
 }
 
-/** One post at a time: the photo, then caption, references, downloads and Nora. */
-function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostViewerProps) {
+/** One idea at a time: the picture, then caption, downloads, references and Nora. */
+function PostViewer({ posts, index, onIndex, onClose, brand, phrases, colours }: PostViewerProps) {
   const navigate = useNavigate();
   const dialog = useRef<HTMLDivElement>(null);
-  const concept = concepts[index];
-  const post = usePost(concept.id).data ?? placeholder(concept);
+  const post = posts[index];
+  const svg = useRef<SVGSVGElement | null>(null);
   const used = post.phrase_ids.map((id) => phrases.get(id)).filter(Boolean) as LanguagePhrase[];
   const { beats, notes } = useMemo(() => shotsOf(post.visual), [post.visual]);
   const [shots, setShots] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  useEffect(() => setShots(false), [concept.id]);
+  useEffect(() => setShots(false), [post.id]);
 
-  const prev = useCallback(() => onIndex((index - 1 + concepts.length) % concepts.length), [concepts.length, index, onIndex]);
-  const next = useCallback(() => onIndex((index + 1) % concepts.length), [concepts.length, index, onIndex]);
+  const prev = useCallback(() => onIndex((index - 1 + posts.length) % posts.length), [posts.length, index, onIndex]);
+  const next = useCallback(() => onIndex((index + 1) % posts.length), [posts.length, index, onIndex]);
 
   // Esc closes, arrows move between posts (outside text boxes), Tab stays inside.
   useEffect(() => {
@@ -597,9 +638,9 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
         data-post-viewer
         className="force-light flex max-h-full w-full max-w-[980px] flex-col overflow-y-auto rounded-[18px] bg-paper-white shadow-2xl md:flex-row md:overflow-hidden"
       >
-        <div className="flex flex-col bg-ink-black md:w-[48%] md:overflow-y-auto">
-          <PostImage post={post} large />
-          <PhotoPicker post={post} />
+        <div className="flex flex-col bg-ink-black md:w-[46%] md:overflow-y-auto">
+          <IdeaPicture post={post} colours={colours} large svgRef={(el) => (svg.current = el)} />
+          <OwnImage post={post} />
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
@@ -608,7 +649,7 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
             <div className="flex min-w-0 flex-1 flex-col leading-tight">
               <span className="text-[15px] font-semibold text-ink-black">{handleOf(brand)}</span>
               <span className="text-[13px] text-smoke">
-                {FORMAT_LABEL[post.format] ?? 'Post'} · draft, not yet posted
+                {FORMAT_LABEL[post.format] ?? 'Single post'} · an idea, not yet posted
                 {post.revisions ? ` · revised ${post.revisions}×` : ''}
               </span>
             </div>
@@ -643,12 +684,26 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
             ) : null}
 
             <div className="flex flex-wrap gap-2">
-              <a
-                href={postUrls.png(post.id)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-ink-black px-4 py-2 text-[13px] font-semibold text-paper-white hover:opacity-90"
-              >
-                <Download size={14} aria-hidden="true" /> Download image
-              </a>
+              {post.own_image ? (
+                <a
+                  href={postUrls.png(post.id)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-ink-black px-4 py-2 text-[13px] font-semibold text-paper-white hover:opacity-90"
+                >
+                  <Download size={14} aria-hidden="true" /> Download post
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (svg.current) {
+                      void downloadPlate(svg.current, post, handleOf(brand)).catch(() => setToast('Download did not work in this browser'));
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-ink-black px-4 py-2 text-[13px] font-semibold text-paper-white hover:opacity-90"
+                >
+                  <Download size={14} aria-hidden="true" /> Download drawing
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void copy()}
@@ -775,7 +830,7 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
           <div className="border-t border-ink-black/10 px-4 py-3">
             <NoraFeedback key={post.id} ids={[post.id]} compact />
             <span className="mt-1 block text-[12px] text-smoke">
-              {index + 1} of {concepts.length} · use ← → to browse
+              {index + 1} of {posts.length} · use ← → to browse
             </span>
           </div>
         </div>

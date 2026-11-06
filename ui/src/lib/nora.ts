@@ -43,6 +43,8 @@ export interface Post {
   searches: { label: string; url: string }[];
   revisions: number;
   nora_note: string | null;
+  /** The user's own picture for this post, when they gave one. */
+  own_image: { url: string; source: string | null } | null;
   created_at: string;
 }
 
@@ -120,10 +122,22 @@ export interface Creator {
   verified_by?: string | null;
   dossier?: CreatorDossier;
   reach?: CreatorReach | null;
+  /** Nano, micro, mid, macro or mega, as Nora placed them. */
+  tier?: string | null;
+  /** The creator's own page the photo came from. */
+  photo_from?: string | null;
 }
 
 /** A collab idea with the real creators Nora suggested and Instagram confirmed. */
-export type CollabWithCreators = CollabIdea & { creators?: Creator[] };
+export type CollabWithCreators = CollabIdea & {
+  creators?: Creator[];
+  /** Short coined name for the niche ("DIY dads"). */
+  niche?: string;
+  summary?: string;
+  relevance?: string;
+  resonance?: string;
+  tier_job?: string;
+};
 
 export const postUrls = {
   png: (id: string) => `${BASE}/posts/${encodeURIComponent(id)}/download.png`,
@@ -226,6 +240,95 @@ export function useCreatorDossier(): UseMutationResult<
         `/collabs/${encodeURIComponent(ideaId)}/creators/${encodeURIComponent(handle)}/dossier`,
         {},
       ),
+    onSuccess: () => void client.invalidateQueries({ queryKey: keys.collabs }),
+  });
+}
+
+async function send<T>(path: string, init: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { ...init, headers: { Accept: 'application/json', ...(init.headers ?? {}) } });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const data = (await res.json()) as { detail?: string };
+      if (typeof data.detail === 'string') detail = data.detail;
+    } catch {
+      // Non-JSON error body; keep statusText.
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return (await res.json()) as T;
+}
+
+/** Use your own picture for a post (a file from your computer). */
+export function useOwnImageUpload(id: string): UseMutationResult<Post, Error, File> {
+  const store = useStorePost();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append('file', file);
+      return send<Post>(`/posts/${encodeURIComponent(id)}/own-image`, { method: 'POST', body: form });
+    },
+    onSuccess: store,
+  });
+}
+
+/** Use a picture from a public image link. */
+export function useOwnImageLink(id: string): UseMutationResult<Post, Error, string> {
+  const store = useStorePost();
+  return useMutation({
+    mutationFn: (url: string) => call<Post>(`/posts/${encodeURIComponent(id)}/own-image-url`, { url }),
+    onSuccess: store,
+  });
+}
+
+/** Drop the user's picture and go back to Nora's drawing. */
+export function useClearOwnImage(id: string): UseMutationResult<Post, Error, void> {
+  const store = useStorePost();
+  return useMutation({
+    mutationFn: () => send<Post>(`/posts/${encodeURIComponent(id)}/own-image`, { method: 'DELETE' }),
+    onSuccess: store,
+  });
+}
+
+// --------------------------------------------------------------- budget plan
+
+export interface PlanLine {
+  line: string;
+  tier: string | null;
+  count: number | null;
+  math: string;
+  cost: number;
+  cost_label: string;
+  job: string | null;
+}
+
+export interface CollabPlan {
+  budget: number | null;
+  default: boolean;
+  lines: PlanLine[];
+  creator_fees: number;
+  total: number;
+  total_label: string;
+  reach: number;
+  reach_note: string;
+  tiers: { tier: string; range: string; band: string; job: string }[];
+  note: string;
+}
+
+/** The tiered creator roster and its cost (worked out in code, free). */
+export function useCollabPlan(budget: number | null): UseQueryResult<CollabPlan> {
+  return useQuery({
+    queryKey: ['collabs', 'plan', budget],
+    queryFn: () => call<CollabPlan>(`/collabs/plan${budget ? `?budget=${budget}` : ''}`),
+    staleTime: Infinity,
+  });
+}
+
+/** Look for creators' photos on their own public pages (free, no model). */
+export function useCreatorPhotos(): UseMutationResult<unknown, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => call<unknown>('/collabs/photos', {}),
     onSuccess: () => void client.invalidateQueries({ queryKey: keys.collabs }),
   });
 }
