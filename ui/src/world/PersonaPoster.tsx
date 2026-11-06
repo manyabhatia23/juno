@@ -4,7 +4,7 @@
 // their media and favourite brands. Built only from the profile (see
 // pipeline/persona_poster.py); an empty section is left out, never filled in.
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Facebook,
   Globe,
@@ -84,6 +84,8 @@ export function PersonaPoster({
   compact?: boolean;
 }) {
   const { data } = usePersonaPoster(personaId);
+  // The side panel opens short (who they are, in their words); the rest is a click away.
+  const [open, setOpen] = useState(!compact);
   if (!data) return null;
   const known = data.demographics.filter((d) => d.value !== '—').length;
   return (
@@ -101,6 +103,21 @@ export function PersonaPoster({
         </div>
       </header>
       {summary}
+      {compact && data.quote ? (
+        <blockquote className="font-display text-[17px] leading-[1.35] text-ink-black italic">“{data.quote}”</blockquote>
+      ) : null}
+      {compact ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((now) => !now)}
+          className="inline-flex w-fit items-center gap-1 text-[13px] font-medium text-signal-blue hover:underline"
+        >
+          {open ? 'Show less' : 'Full profile: income, goals, media, sources'}
+        </button>
+      ) : null}
+      {!open ? null : (
+      <>
       {compact && data.bio ? <p className="text-[13.5px] leading-[1.45] text-graphite">{data.bio}</p> : null}
 
       {known ? (
@@ -121,7 +138,7 @@ export function PersonaPoster({
         </dl>
       ) : null}
 
-      {data.quote ? (
+      {data.quote && !compact ? (
         <blockquote className="rounded-[10px] bg-paper-white px-4 py-3 text-center text-[14px] italic leading-[1.45] text-graphite ring-1 ring-black/10">
           “{data.quote}”
         </blockquote>
@@ -199,6 +216,8 @@ export function PersonaPoster({
       </div>
 
       <PersonaSources personaId={personaId} />
+      </>
+      )}
     </article>
   );
 }

@@ -1,7 +1,7 @@
 // Nora's creators, laid out the way the team's own influencer pitch is: each
 // niche has a short name, why it matters (Relevance) and why people would
-// believe it (Resonance), then the top three creators in it as small cards.
-// A card opens the full detail, where "Research this creator" builds a
+// believe it (Resonance), then the top three creators in it as boxes with their
+// pictures, flowing like the rooms on the home page. A box opens the full detail, where "Research this creator" builds a
 // dossier from a web search (every item linked). Tier tabs filter the roster,
 // and a budget planner splits money across tiers, each with its job.
 
@@ -20,6 +20,7 @@ import {
   type SourcedItem,
 } from '../lib/nora';
 import { useCollabs, useDraftCollabs } from '../lib/queries';
+import { useCorridor } from './motion';
 
 const CITE_RE = /\s*\[E:\s*([A-Za-z0-9_]+)\]/g;
 const EM_DASH_RE = /\s*[—―]\s*/g;
@@ -50,9 +51,7 @@ function tierOf(creator: Creator, idea: CollabWithCreators): string | null {
 }
 
 function nicheName(idea: CollabWithCreators): string {
-  const name = plain(idea.niche || idea.archetype);
-  const words = name.split(/\s+/);
-  return words.length > 5 ? `${words.slice(0, 4).join(' ')}…` : name;
+  return plain(idea.niche || idea.archetype);
 }
 
 function host(url: string): string {
@@ -242,68 +241,84 @@ function CreatorDetail({ creator, idea, onClose }: { creator: Creator; idea: Col
 
 // ------------------------------------------------------------------ cards
 
-function CreatorCard({ creator, idea, onOpen }: { creator: Creator; idea: CollabWithCreators; onOpen: () => void }) {
+/** The first sentence of a longer thought, whole. */
+function firstSentence(text: string): string {
+  return text.split(/(?<=[.!?])\s/)[0] ?? text;
+}
+
+function BigPhoto({ creator }: { creator: Creator }) {
+  const [broken, setBroken] = useState(false);
+  if (!creator.photo || broken) {
+    return (
+      <span className="flex h-full w-full items-center justify-center bg-ash-mist font-display text-[64px] text-smoke" aria-hidden="true">
+        {plain(creator.name).charAt(0)}
+      </span>
+    );
+  }
+  const src = postUrls.creatorPhoto(creator.handle);
+  // The whole picture shows; a soft blur of it fills the rest of the box.
+  return (
+    <span className="relative block h-full w-full overflow-hidden bg-ash-mist">
+      <img src={src} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-xl" />
+      <img
+        src={src}
+        alt=""
+        onError={() => setBroken(true)}
+        className="relative h-full w-full object-contain transition-transform duration-700 group-hover:scale-105"
+      />
+    </span>
+  );
+}
+
+/** A creator's box: their picture across the top, who they are and why them. */
+function CreatorBox({ creator, idea, onOpen }: { creator: Creator; idea: CollabWithCreators; onOpen: () => void }) {
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="flex min-w-0 flex-col items-start gap-2 rounded-[12px] border border-ink-black/10 bg-paper-white p-3.5 text-left transition-colors hover:border-ink-black/30 [overflow-wrap:anywhere]"
+      className="group flex min-w-0 flex-col overflow-hidden rounded-[16px] bg-paper-white text-left shadow-glow transition-transform duration-300 hover:-translate-y-1 [overflow-wrap:anywhere]"
     >
-      <div className="flex w-full items-center gap-3">
-        <CreatorPhoto creator={creator} size={48} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[15px] font-semibold text-ink-black">{plain(creator.name)}</span>
-          <span className="truncate text-[13px] text-smoke">@{creator.handle}</span>
-        </div>
-      </div>
-      <TierBadge tier={tierOf(creator, idea)} />
-      <span className="line-clamp-2 text-[13px] leading-[1.4] text-graphite">{plain(creator.why)}</span>
-      {creator.dossier?.competitor_status === 'worked_with_competitor' ? (
-        <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#8a2a1c]">
-          <AlertTriangle size={12} aria-hidden="true" /> Competitor deal
+      <span className="block h-52 w-full shrink-0 overflow-hidden">
+        <BigPhoto creator={creator} />
+      </span>
+      <span className="flex flex-1 flex-col gap-2 p-5">
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-display text-[22px] leading-[1.15] text-ink-black">{plain(creator.name)}</span>
+          <TierBadge tier={tierOf(creator, idea)} />
         </span>
-      ) : null}
+        <span className="text-[13px] text-smoke">@{creator.handle}</span>
+        <span className="text-[15px] leading-[1.4] text-graphite">{firstSentence(plain(creator.why))}</span>
+        {creator.dossier?.competitor_status === 'worked_with_competitor' ? (
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#8a2a1c]">
+            <AlertTriangle size={12} aria-hidden="true" /> Competitor deal
+          </span>
+        ) : null}
+      </span>
     </button>
   );
 }
 
-function NicheCard({ idea, tier, onOpen }: { idea: CollabWithCreators; tier: string; onOpen: (c: Creator) => void }) {
-  const creators = (idea.creators ?? []).filter((c) => tier === 'all' || tierOf(c, idea) === tier).slice(0, 3);
+/** A niche's opening box: its name, why it matters and who it reaches. */
+function NicheBox({ idea, count }: { idea: CollabWithCreators; count: number }) {
   const summary = plain(idea.summary) || plain(idea.why).split(/(?<=[.!?])\s/).slice(0, 2).join(' ');
   return (
-    <article className="flex min-w-0 flex-col gap-4 rounded-[14px] bg-paper-white p-5 shadow-hairline [overflow-wrap:anywhere]">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="font-display text-[24px] leading-[1.15] text-ink-black">{nicheName(idea)}</h3>
-        <span className="flex flex-wrap gap-1.5 text-[12px]">
-          {idea.platform ? <span className="rounded-[6px] bg-ink-black/5 px-2 py-0.5 font-medium text-graphite">{idea.platform}</span> : null}
-          {idea.tier_job ? <span className="rounded-[6px] bg-ink-black/5 px-2 py-0.5 font-medium text-graphite">Job: {plain(idea.tier_job)}</span> : null}
-        </span>
-      </div>
-      {summary ? <p className="text-[15px] leading-[1.5] text-graphite">{summary}</p> : null}
-      {idea.relevance || idea.resonance ? (
-        <dl className="grid grid-cols-1 gap-2 rounded-[10px] bg-ash-mist/70 px-4 py-3 text-[13px] sm:grid-cols-2">
-          {idea.relevance ? (
-            <div>
-              <dt className="font-semibold text-ink-black">Relevance</dt>
-              <dd className="text-graphite">{plain(idea.relevance)}</dd>
-            </div>
-          ) : null}
-          {idea.resonance ? (
-            <div>
-              <dt className="font-semibold text-ink-black">Resonance</dt>
-              <dd className="text-graphite">{plain(idea.resonance)}</dd>
-            </div>
-          ) : null}
-        </dl>
-      ) : null}
+    <article className="flex min-w-0 flex-col gap-3 rounded-[16px] p-6 shadow-glow [overflow-wrap:anywhere]" style={{ background: '#14233c', color: '#ffffff' }}>
+      <span className="text-[13px] font-medium opacity-70">
+        {[idea.platform, count ? plural(count) : 'No named creators yet'].filter(Boolean).join(' · ')}
+      </span>
+      <h3 className="font-display text-[26px] leading-[1.12]" style={{ color: '#ffffff' }}>{nicheName(idea)}</h3>
+      {summary ? <p className="text-[15px] leading-[1.45] opacity-85">{summary}</p> : null}
+      {idea.tier_job ? <p className="text-[14px] leading-[1.4] opacity-85"><span className="font-semibold">Their job: </span>{plain(idea.tier_job)}</p> : null}
+      {idea.relevance ? <p className="text-[14px] leading-[1.4] opacity-85"><span className="font-semibold">Relevance: </span>{plain(idea.relevance)}</p> : null}
+      {idea.resonance ? <p className="text-[14px] leading-[1.4] opacity-85"><span className="font-semibold">Resonance: </span>{plain(idea.resonance)}</p> : null}
       {idea.persona_names.length ? (
-        <p className="flex flex-wrap items-center gap-1 text-[13px] text-graphite">
-          <Users size={13} className="text-smoke" aria-hidden="true" />
+        <p className="mt-auto flex flex-wrap items-center gap-1 pt-1 text-[13px] opacity-85">
+          <Users size={13} aria-hidden="true" />
           Reaches{' '}
           {idea.persona_names.map((name, i) => (
             <span key={name}>
               {idea.persona_ids[i] ? (
-                <Link to={`/personas/${idea.persona_ids[i]}`} className="font-medium text-signal-blue hover:underline">
+                <Link to={`/personas/${idea.persona_ids[i]}`} className="font-medium underline underline-offset-2">
                   {name.split(' ')[0]}
                 </Link>
               ) : (
@@ -314,19 +329,39 @@ function NicheCard({ idea, tier, onOpen }: { idea: CollabWithCreators; tier: str
           ))}
         </p>
       ) : null}
-      {creators.length ? (
-        <div className="flex flex-col gap-2">
-          <span className="text-[12px] font-semibold text-smoke">Top creators in this niche</span>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {creators.map((c) => (
-              <CreatorCard key={c.handle} creator={c} idea={idea} onOpen={() => onOpen(c)} />
-            ))}
-          </div>
-        </div>
-      ) : (
-        <p className="text-[13px] italic text-smoke">{tier === 'all' ? 'No named creators yet.' : 'No creators at this tier in this niche.'}</p>
-      )}
     </article>
+  );
+}
+
+function plural(count: number): string {
+  return `${count} ${count === 1 ? 'creator' : 'creators'}`;
+}
+
+/**
+ * Every niche and its creators as one line of boxes, flowing the way the rooms
+ * do on the home page: scrolling down slides them sideways on a wide screen,
+ * and they stack by niche on phones and narrow windows.
+ */
+function CreatorCorridor({ ideas, tier, onOpen }: { ideas: CollabWithCreators[]; tier: string; onOpen: (creator: Creator, idea: CollabWithCreators) => void }) {
+  const corridor = useCorridor(`${tier}:${ideas.length}`, 2.5);
+  const shown = ideas
+    .map((idea) => ({ idea, creators: (idea.creators ?? []).filter((c) => tier === 'all' || tierOf(c, idea) === tier).slice(0, 3) }))
+    .filter(({ creators }) => tier === 'all' || creators.length);
+  if (!shown.length) return <p className="text-[14px] italic text-smoke">No creators at this tier yet.</p>;
+  return (
+    <div data-no-reveal>
+      <section ref={corridor.section} className="overflow-hidden py-2">
+        <div
+          ref={corridor.track}
+          className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 data-[corridor]:flex data-[corridor]:overflow-visible data-[corridor]:[&>*]:w-[340px] data-[corridor]:[&>*]:shrink-0 data-[corridor]:[&>article]:w-[400px]"
+        >
+          {shown.flatMap(({ idea, creators }) => [
+            <NicheBox key={idea.id} idea={idea} count={creators.length} />,
+            ...creators.map((c) => <CreatorBox key={`${idea.id}-${c.handle}`} creator={c} idea={idea} onOpen={() => onOpen(c, idea)} />),
+          ])}
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -488,11 +523,7 @@ export function Collabs() {
               Nano 1K to 10K followers, micro 10K to 100K, mid 100K to 500K, macro 500K and up.
             </p>
           </div>
-          <div className="flex flex-col gap-5">
-            {ideas.map((idea) => (
-              <NicheCard key={idea.id} idea={idea} tier={tier} onOpen={(creator) => setOpen({ creator, idea })} />
-            ))}
-          </div>
+          <CreatorCorridor ideas={ideas} tier={tier} onOpen={(creator, idea) => setOpen({ creator, idea })} />
         </>
       )}
 

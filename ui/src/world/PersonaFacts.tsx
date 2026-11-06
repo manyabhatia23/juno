@@ -2,6 +2,7 @@
 // them off, taken straight from their profile. Short whole items only; a long
 // one is skipped rather than cut off.
 
+import { Fragment } from 'react';
 import { cn } from '../lib/cn';
 
 function short(value: unknown, limit = 2, longest = 44): string[] {
@@ -25,12 +26,16 @@ export function PersonaFacts({ profile, className }: { profile: Record<string, u
   const rows = personaFacts(profile);
   if (!rows.length) return null;
   return (
-    <dl className={cn('flex flex-col gap-1 text-[13px] leading-[1.35]', className)}>
+    <dl className={cn('grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px] leading-[1.35]', className)}>
       {rows.map((row) => (
-        <div key={row.label} className="flex gap-1.5">
-          <dt className="shrink-0 font-semibold text-ink-black">{row.label}:</dt>
-          <dd className="min-w-0 text-graphite">{row.items.join(' · ')}</dd>
-        </div>
+        <Fragment key={row.label}>
+          <dt className="font-semibold text-ink-black">{row.label}</dt>
+          <dd className="flex min-w-0 flex-col gap-0.5 text-graphite">
+            {row.items.map((item) => (
+              <span key={item}>{item}</span>
+            ))}
+          </dd>
+        </Fragment>
       ))}
     </dl>
   );

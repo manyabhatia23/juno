@@ -174,10 +174,10 @@ function IdeaPicture({
         <img src={post.own_image.url} alt="Your picture" className="absolute inset-0 h-full w-full object-cover" />
       ) : (
         <span ref={(el) => svgRef?.(el?.querySelector('svg') ?? null)} className="absolute inset-0">
-          <IdeaArt text={sceneText(post)} brand={colours.main} second={colours.second} category={colours.category} className="h-full w-full" title={post.hook} />
+          <IdeaArt text={sceneText(post)} brand={colours.main} second={colours.second} category={colours.category} className="h-full w-full" title={post.hook} hook={post.hook} caption={post.caption} />
         </span>
       )}
-      <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[rgba(20,14,8,0.88)] to-transparent" />
+      <span className="absolute inset-x-0 bottom-0 h-[38%] bg-gradient-to-t from-[rgba(20,14,8,0.92)] via-[rgba(20,14,8,0.72)] to-transparent" />
       <span
         className={cn(
           'absolute inset-x-0 bottom-0 font-semibold leading-[1.15] text-white [overflow-wrap:anywhere]',

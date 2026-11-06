@@ -268,7 +268,8 @@ export default function Scriptorium() {
         ) : null}
       </section>
 
-      <section className="flex flex-col gap-6">
+      {/* Not animated in: a pinned corridor can't sit inside a transformed parent. */}
+      <section data-no-reveal className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
           <Eyebrow>Influencer collabs</Eyebrow>
           <PageTitle as="h2">Creators to work with</PageTitle>

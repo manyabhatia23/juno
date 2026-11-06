@@ -217,3 +217,39 @@ export function Parallax({ children, speed = 0.2, className }: { children: React
     </div>
   );
 }
+
+// On wide screens with a mouse, a row of boxes (the rooms, the creators) lines up as a corridor that slides
+// sideways while the section is held in place. Phones, tablets and reduced
+// motion get the plain grid: sideways scrolling is awkward there.
+export function useCorridor(refresh?: unknown, screens = 1) {
+  const section = useRef<HTMLElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = section.current;
+    const row = track.current;
+    if (!el || !row) return undefined;
+    const mm = gsap.matchMedia();
+    mm.add(`${MOTION_OK} and (min-width: 1100px) and (pointer: fine)`, () => {
+      row.dataset.corridor = '';
+      const distance = () => Math.max(0, row.scrollWidth - row.clientWidth);
+      gsap.to(row, {
+        x: () => -distance(),
+        ease: 'none',
+        scrollTrigger: {
+          trigger: el,
+          start: 'top top+=70',
+          // Short hold: about one screen of scrolling crosses the corridor.
+          end: () => `+=${Math.min(distance(), window.innerHeight * screens)}`,
+          pin: true,
+          scrub: 0.8,
+          invalidateOnRefresh: true,
+        },
+      });
+      return () => {
+        delete row.dataset.corridor;
+      };
+    });
+    return () => mm.revert();
+  }, [refresh, screens]);
+  return { section, track };
+}

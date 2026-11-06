@@ -30,6 +30,11 @@ below. Ground every concept in the brief and in what this persona cares about.
 - Do not use em dashes.
 - Voice: plain, casual and human, like a real person posting, not a brand template. Short lines someone could copy and paste. No em dashes anywhere. Avoid tidy three-part lists, neat parallel phrasing, closing one-liners and marketing jargon. Check the research for what the brand already did (campaigns, taglines, menu items) and never repeat it; build on it instead.
 
+- The visual is drawn exactly as you describe it, so name what is literally in
+  the picture (the objects, the people, the place). When the hook has beats,
+  give each beat its own object: "Packed lunch Monday" means a lunchbox on a
+  Monday card.
+
 ## Output format
 
 Return one JSON object: {"concepts": [ ... {{n}} objects ... ]}, each with:

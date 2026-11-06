@@ -1,6 +1,9 @@
-"""Find real pictures on the web: openly licensed photos and pages' own images.
+"""Find real pictures on the web: the brand's own site, licensed photos, pages' images.
 
-Two sources, neither needing an API key and neither calling a model:
+Three sources, none needing an API key and none calling a model:
+
+- :func:`official_range` reads the company's own website for its product lines
+  and product pictures. Slides use only these for products and the cover.
 
 - :func:`find_images` searches Openverse (openly licensed images, mostly
   Wikimedia Commons and Flickr) and returns each picture with its creator,
@@ -15,10 +18,13 @@ nothing was found.
 
 from __future__ import annotations
 
+import gzip
 import html
 import re
+from datetime import UTC, datetime
+from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import quote, unquote, urljoin
+from urllib.parse import quote, unquote, urljoin, urlparse
 
 import requests
 
@@ -441,12 +447,232 @@ def competitor_logos(names: list[str]) -> dict[str, str]:
     return logos
 
 
-def hunt_brand_images(
-    company: str, evidence_urls: list[str] | None = None, competitors: list[str] | None = None
+# ------------------------------------------------------------------ the brand's own site
+
+# Sites that refuse scripts are read from the Wayback Machine's public copy.
+WAYBACK = "https://web.archive.org/web/{stamp}id_/{url}"
+_RANGE_LINK_RE = re.compile(
+    r"menu|products?|shop|collections?|range|catalog|our-brands|brands", re.I
+)
+_NOT_A_PRODUCT_RE = re.compile(
+    r"icon|logo|sprite|favicon|badge|flag|arrow|social|facebook|instagram|twitter|youtube|tiktok|"
+    r"spotify|tumblr|payment|app_store|googleplay|pixel|placeholder|avatar|feature-?callout",
+    re.I,
+)
+_NOT_A_LINE_RE = re.compile(
+    r"welcome|featured|favou?rites|popular|best.?sell|about|services|community|contact|download|"
+    r"leaving|follow|newsletter|sign up|explore|deals?\b|offers?\b|careers|help|legal|"
+    r"meals?\b|value|combo|bundle|sauces?|condiment",
+    re.I,
+)
+_FEATURED_RE = re.compile(r"featured|favou?rites|popular|best.?sell", re.I)
+_MARKS_RE = re.compile(r"[®™©℠]")
+# Nutrition badges sit inside product tiles and aren't the product.
+_BADGE_RE = re.compile(r"\b(protein|calories?|cals?|kcal)\b|\b\d+\s*g\b", re.I)
+
+
+class _Tiles(HTMLParser):
+    """Linked pictures on a page, each with its name and the heading above it."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tiles: list[dict[str, str]] = []
+        self.links: list[str] = []
+        self.section = ""
+        self._heading: list[str] | None = None
+        self._tile: dict[str, Any] | None = None
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        found = {k: v or "" for k, v in attrs}
+        if tag in ("script", "style", "noscript"):
+            self._skip += 1
+        elif tag in ("h1", "h2", "h3"):
+            self._heading = []
+        elif tag == "a":
+            if found.get("href"):
+                self.links.append(found["href"])
+            self._tile = {"href": found.get("href", ""), "text": [], "image": "", "alt": ""}
+        elif (
+            tag == "img"
+            and self._tile is not None
+            and not self._tile["image"]
+            and not _BADGE_RE.search(found.get("alt", ""))
+        ):
+            self._tile["image"] = found.get("src") or found.get("data-src") or ""
+            self._tile["alt"] = found.get("alt", "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style", "noscript"):
+            self._skip = max(0, self._skip - 1)
+        elif tag in ("h1", "h2", "h3") and self._heading is not None:
+            self.section = " ".join("".join(self._heading).split())
+            self._heading = None
+        elif tag == "a" and self._tile is not None:
+            tile, self._tile = self._tile, None
+            if tile["image"]:
+                text = " ".join(" ".join(tile["text"]).split())
+                self.tiles.append(
+                    {
+                        "section": self.section,
+                        "name": tile["alt"].strip() or text,
+                        "image": tile["image"],
+                        "href": tile["href"],
+                    }
+                )
+
+    def handle_data(self, data: str) -> None:
+        if self._skip:
+            return
+        if self._heading is not None:
+            self._heading.append(data)
+        if self._tile is not None:
+            self._tile["text"].append(data)
+
+
+def _read_site_page(url: str) -> tuple[str, str] | None:
+    """A page's HTML and how it was read: the live site, else its public archive copy."""
+    try:
+        _check_public(url)
+    except BrandFetchError:
+        return None
+    try:
+        return _get(url).text, "site"
+    except (BrandFetchError, requests.RequestException):
+        pass
+    stamp = datetime.now(UTC).strftime("%Y%m%d")
+    try:
+        page = requests.get(
+            WAYBACK.format(stamp=stamp, url=url),
+            headers={"User-Agent": WIKIMEDIA_AGENT},
+            timeout=45,
+        )
+        page.raise_for_status()
+    except requests.RequestException:
+        return None
+    body = page.content
+    if body[:2] == b"\x1f\x8b":
+        body = gzip.decompress(body)
+    return body.decode(page.encoding or "utf-8", "replace"), "archive"
+
+
+def site_range(html_text: str, page_url: str) -> list[dict[str, Any]]:
+    """The product lines a page shows: headings with their named product pictures."""
+    parser = _Tiles()
+    parser.feed(html_text)
+    lines: dict[str, dict[str, dict[str, str]]] = {}
+    for tile in parser.tiles:
+        name = _MARKS_RE.sub("", html.unescape(tile["name"]))
+        name = re.sub(r"^limited time\s+", "", name.strip(), flags=re.I)
+        image = urljoin(page_url, tile["image"])
+        if not 2 < len(name) <= 60 or not image.startswith("https://"):
+            continue
+        if _NOT_A_PRODUCT_RE.search(image) or re.search(r"\.(svg|gif)(\?|$)", image, re.I):
+            continue
+        section = _MARKS_RE.sub("", html.unescape(tile["section"])).strip() or "Products"
+        lines.setdefault(section, {}).setdefault(
+            name, {"name": name, "image": image, "source_url": urljoin(page_url, tile["href"])}
+        )
+    # Tiles under no heading are navigation when real headed lines exist.
+    if len(lines) > 1:
+        lines.pop("Products", None)
+    return [{"name": name, "items": list(items.values())} for name, items in lines.items()]
+
+
+_COUNTRY_CODES = {
+    "united states": "us",
+    "usa": "us",
+    "us": "us",
+    "america": "us",
+    "united kingdom": "gb",
+    "uk": "gb",
+    "canada": "ca",
+    "india": "in",
+    "australia": "au",
+    "ireland": "ie",
+    "singapore": "sg",
+}
+
+
+def _in_market(link: str, market: str | None) -> str:
+    """A site's English-locale link moved to the project's market (default the US)."""
+    code = _COUNTRY_CODES.get((market or "united states").strip().lower())
+    if not code:
+        return link
+    return re.sub(r"/[a-z]{2}/en[-_][a-z]{2}\b", f"/{code}/en-{code}", link, count=1, flags=re.I)
+
+
+def official_range(
+    website: str | None, known: list[str] | None = None, market: str | None = None
 ) -> dict[str, Any]:
-    """Everything visual for a company's deck: portfolio, photos, article images,
-    and the competitors' logos for the positioning map."""
+    """Product lines and pictures from the company's own website, or ``{}``.
+
+    Only pictures published on the brand's own pages are used. ``known`` names
+    its best-known products, which helps pick the picture for the cover;
+    ``market`` picks the site's matching country pages where it has them.
+    """
+    if not website:
+        return {}
+    home = _read_site_page(website)
+    if home is None:
+        return {}
+    pages: list[tuple[str, str, str]] = [(website, *home)]
+    parser = _Tiles()
+    parser.feed(home[0])
+    host = urlparse(website).netloc.removeprefix("www.")
+    links = {_in_market(urljoin(website, href).split("#")[0], market) for href in parser.links}
+    # Top-level range pages only: /menu or /en/full-menu, not one product's page.
+    # "Full" and "all" pages come first, then the shortest paths.
+    candidates = sorted(
+        (
+            link
+            for link in links
+            if host in urlparse(link).netloc
+            and _RANGE_LINK_RE.search(urlparse(link).path)
+            and urlparse(link).path.count("/") <= 4
+        ),
+        key=lambda link: (not re.search(r"full|all", urlparse(link).path), len(link), link),
+    )
+    for link in candidates[:2]:
+        read = _read_site_page(link)
+        if read:
+            pages.append((link, *read))
+    ranked = sorted(
+        ((site_range(text, url), url, how) for url, text, how in pages),
+        key=lambda found: -sum(len(line["items"]) for line in found[0]),
+    )
+    lines, page, how = ranked[0]
+    if not lines:
+        return {}
+    wanted = {_squash(name) for name in known or []}
+    featured = [i for line in lines if _FEATURED_RE.search(line["name"]) for i in line["items"]]
+    every = [i for line in lines for i in line["items"]]
+    hero = next((i for i in featured + every if _squash(i["name"]) in wanted), None)
+    hero = hero or (featured or every)[0]
+    # "Featured" and meal bundles repeat items; the real lines are the rest.
+    product_lines = [line for line in lines if not _NOT_A_LINE_RE.search(line["name"])]
+    return {
+        "website": website,
+        "page": page,
+        "read_from": how,
+        "lines": (product_lines or lines)[:8],
+        "items": every[:60],
+        "hero": hero,
+    }
+
+
+def hunt_brand_images(
+    company: str,
+    evidence_urls: list[str] | None = None,
+    competitors: list[str] | None = None,
+    market: str | None = None,
+) -> dict[str, Any]:
+    """Everything visual for a company's deck: its own site's range, portfolio,
+    photos, article images, and competitors' logos for the positioning map."""
     portfolio = brand_portfolio(company, max_products=30)
+    official = official_range(
+        portfolio.get("website"), [p["name"] for p in portfolio.get("products") or []], market
+    )
     photos = find_images(company, 12)
     if not photos:
         # Openverse sometimes times out; retry once with plain letters.
@@ -465,7 +691,13 @@ def hunt_brand_images(
     logos = competitor_logos(others) if others else {}
     if portfolio.get("logo"):
         logos[company] = portfolio["logo"]
-    return {"portfolio": portfolio, "photos": photos, "articles": articles, "logos": logos}
+    return {
+        "official": official,
+        "portfolio": portfolio,
+        "photos": photos,
+        "articles": articles,
+        "logos": logos,
+    }
 
 
 _HEX6_RE = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
