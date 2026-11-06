@@ -4,7 +4,7 @@
 // the side, a full-width band of numbers, one giant figure, a dark slide, a
 // timeline, and so on. Drawn on the deck's fixed 1280×720 canvas; each body
 // auto-fits, so every word shows and nothing is cut off. On screen the pieces
-// rise in one after another and numbers count up; PowerPoint is unaffected.
+// fade in gently, one after another; PowerPoint is unaffected.
 
 import {
   ArrowDownRight,
@@ -22,7 +22,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '../lib/cn';
 import type { ChartSpec, DeckSlide, WebImage } from '../lib/api';
@@ -76,41 +76,9 @@ function rise(i: number): { className: string; style: CSSProperties } {
   return { className: 'sl-rise', style: { '--i': i } as CSSProperties };
 }
 
-const NUMBER_RE = /^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)(.*)$/;
-
-/** A figure that counts up to its value; space is reserved so nothing reflows. */
+/** A figure as it was written. */
 export function CountUp({ value }: { value: string }) {
-  const match = NUMBER_RE.exec(value);
-  const [progress, setProgress] = useState(1);
-  useEffect(() => {
-    if (!match || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
-    let frame = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / 850);
-      setProgress(1 - (1 - t) ** 3);
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    setProgress(0);
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-  if (!match) return <>{value}</>;
-  const [, before, number, after] = match;
-  const target = Number(number.replace(/,/g, ''));
-  const places = number.split('.')[1]?.length ?? 0;
-  const shown = (target * progress).toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
-  return (
-    <span className="inline-grid">
-      <span className="invisible col-start-1 row-start-1">{value}</span>
-      <span className="col-start-1 row-start-1">
-        {before}
-        {shown}
-        {after}
-      </span>
-    </span>
-  );
+  return <>{value}</>;
 }
 
 const TREND = { up: ArrowUpRight, down: ArrowDownRight, flat: ArrowRight } as const;
@@ -748,7 +716,7 @@ export function StorySlide({ slide, logo, number, total }: { slide: DeckSlide & 
               </div>
             ))}
           </div>
-          <FitArea className="mt-5 flex-1 px-16" min={0.45} max={1.2} watch={slide.number}>
+          <FitArea className="mx-16 mt-5 flex-1" min={0.45} max={1.2} watch={slide.number}>
             <div className="flex flex-col gap-5 pb-1">
               <div className="grid gap-8" style={{ gridTemplateColumns: `repeat(${Math.max(Math.min(cards.length, 4), 1)}, minmax(0, 1fr))` }}>
                 {cards.map((c, i) => (

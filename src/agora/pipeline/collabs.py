@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ from agora.creators import (
     verify_instagram,
 )
 from agora.llm.base import LLM
+from agora.moments import moments_line
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.deliverables import DeliverableStore
 from agora.store.evidence import EvidenceStore
@@ -151,8 +153,17 @@ def _verify_all(raw_ideas: list[dict[str, Any]], project_dir: Path) -> dict[str,
     return {h: p for h, p in zip(handles, found, strict=True) if p is not None}
 
 
-def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict[str, Any]:
+def draft_collabs(
+    llm: LLM,
+    conn: sqlite3.Connection,
+    project_dir: Path,
+    search: Callable[[str], list[Any]] | None = None,
+    market: str | None = None,
+) -> dict[str, Any]:
     """Ask Nora for creator ideas, check them in code, save and return them.
+
+    ``search`` looks up who is being talked about right now, so the names come
+    from current coverage rather than the model's memory alone.
 
     Raises
     ------
@@ -167,9 +178,23 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
         raise ValueError("there are no personas yet to plan collaborations for")
     rows = EvidenceStore(conn).recent(_EVIDENCE_ROWS)
     by_id = {row.id: row for row in rows}
+    company = brief.company.split(":")[0].strip()
+    talked_about: list[str] = []
+    if search is not None:
+        where = f" in {market}" if market else ""
+        for query in (
+            f"{company} influencer partnership creators campaign this year{where}",
+            f"most popular creators people talk about {company} category {where}".strip(),
+        ):
+            try:
+                talked_about += [f"{r.title or ''}: {r.text[:500]}" for r in search(query)]
+            except Exception:  # noqa: BLE001 - the plan stands without this
+                continue
     prompt = render_prompt(
         "collab_ideas",
         company=brief.company,
+        moments=moments_line(market),
+        talked_about=fence_data("\n\n".join(talked_about) or "Nothing found.", "COVERAGE"),
         untrusted_rules=UNTRUSTED_RULES,
         brief=fence_data(brief.markdown[:6000], "BRIEF"),
         personas=fence_data(_persona_lines(personas), "PERSONAS"),

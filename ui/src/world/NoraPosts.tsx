@@ -5,7 +5,7 @@
 // (upload or paste a link, then it is ready to post) and a box to tell Nora
 // what to change.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -40,6 +40,7 @@ import {
   Type,
   Upload,
   X,
+  Play,
 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import type { Concept, LanguagePhrase } from '../lib/api';
@@ -54,7 +55,7 @@ import {
 } from '../lib/nora';
 import { useBrand, useStatus } from '../lib/queries';
 import { categoryOf, type Category } from './personaItems';
-import { IdeaArt } from './IdeaArt';
+import { framesOf, IdeaArt } from './IdeaArt';
 
 // ------------------------------------------------------------------ text
 
@@ -156,7 +157,8 @@ function sceneText(post: Pick<Post, 'visual' | 'hook' | 'caption'>): string {
   return `${post.visual} ${post.hook} ${post.caption}`;
 }
 
-/** The idea's picture: the user's own image when they gave one, else Nora's plate. */
+/** The idea's picture. A single post is one image; a carousel clicks through its
+ * frames; a reel shows its first frame and opens into a storyboard. */
 function IdeaPicture({
   post,
   colours,
@@ -168,24 +170,91 @@ function IdeaPicture({
   large?: boolean;
   svgRef?: (el: SVGSVGElement | null) => void;
 }) {
+  const frames = post.own_image ? [] : framesOf(post);
+  const [at, setAt] = useState(0);
+  const index = Math.min(at, Math.max(frames.length - 1, 0));
+  const carousel = post.format === 'carousel' && frames.length > 1;
+  const reel = post.format === 'reel' && frames.length > 0;
+  const go = (event: ReactMouseEvent, next: number) => {
+    event.stopPropagation();
+    setAt((next + frames.length) % frames.length);
+  };
   return (
     <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#f7f1e3]">
       {post.own_image ? (
         <img src={post.own_image.url} alt="Your picture" className="absolute inset-0 h-full w-full object-cover" />
       ) : (
         <span ref={(el) => svgRef?.(el?.querySelector('svg') ?? null)} className="absolute inset-0">
-          <IdeaArt text={sceneText(post)} brand={colours.main} second={colours.second} category={colours.category} className="h-full w-full" title={post.hook} hook={post.hook} caption={post.caption} />
+          <IdeaArt
+            text={sceneText(post)}
+            brand={colours.main}
+            second={colours.second}
+            category={colours.category}
+            className="h-full w-full"
+            title={post.hook}
+            frame={frames[index] ?? null}
+          />
         </span>
       )}
-      <span className="absolute inset-x-0 bottom-0 h-[38%] bg-gradient-to-t from-[rgba(20,14,8,0.92)] via-[rgba(20,14,8,0.72)] to-transparent" />
-      <span
-        className={cn(
-          'absolute inset-x-0 bottom-0 font-semibold leading-[1.15] text-white [overflow-wrap:anywhere]',
-          large ? 'p-7 text-[28px]' : 'p-4 text-[15px] md:text-[17px]',
-        )}
-      >
-        {post.hook}
+      {reel && !large ? (
+        <span className="absolute top-[68%] left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center whitespace-nowrap gap-2 rounded-full bg-ink-black/85 py-2 pr-4 pl-3 text-[13px] font-semibold text-white">
+          <Play size={15} fill="currentColor" aria-hidden="true" /> See the storyboard
+        </span>
+      ) : null}
+      {carousel ? (
+        <>
+          <button type="button" onClick={(e) => go(e, index - 1)} aria-label="Previous picture" className="absolute top-[38%] left-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-ink-black shadow-sm hover:bg-white">
+            <ChevronLeft size={19} />
+          </button>
+          <button type="button" onClick={(e) => go(e, index + 1)} aria-label="Next picture" className="absolute top-[38%] right-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-ink-black shadow-sm hover:bg-white">
+            <ChevronRight size={19} />
+          </button>
+        </>
+      ) : null}
+      {/* A solid band under the picture, never a grey wash over it. */}
+      <span className={cn('absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-[#1f1a17] font-semibold leading-[1.2] text-white [overflow-wrap:anywhere]', large ? 'p-6 text-[24px]' : 'p-4 text-[15px] md:text-[17px]')}>
+        {carousel ? frames[index].words : post.hook}
+        {carousel ? (
+          <span className="flex gap-1.5" aria-label={`Picture ${index + 1} of ${frames.length}`}>
+            {frames.map((frame, i) => (
+              <span key={frame.label + frame.words} className={cn('h-1.5 w-1.5 rounded-full', i === index ? 'bg-white' : 'bg-white/35')} />
+            ))}
+          </span>
+        ) : null}
       </span>
+    </div>
+  );
+}
+
+/** A reel isn't filmed here: its storyboard, and where to turn it into a video. */
+function ReelStoryboard({ post, colours }: { post: Post; colours: Colours }) {
+  const frames = framesOf(post);
+  return (
+    <div className="flex flex-col gap-3 bg-paper-white p-4">
+      <h4 className="text-[14px] font-semibold text-ink-black">Storyboard</h4>
+      <ol className="grid grid-cols-3 gap-2">
+        {frames.map((frame, i) => (
+          <li key={frame.label + frame.words} className="flex min-w-0 flex-col gap-1.5">
+            <span className="block overflow-hidden rounded-[8px] ring-1 ring-black/10">
+              <IdeaArt text={sceneText(post)} brand={colours.main} second={colours.second} category={colours.category} className="block w-full" title={frame.words} frame={frame} />
+            </span>
+            <span className="text-[12px] leading-[1.3] text-graphite">
+              <span className="font-mono text-[11px] text-smoke">0:{String(i * 3).padStart(2, '0')} </span>
+              {frame.words}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-col gap-1 rounded-[10px] bg-ash-mist px-3 py-2.5 text-[13px] leading-[1.4] text-graphite">
+        <span className="font-semibold text-ink-black">Want it as a video?</span>
+        <span>
+          Film it from this storyboard and edit in{' '}
+          <a href="https://www.capcut.com" target="_blank" rel="noreferrer" className="text-signal-blue underline">CapCut</a>{' '}
+          or{' '}
+          <a href="https://www.canva.com/video-editor/" target="_blank" rel="noreferrer" className="text-signal-blue underline">Canva</a>
+          . Need more frames or different visuals? Ask Nora below.
+        </span>
+      </div>
     </div>
   );
 }
@@ -291,12 +360,19 @@ function firstSentence(text: string): string {
 function IdeaCard({ post, colours, onOpen }: { post: Post; colours: Colours; onOpen: () => void }) {
   const Icon = FORMAT_ICON[post.format];
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
       data-post-tile
       aria-label={`Open idea: ${post.hook}`}
-      className="group flex min-w-0 flex-col overflow-hidden rounded-[14px] bg-paper-white text-left shadow-hairline transition-shadow hover:shadow-glow"
+      className="group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-[14px] bg-paper-white text-left shadow-hairline transition-shadow hover:shadow-glow"
     >
       <div className="relative">
         <IdeaPicture post={post} colours={colours} />
@@ -318,7 +394,7 @@ function IdeaCard({ post, colours, onOpen }: { post: Post; colours: Colours; onO
           </span>
         ) : null}
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -640,6 +716,7 @@ function PostViewer({ posts, index, onIndex, onClose, brand, phrases, colours }:
       >
         <div className="flex flex-col bg-ink-black md:w-[46%] md:overflow-y-auto">
           <IdeaPicture post={post} colours={colours} large svgRef={(el) => (svg.current = el)} />
+          {post.format === 'reel' && !post.own_image ? <ReelStoryboard post={post} colours={colours} /> : null}
           <OwnImage post={post} />
         </div>
 

@@ -14,9 +14,11 @@ import io
 import re
 import sqlite3
 from collections import Counter
+from datetime import date
 from functools import partial
 from typing import Any
 
+from agora.moments import upcoming_moments
 from agora.sources.cite import short_citation
 from agora.sources.quality import TIER_LABELS, TIER_ORDER, UNRATED, domain_of, evidence_tier
 from agora.store.ab_tests import ABTestStore
@@ -120,14 +122,22 @@ _HEDGE_PHRASE_RE = re.compile(
 # Notes the writer left about its own material, never a finding.
 _NOTE_ABOUT_SOURCES_RE = re.compile(
     r"\b(?:the )?evidence (?:has|contains|shows|gives|offers) no\b|"
-    r"\bno data on\b|\bnot evidenced\b|\bexcerpt\b.*\bcut off\b",
+    r"\bno data on\b|\bnot evidenced\b|\bexcerpt\b.*\bcut off\b|"
+    r"\bdoes not (?:explain|cover|show|say)\b|\bcannot be (?:linked|reconciled|interpreted)\b|"
+    r"\bnot reconciled\b",
     re.IGNORECASE,
 )
 
 
+def without_notes(text: str) -> str:
+    """A finding with the writer's asides about its sources taken out."""
+    kept = [s for s in split_sentences(text) if not _NOTE_ABOUT_SOURCES_RE.search(clean(s))]
+    return " ".join(kept)
+
+
 def is_filler(text: str) -> bool:
     """True for a line that only says something is missing."""
-    if _NOTE_ABOUT_SOURCES_RE.search(clean(text)):
+    if not without_notes(text).strip():
         return True
     stripped = _HEDGE_PHRASE_RE.sub("", clean(text)).strip(" .;")
     label, colon, rest = stripped.partition(":")
@@ -141,14 +151,12 @@ def is_filler(text: str) -> bool:
     )
 
 
-def shorten(text: str, limit: int = _MAX_BULLET) -> str:
-    """First sentence, or the text cut at a word boundary, for a slide line."""
+def shorten(text: str, limit: int = _MAX_BULLET) -> str:  # noqa: ARG001
+    """The first sentence, whole, for a slide line."""
     text = _HEDGE_PHRASE_RE.sub("", clean(text)).strip()
     first = (split_sentences(text) or [""])[0]
-    if len(first) <= limit:
-        return first
-    cut = first[:limit].rsplit(" ", 1)[0].rstrip(",;:")
-    return f"{cut}…"
+    # Slides fit their text, so a line is never cut off with dots.
+    return first
 
 
 def sections(markdown: str) -> dict[str, str]:
@@ -205,7 +213,7 @@ def bullets(body: str, limit: int = 5) -> list[str]:
     for item in items:
         if is_filler(item):
             continue
-        short = flagged(item)
+        short = flagged(without_notes(item))
         if short and short not in out:
             out.append(short)
         if len(out) >= limit:
@@ -312,7 +320,12 @@ def _headline(found: dict[str, str], ansoff: Any) -> dict[str, Any] | None:
     return {"kind": "headline", "title": "The headline", "items": items, "callout": route}
 
 
-def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_deck(
+    conn: sqlite3.Connection,
+    visuals: dict[str, Any] | None = None,
+    market: str | None = None,
+    today: date | None = None,
+) -> dict[str, Any]:
     """Assemble the presentation for a project's latest research.
 
     The story runs headline → portfolio → opportunities → risks → what to do,
@@ -410,6 +423,18 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
         headline = _headline(found, ansoff)
         if headline:
             slides.append(headline)
+
+    moments = upcoming_moments(market, today)
+    if moments:
+        slides.append(
+            {
+                "kind": "moments",
+                "act": "The opportunity",
+                "title": "Dates to plan around",
+                "items": moments,
+                "market": market,
+            }
+        )
 
     catalog = [p for p in portfolio.get("products") or [] if p.get("name")][:30]
     range_title = (
@@ -669,6 +694,8 @@ def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) 
     return {
         "logo": portfolio.get("logo"),
         "company": company,
+        # Researched before the storyline existed: the app offers an update.
+        "outdated": not story or bool({"porter", "perceptual_map", "ansoff"} - have),
         "created_at": brief.created_at,
         "slides": slides,
         "missing_frameworks": [kind for kind in DESK_FRAMEWORKS if kind not in have],
@@ -828,13 +855,15 @@ def _story_plain(slide: dict[str, Any]) -> None:
         slide["callout"]["text"] = _plain_words(slide["callout"].get("text"))
 
 
+_TIME_TAGS = {"now", "next", "later"}
+
 # The ways a slide can be composed, best first, by what it has to show.
 _FORMS = {
     "statement": ["statement"],
     "quote": ["quote"],
     "chart": ["chart"],
     "product": ["product"],
-    "plan": ["timeline", "steps"],
+    "plan": ["timeline", "steps", "columns", "spotlight"],
     "rows": ["ledger", "panel_rows", "dark_rows"],
     "stats_cards": ["panel", "band", "hero", "dark", "side_numbers"],
     "stats": ["wall", "hero", "band"],
@@ -874,7 +903,13 @@ def vary_slides(slides: list[dict[str, Any]]) -> None:
     told: set[str] = set()
     used: Counter[str] = Counter()
     recent: list[str] = []
+    # "Now, next, later" belongs to one slide: the final plan. Elsewhere it repeats.
+    timed = [s for s in slides if s.get("kind") == "story" and s.get("layout") == "plan"]
     for slide in slides:
+        if slide.get("kind") == "story" and (not timed or slide is not timed[-1]):
+            for card in slide.get("cards") or []:
+                if str(card.get("tag") or "").strip().lower() in _TIME_TAGS:
+                    card["tag"] = None
         if slide.get("kind") == "swot":
             for items in (slide.get("quadrants") or {}).values():
                 items[:] = [_plain_words(item) for item in items]
@@ -1229,6 +1264,12 @@ def render_pptx(deck: dict[str, Any], accent: str | None = None, fill: str | Non
         elif kind == "bullets":
             slide = page(data)
             text(slide, 0.7, 1.9, 11.8, 4.9, [f"•  {item}" for item in data["items"]], 20)
+        elif kind == "moments":
+            slide = page(data)
+            lines = [
+                f"•  {m['name']}: {m['date']}, {m['days_away']} days away" for m in data["items"]
+            ]
+            text(slide, 0.7, 1.9, 11.8, 4.9, lines, 20)
         elif kind == "story":
             slide = page(data)
             y = 1.8

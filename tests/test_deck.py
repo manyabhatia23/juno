@@ -10,11 +10,10 @@ def test_clean_drops_citations_and_assumptions() -> None:
     assert clean(text) == "Loved design. Fine."
 
 
-def test_shorten_keeps_first_sentence_and_cuts_long_text() -> None:
-    assert shorten("First point. Second point.") == "First point."
-    long = "word " * 80
-    out = shorten(long, 40)
-    assert len(out) <= 41 and out.endswith("…")
+def test_shorten_keeps_the_first_sentence_whole() -> None:
+    assert shorten("First point here. Second point.") == "First point here."
+    long_text = "word " * 50
+    assert shorten(long_text.strip()) == long_text.strip()
 
 
 def test_sections_and_bullets() -> None:
@@ -215,7 +214,7 @@ def test_strategy_slides_from_ansoff_and_swot(tmp_path) -> None:  # noqa: ANN001
     assert all(not p["image"] for p in by_kind["portfolio"]["products"])
     # Notes about the evidence stay off the headline.
     assert by_kind["headline"]["items"] == ["Sales in the U.S. fell for two quarters."]
-    assert kinds[:3] == ["title", "headline", "portfolio"]
+    assert [k for k in kinds if k != "moments"][:3] == ["title", "headline", "portfolio"]
 
 
 def test_slides_carry_acts_and_map_logos(tmp_path) -> None:  # noqa: ANN001
@@ -296,3 +295,22 @@ def test_trade_shorthand_is_spelled_out() -> None:
 def test_axis_drops_the_word_image() -> None:
     axis = _axis_words("Indulgent image to Fresh and wholesome image")
     assert axis == "Indulgent to Fresh and wholesome"
+
+
+def test_a_finding_keeps_its_substance_when_its_source_note_is_removed() -> None:
+    body = (
+        "- Sales rose 5% [E:ev_1]. The cause is not evidenced [E:ev_1].\n"
+        "- The evidence has no data on supplier terms.\n"
+    )
+    assert bullets(body) == ["Sales rose 5%."]
+
+
+def test_now_next_later_only_on_the_final_plan() -> None:
+    card = {"heading": "A", "body": "B", "tag": "Now"}
+    slides = [
+        {"kind": "story", "title": "P1", "layout": "plan", "cards": [dict(card)]},
+        {"kind": "story", "title": "S", "layout": "cards", "cards": [dict(card)]},
+        {"kind": "story", "title": "P2", "layout": "plan", "cards": [dict(card)]},
+    ]
+    vary_slides(slides)
+    assert [s["cards"][0]["tag"] for s in slides] == [None, None, "Now"]

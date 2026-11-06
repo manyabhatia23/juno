@@ -118,3 +118,27 @@ def test_market_moves_a_locale_link() -> None:
     link = "https://x.example/ca/en-ca/menu.html"
     assert images._in_market(link, None) == "https://x.example/us/en-us/menu.html"
     assert images._in_market(link, "India") == "https://x.example/in/en-in/menu.html"
+
+
+def test_a_page_of_stories_is_not_a_product_range(monkeypatch) -> None:
+    page = """<h2>About</h2>
+    <a href="/a"><img src="https://x.example/a.jpg" alt="What Makes Us Who We Are"></a>
+    <a href="/b"><img src="https://x.example/b.jpg" alt="Your Privacy Choices"></a>
+    <a href="/c"><img src="https://x.example/c.jpg" alt="Big Thing"></a>"""
+    monkeypatch.setattr(images, "_read_site_page", lambda url: (page, "site"))
+    assert images.official_range("https://x.example") == {}
+
+
+def test_one_heading_over_many_tiles_makes_the_tiles_the_lines(monkeypatch) -> None:
+    tiles = "".join(
+        f'<a href="/{n}"><img src="https://x.example/{n}.jpg" alt="{n}"></a>'
+        for n in ["Vacuums", "Hair care", "Air purifiers", "Lighting"]
+    )
+    monkeypatch.setattr(images, "_read_site_page", lambda url: (f"<h2>Gifts</h2>{tiles}", "site"))
+    found = images.official_range("https://x.example")
+    assert [line["name"] for line in found["lines"]] == [
+        "Vacuums",
+        "Hair care",
+        "Air purifiers",
+        "Lighting",
+    ]

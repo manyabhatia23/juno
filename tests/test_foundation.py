@@ -327,8 +327,9 @@ def test_foundation_builds_personas_when_asked(
 def test_foundation_searches_several_angles() -> None:
     """Without --query, research covers finances, customers, rivals, marketing and more."""
     queries = cli.foundation_queries("Glossy")
-    assert len(queries) == 6 and len(set(queries)) == 6
+    assert len(queries) == 10 and len(set(queries)) == 10
     assert all(q.startswith("Glossy ") for q in queries)
+    assert any("regulation" in q for q in queries) and any("promotions" in q for q in queries)
     assert any("competitors" in q for q in queries) and any("reviews" in q for q in queries)
 
 

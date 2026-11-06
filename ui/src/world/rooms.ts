@@ -55,7 +55,7 @@ export const ROOMS: Room[] = [
     agent: 'Athena',
     role: 'Investigator',
     label: 'Research',
-    greeting: 'Every claim on these shelves has a source. Here it is as a presentation.',
+    greeting: 'What do you want changed in the presentation? I can also explain any slide or dig deeper into something.',
     purpose: 'The research as a presentation with charts, plus studies and social listening.',
     emblem: BookOpen,
     links: [
@@ -74,7 +74,7 @@ export const ROOMS: Room[] = [
     agent: 'Agora',
     role: 'Your customers',
     label: 'Customers',
-    greeting: 'Your customers are gathered here. Sit with one, or put a question to them all.',
+    greeting: 'What would you like to know about your customers? Ask me who they are or what they think of an idea.',
     purpose: 'Meet the personas, talk to them, and hold a round table or reaction wall.',
     emblem: Users,
     links: [

@@ -1082,6 +1082,8 @@ export type SeatPose = 'together' | 'crossed' | 'lean';
 interface FigureProps {
   look: HumanLook;
   turn?: number;
+  /** Where the face points (-1..1), if not the way the body sits. */
+  gaze?: number;
   /** Idle animations on (off when the viewer asks for reduced motion). */
   motion?: boolean;
   /** Seconds to offset this person's loops so a group never moves in step. */
@@ -1170,7 +1172,7 @@ function SecondProp({ name, x, d, motion, begin, freeHand }: { name: string; x: 
   return <IconProp name={name} at={at} size={freeHand ? 18 : 17} tilt={d * -6} />;
 }
 
-export function HumanSeated({ look, pose = 'together', turn = 0, motion = false, begin = 0 }: FigureProps & { pose?: SeatPose }) {
+export function HumanSeated({ look, pose = 'together', turn = 0, gaze, motion = false, begin = 0 }: FigureProps & { pose?: SeatPose }) {
   const sw = look.build;
   const d = turn < 0 ? -1 : 1;
   const lean = pose === 'lean';
@@ -1270,7 +1272,7 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
       <g transform={tip}>
         {motion ? <animateTransform attributeName="transform" type="translate" values="0 0;0 -0.8;0 0" dur="4.6s" begin={`${begin}s`} repeatCount="indefinite" additive="sum" /> : null}
         <Torso look={look} />
-        <LivingHead look={look} turn={turn} motion={motion} begin={begin + 1.3} eyesDown={eyesDown} />
+        <LivingHead look={look} turn={gaze ?? turn} motion={motion} begin={begin + 1.3} eyesDown={eyesDown} />
         <Arm look={look} shoulder={[-sw + 2.5, -55]} elbow={[-sw - 1, -30]} hand={leftHand} />
         <Arm look={look} shoulder={[sw - 2.5, -55]} elbow={rightElbow} hand={rightHand} alt={sip} />
         {drink ? (
@@ -1319,7 +1321,7 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
 }
 
 /** A person standing with their feet at y = 84, hips at y = 0. */
-export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: FigureProps) {
+export function HumanStanding({ look, turn = 0, gaze, motion = false, begin = 0 }: FigureProps) {
   const trouser = look.trousers;
   const sw = look.build;
   const prop = look.prop;
@@ -1339,7 +1341,7 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
       <path d="M-10 79 L-2 79 L-1.5 85 L-13 85 Q-14 81 -10 79 Z" fill={look.shoes} />
       <path d="M3 79 L10 79 Q14 81 13.5 85 L2.5 85 Z" fill={look.shoes} />
       <Torso look={look} />
-      <LivingHead look={look} turn={turn} motion={motion} begin={begin + 1.3} eyesDown={handheld} />
+      <LivingHead look={look} turn={gaze ?? turn} motion={motion} begin={begin + 1.3} eyesDown={handheld} />
       <Arm look={look} shoulder={[-sw + 2.5, -55]} elbow={[-sw - 2, -30]} hand={leftHand} />
       <Arm look={look} shoulder={[sw - 2.5, -55]} elbow={[sw + 1, -30]} hand={rightHand} alt={sip} />
       {drink ? (

@@ -27,6 +27,7 @@ from collections.abc import Callable
 from typing import Any
 
 from agora.llm.base import LLM
+from agora.moments import moments_line
 from agora.pipeline.brief import format_evidence_snippets
 from agora.prompting import RESPONDENT_RULES, render_prompt
 from agora.sources.quality import evidence_tier
@@ -144,14 +145,43 @@ def _market_rule(market: str | None) -> str:
     )
 
 
+def _brief_rule(market: str | None, horizon: str | None, focus: str | None) -> str:
+    """What this client asked for: the market, how soon, and how much of the company."""
+    rule = _market_rule(market)
+    if focus:
+        rule += (
+            f"\n\nThe client is marketing {focus} specifically, not the whole company. Keep the "
+            f"argument, customers, competitors and plan to {focus}; mention the wider company "
+            "only where it changes the case."
+        )
+    dates = moments_line(market)
+    if horizon == "immediate":
+        rule += (
+            "\n\nThe client wants an immediate plan for the next 90 days, tied to the current "
+            f"landscape and these dates: {dates}. Every move names the date it is for and what "
+            "this brand should do by then, such as a sale, a limited offer or a gifting angle."
+        )
+    else:
+        rule += (
+            "\n\nThe client wants an overarching plan for the next year or two. Include one "
+            f"near-term opportunity that fits the current landscape and these dates: {dates}."
+        )
+    return rule
+
+
 def plan(
-    llm: LLM, conn: sqlite3.Connection, company: str, market: str | None = None
+    llm: LLM,
+    conn: sqlite3.Connection,
+    company: str,
+    market: str | None = None,
+    horizon: str | None = None,
+    focus: str | None = None,
 ) -> dict[str, Any]:
     """Step 1: the diagnosis, thesis, outline and the facts still missing."""
     prompt = render_prompt(
         "storyline_plan",
         company=company,
-        rules=_RULES + _market_rule(market),
+        rules=_RULES + _brief_rule(market, horizon, focus),
         max_needs=str(MAX_NEEDS),
         research=_research(conn, company),
     )
@@ -410,6 +440,8 @@ def write(
     company: str,
     plan_: dict[str, Any],
     market: str | None = None,
+    horizon: str | None = None,
+    focus: str | None = None,
 ) -> dict[str, Any]:
     """Step 3: the slides, from the plan and the now-fuller research."""
     plan_text = json.dumps(
@@ -418,7 +450,7 @@ def write(
     prompt = render_prompt(
         "storyline_write",
         company=company,
-        rules=_RULES + _market_rule(market),
+        rules=_RULES + _brief_rule(market, horizon, focus),
         plan=plan_text,
         research=_research(conn, company),
     )
@@ -432,10 +464,12 @@ def build_storyline(
     search: Search | None = None,
     log: Callable[[str], None] = print,
     market: str | None = None,
+    horizon: str | None = None,
+    focus: str | None = None,
 ) -> Deliverable:
     """Plan, find the missing facts, write and check; store the storyline."""
     log("  Planning the argument ...")
-    plan_ = plan(llm, conn, company, market)
+    plan_ = plan(llm, conn, company, market, horizon, focus)
     log(f"  Thesis: {plan_.get('thesis', '')}")
     found: dict[str, int] = {}
     if search is not None and plan_["fact_needs"]:
@@ -444,7 +478,7 @@ def build_storyline(
         for question, count in found.items():
             log(f"    {count} new source(s): {question}")
     log("  Writing the slides ...")
-    written = write(llm, conn, company, plan_, market)
+    written = write(llm, conn, company, plan_, market, horizon, focus)
     rows = EvidenceStore(conn).recent(limit=max(1, EvidenceStore(conn).count()))
     valid = {e.id for e in rows}
     # Figures only from reputable rows: filings, the brand, news, trade press.
