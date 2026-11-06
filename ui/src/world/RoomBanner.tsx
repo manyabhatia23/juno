@@ -60,7 +60,7 @@ export function RoomBanner({ room }: { room: Room }) {
           “{room.greeting}”
         </p>
         {room.links.length > 1 ? (
-          <div data-rise className="flex flex-wrap gap-2">
+          <div data-rise className="flex flex-nowrap gap-2 overflow-x-auto [scrollbar-width:none]">
             {room.links.map((link) => (
               <NavLink
                 key={link.to}
@@ -68,7 +68,7 @@ export function RoomBanner({ room }: { room: Room }) {
                 end={link.to === '/'}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-[9px] px-3 py-1.5 text-[13px] font-medium transition-colors',
+                    'shrink-0 whitespace-nowrap rounded-[9px] px-3 py-1.5 text-[13px] font-medium transition-colors',
                     isActive
                       ? 'bg-paper-white text-ink-black'
                       : 'bg-paper-white/10 text-white hover:bg-paper-white/20',

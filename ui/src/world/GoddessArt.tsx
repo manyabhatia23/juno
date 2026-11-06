@@ -1,0 +1,490 @@
+// The agents as illustrated goddesses: head-and-shoulders portraits in the same
+// editorial illustration language as the personas (natural proportions, real
+// eyes with irises and lashes, flat colour with one soft shadow tone, hairline
+// linework only), made a little more refined: gold, veils, laurels, stars.
+// Drawn on a 200 x 200 canvas and cropped to a circle; below ~48px the fine
+// details (lashes, barbs, folds) are left out so small marks stay clean.
+
+import { useId, type ReactNode } from 'react';
+import { cn } from '../lib/cn';
+
+export type GoddessId = 'atrium' | 'library' | 'agora' | 'scriptorium' | 'observatory' | 'archive';
+
+const LINE = 'rgba(74, 58, 46, 0.45)';
+const GOLD = '#c9a03f';
+const GOLD_LIGHT = '#e6c878';
+const GOLD_DARK = '#9c7a2c';
+const NAVY = '#24466b';
+
+interface Skin {
+  base: string;
+  shade: string;
+  lip: string;
+  blush: string;
+}
+
+const SKIN: Record<string, Skin> = {
+  fair: { base: '#f4dcc8', shade: '#e6c0a6', lip: '#c47a70', blush: '#ef9f92' },
+  warm: { base: '#ecc7a6', shade: '#d9aa86', lip: '#b96f60', blush: '#e5937e' },
+  olive: { base: '#dcab82', shade: '#c78f66', lip: '#a8634f', blush: '#d98468' },
+  brown: { base: '#b9825a', shade: '#a06a45', lip: '#8f4f3d', blush: '#c06a52' },
+  deep: { base: '#7a4a2e', shade: '#653a22', lip: '#6a3527', blush: '#9a5038' },
+};
+
+// ------------------------------------------------------------------ the face
+
+interface FaceProps {
+  skin: Skin;
+  iris: string;
+  brow: string;
+  detail: boolean;
+  /** 0 calm, 1 open smile. */
+  smile?: number;
+  /** Eyes glance a little toward the viewer's left (negative) or right. */
+  gaze?: number;
+}
+
+function Eye({ cx, iris, gaze, detail, side }: { cx: number; iris: string; gaze: number; detail: boolean; side: -1 | 1 }) {
+  const cy = 86;
+  const ix = cx + gaze * 1.4;
+  return (
+    <g>
+      {/* Almond white, then iris, pupil and a catch light. */}
+      <path d={`M${cx - 7.2} ${cy} Q${cx} ${cy - 5.6} ${cx + 7.2} ${cy} Q${cx} ${cy + 3.8} ${cx - 7.2} ${cy} Z`} fill="#fbf8f3" />
+      <circle cx={ix} cy={cy - 0.4} r="3.7" fill={iris} />
+      <circle cx={ix} cy={cy - 0.4} r="1.75" fill="#1e1612" />
+      <circle cx={ix + 1.2} cy={cy - 1.7} r="0.95" fill="#ffffff" />
+      {/* Upper lid with lashes flicking outward; a faint lower lid. */}
+      <path
+        d={`M${cx - 7.6} ${cy + 0.2} Q${cx} ${cy - 6.4} ${cx + 7.6} ${cy + 0.2}`}
+        stroke="#2b211c"
+        strokeWidth={detail ? 1.5 : 2}
+        fill="none"
+        strokeLinecap="round"
+      />
+      {detail ? (
+        <>
+          <path
+            d={`M${cx + side * 7.4} ${cy} q${side * 2.2} -1.4 ${side * 3.2} -3.2 M${cx + side * 5.8} ${cy - 2.6} q${side * 1.6} -1.6 ${side * 2.2} -3.4`}
+            stroke="#2b211c"
+            strokeWidth="0.9"
+            fill="none"
+            strokeLinecap="round"
+          />
+          <path d={`M${cx - 5.6} ${cy + 2.6} Q${cx} ${cy + 4.4} ${cx + 5.6} ${cy + 2.6}`} stroke={LINE} strokeWidth="0.6" fill="none" />
+        </>
+      ) : null}
+    </g>
+  );
+}
+
+function Face({ skin, iris, brow, detail, smile = 0.35, gaze = 0 }: FaceProps) {
+  const lift = smile * 2.2;
+  return (
+    <g>
+      {/* Neck with a soft shadow under the jaw. */}
+      <path d="M89 108 L88 136 Q100 141 112 136 L111 108 Z" fill={skin.base} />
+      <path d="M89 110 Q100 122 111 110 L111 118 Q100 128 89 118 Z" fill={skin.shade} />
+      {/* Ears. */}
+      <ellipse cx="73" cy="89" rx="4" ry="7" fill={skin.shade} />
+      <ellipse cx="127" cy="89" rx="4" ry="7" fill={skin.shade} />
+      {/* Face: a tapered oval, shaded on the side away from the light. */}
+      <path d="M74 82 Q73 104 86 114 Q100 122 114 114 Q127 104 126 82 Q125 53 100 52 Q75 53 74 82 Z" fill={skin.base} />
+      <path d="M112 55 Q126 64 126 82 Q127 104 114 114 Q107 119 101 120 Q118 104 118 82 Q118 64 112 55 Z" fill={skin.shade} opacity="0.5" />
+      {/* Cheeks: the faintest warmth. */}
+      <ellipse cx="85" cy="99" rx="7" ry="4.2" fill={skin.blush} opacity="0.16" />
+      <ellipse cx="115" cy="99" rx="7" ry="4.2" fill={skin.blush} opacity="0.12" />
+      {/* Brows. */}
+      <path d="M80 77 Q87 72.5 94 76" stroke={brow} strokeWidth="2.2" fill="none" strokeLinecap="round" />
+      <path d="M106 76 Q113 72.5 120 77" stroke={brow} strokeWidth="2.2" fill="none" strokeLinecap="round" />
+      <Eye cx={87.5} iris={iris} gaze={gaze} detail={detail} side={-1} />
+      <Eye cx={112.5} iris={iris} gaze={gaze} detail={detail} side={1} />
+      {/* Nose: one soft stroke and a nostril shadow. */}
+      <path d="M101 88 Q104.5 97 101.5 101" stroke={skin.shade} strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      <path d="M96 102 Q100 104 104 102" stroke={skin.shade} strokeWidth="1.2" fill="none" strokeLinecap="round" />
+      {/* Mouth: full lips with a gentle smile. */}
+      <path
+        d={`M91.5 ${108 - lift * 0.5} Q96 ${106} 100 107 Q104 106 108.5 ${108 - lift * 0.5} Q100 ${113 + smile * 1.4} 91.5 ${108 - lift * 0.5} Z`}
+        fill={skin.lip}
+      />
+      <path
+        d={`M91.5 ${108 - lift * 0.5} Q100 ${109.6 + smile * 1.6} 108.5 ${108 - lift * 0.5}`}
+        stroke="#6b3a30"
+        strokeWidth="0.8"
+        fill="none"
+        strokeLinecap="round"
+      />
+      {smile > 0.5 ? <path d="M94 109.6 Q100 112.4 106 109.6 L106 110.4 Q100 112.8 94 110.4 Z" fill="#ffffff" opacity="0.85" /> : null}
+    </g>
+  );
+}
+
+// ------------------------------------------------------------------ dress
+
+function Chiton({ fill, shade, detail, children }: { fill: string; shade: string; detail: boolean; children?: ReactNode }) {
+  return (
+    <g>
+      <path d="M22 210 Q26 158 66 144 Q84 138 90 132 L110 132 Q116 138 134 144 Q174 158 178 210 Z" fill={fill} />
+      {/* Shadow side and drapery folds. */}
+      <path d="M130 144 Q170 158 178 210 L150 210 Q150 170 130 144 Z" fill={shade} opacity="0.55" />
+      <path d="M90 132 Q100 156 110 132 L106 132 Q100 148 94 132 Z" fill={shade} opacity="0.6" />
+      {detail ? (
+        <g stroke={shade} strokeWidth="1.2" fill="none" strokeLinecap="round" opacity="0.9">
+          <path d="M70 160 Q76 180 72 205" />
+          <path d="M84 158 Q88 182 86 206" />
+          <path d="M118 160 Q114 182 117 206" />
+          <path d="M60 170 Q62 188 58 208" />
+        </g>
+      ) : null}
+      {children}
+    </g>
+  );
+}
+
+function Clasp({ x, y, r = 4.6 }: { x: number; y: number; r?: number }) {
+  return (
+    <g>
+      <circle cx={x} cy={y} r={r} fill={GOLD} />
+      <circle cx={x - r * 0.3} cy={y - r * 0.3} r={r * 0.35} fill={GOLD_LIGHT} />
+    </g>
+  );
+}
+
+// ------------------------------------------------------------------ the six
+
+function Juno({ detail }: { detail: boolean }) {
+  const hair = '#2a1d18';
+  return (
+    <g>
+      {/* Peacock feather rising behind her right shoulder. */}
+      <g>
+        <path d="M150 210 Q154 140 146 70" stroke="#5f6b4a" strokeWidth="2" fill="none" />
+        {detail
+          ? Array.from({ length: 16 }, (_, i) => {
+              const y = 80 + i * 8;
+              return (
+                <path
+                  key={i}
+                  d={`M${148 - i * 0.2} ${y} q-9 -3 -13 -9 M${148 - i * 0.2} ${y} q9 -3 13 -9`}
+                  stroke="#4f8f8a"
+                  strokeWidth="0.8"
+                  opacity="0.7"
+                  fill="none"
+                />
+              );
+            })
+          : null}
+        <ellipse cx="146" cy="66" rx="13" ry="17" fill="#3f7f86" />
+        <ellipse cx="146" cy="68" rx="8.6" ry="11.5" fill={GOLD_LIGHT} />
+        <ellipse cx="146" cy="69" rx="5.6" ry="7.6" fill="#2f8a8c" />
+        <ellipse cx="146" cy="70" rx="3.2" ry="4.6" fill={NAVY} />
+      </g>
+      {/* Sheer veil falling behind her. */}
+      <path d="M62 64 Q100 30 138 64 Q156 120 150 190 L50 190 Q44 120 62 64 Z" fill="#f6f1e6" opacity="0.55" />
+      {/* Hair: swept up into a crown of a bun. */}
+      <path d="M70 92 Q64 60 84 46 Q100 38 116 46 Q136 60 130 92 Q128 74 118 64 Q100 58 82 64 Q72 74 70 92 Z" fill={hair} />
+      <ellipse cx="100" cy="36" rx="20" ry="13" fill={hair} />
+      <Chiton fill="#24466b" shade="#1a3352" detail={detail}>
+        <Clasp x={68} y={147} />
+        <Clasp x={132} y={147} />
+        <path d="M88 133 Q100 150 112 133" stroke={GOLD} strokeWidth="2" fill="none" />
+      </Chiton>
+      <Face skin={SKIN.fair} iris="#5a3b26" brow="#2a1d18" detail={detail} smile={0.4} />
+      {/* Front of the hair: soft waves framing the brow. */}
+      <path d="M74 80 Q74 56 100 52 Q126 56 126 80 Q122 66 110 62 Q100 66 90 61 Q78 66 74 80 Z" fill={hair} />
+      {detail ? <path d="M84 60 Q92 58 98 63 M104 61 Q112 58 120 64" stroke="#4a3221" strokeWidth="1" fill="none" /> : null}
+      {/* Gold diadem with a navy jewel. */}
+      <path d="M76 60 Q100 44 124 60 L118 46 L109 52 L100 38 L91 52 L82 46 Z" fill={GOLD} />
+      <path d="M78 60 Q100 47 122 60" stroke={GOLD_DARK} strokeWidth="1.2" fill="none" />
+      <circle cx="100" cy="50" r="3.4" fill={NAVY} />
+      <circle cx="99" cy="49" r="1" fill="#9cc0ee" />
+      {/* Pearl earrings. */}
+      <circle cx="72.5" cy="99" r="2.6" fill="#f7f3ea" stroke="#d9cfbd" strokeWidth="0.6" />
+      <circle cx="127.5" cy="99" r="2.6" fill="#f7f3ea" stroke="#d9cfbd" strokeWidth="0.6" />
+    </g>
+  );
+}
+
+function Athena({ detail }: { detail: boolean }) {
+  const hair = '#5a3b26';
+  const bronze = '#b5874a';
+  return (
+    <g>
+      {/* Long hair falling behind her shoulders. */}
+      <path d="M70 80 Q62 120 66 160 L134 160 Q138 120 130 80 Z" fill="#4a3020" />
+      <Chiton fill="#efe8da" shade="#d9cdb6" detail={detail}>
+        {/* Gold collar, scalloped like a small aegis. */}
+        <path d="M74 142 Q100 160 126 142 Q118 156 100 160 Q82 156 74 142 Z" fill={GOLD} />
+        {detail
+          ? [80, 88, 96, 104, 112, 120].map((x) => (
+              <circle key={x} cx={x} cy={148 + Math.abs(100 - x) * -0.08 + 4} r="2" fill={GOLD_DARK} />
+            ))
+          : null}
+      </Chiton>
+      {/* Olive sprig at her shoulder. */}
+      <g>
+        <path d="M44 196 Q58 168 74 150" stroke="#6b7a4e" strokeWidth="2.2" fill="none" />
+        {[0, 1, 2, 3, 4].map((i) => {
+          const x = 48 + i * 6;
+          const y = 188 - i * 9;
+          return (
+            <g key={i}>
+              <ellipse cx={x - 5} cy={y - 2} rx="6" ry="2.4" fill="#7b8a5f" transform={`rotate(-35 ${x - 5} ${y - 2})`} />
+              <ellipse cx={x + 4} cy={y + 2} rx="6" ry="2.4" fill="#8f9e70" transform={`rotate(25 ${x + 4} ${y + 2})`} />
+            </g>
+          );
+        })}
+      </g>
+      <Face skin={SKIN.warm} iris="#6f7f56" brow="#4a3020" detail={detail} smile={0.25} gaze={-0.4} />
+      {/* Hair at the temples, under the helmet. */}
+      <path d="M74 84 Q72 64 82 58 L118 58 Q128 64 126 84 Q122 70 112 66 L88 66 Q78 70 74 84 Z" fill={hair} />
+      {/* Bronze helmet pushed up on her head, with a navy crest. */}
+      <path d="M68 62 Q70 22 100 18 Q130 22 132 62 Q122 54 100 54 Q78 54 68 62 Z" fill={bronze} />
+      <path d="M112 22 Q130 28 132 62 Q124 56 116 55 Q120 40 112 22 Z" fill="#8f6a38" opacity="0.7" />
+      <path d="M78 58 Q86 50 96 55 M104 55 Q114 50 122 58" stroke="#6e4f28" strokeWidth="2.2" fill="none" />
+      <path d="M70 62 Q100 50 130 62" stroke={GOLD_LIGHT} strokeWidth="1.4" fill="none" opacity="0.8" />
+      <path d="M100 18 Q60 0 44 40 Q70 18 100 26 Z" fill={NAVY} />
+      <path d="M100 18 Q74 -2 52 26" stroke="#3b628f" strokeWidth="1.2" fill="none" opacity={detail ? 1 : 0} />
+    </g>
+  );
+}
+
+function Nora({ detail }: { detail: boolean }) {
+  const hair = '#2b1d16';
+  const curls: Array<[number, number, number]> = [
+    [72, 70, 12], [76, 54, 12], [90, 44, 12], [106, 42, 12], [122, 50, 12], [130, 66, 11],
+    [70, 88, 10], [131, 86, 10], [68, 104, 9], [133, 104, 9], [72, 118, 8], [129, 120, 8],
+  ];
+  return (
+    <g>
+      {curls.map(([x, y, r], i) => (
+        <circle key={`b${i}`} cx={x} cy={y} r={r + 2} fill="#21160f" />
+      ))}
+      <Chiton fill="#efe8da" shade="#d6c8ad" detail={detail}>
+        {/* Coral sash across the body. */}
+        <path d="M52 156 Q100 150 150 196 L138 208 Q96 168 46 172 Z" fill="#d9735b" />
+        <Clasp x={66} y={148} r={4} />
+      </Chiton>
+      <Face skin={SKIN.brown} iris="#4a2d1a" brow="#2b1d16" detail={detail} smile={0.75} gaze={0.3} />
+      {/* Curls framing the face. */}
+      {curls.map(([x, y, r], i) => (
+        <circle key={`f${i}`} cx={x} cy={y} r={r} fill={hair} />
+      ))}
+      {detail
+        ? curls.map(([x, y, r], i) => (
+            <path key={`s${i}`} d={`M${x - r * 0.5} ${y} q${r * 0.5} ${-r * 0.6} ${r * 0.9} 0`} stroke="#4a3221" strokeWidth="1" fill="none" />
+          ))
+        : null}
+      <path d="M78 66 Q90 56 100 60 Q112 54 124 66 Q114 62 100 66 Q88 62 78 66 Z" fill={hair} />
+      {/* Gold ribbon fillet. */}
+      <path d="M72 62 Q100 48 128 62" stroke={GOLD} strokeWidth="4" fill="none" strokeLinecap="round" />
+      {/* A quill tucked behind her ear. */}
+      <g transform="rotate(-28 132 84)">
+        <path d="M132 112 L132 52" stroke="#8a7a60" strokeWidth="1.4" />
+        <path d="M132 54 Q144 66 140 96 Q134 100 132 104 Q130 80 132 54 Z" fill="#fbf8f1" />
+        {detail ? <path d="M133 62 l6 4 M133 70 l7 4 M133 78 l6 4 M133 86 l5 3" stroke="#d9cfbd" strokeWidth="0.8" /> : null}
+      </g>
+    </g>
+  );
+}
+
+function Star({ x, y, r }: { x: number; y: number; r: number }) {
+  const points = Array.from({ length: 8 }, (_, i) => {
+    const a = (Math.PI / 4) * i - Math.PI / 2;
+    const rad = i % 2 === 0 ? r : r * 0.4;
+    return `${x + Math.cos(a) * rad},${y + Math.sin(a) * rad}`;
+  }).join(' ');
+  return <polygon points={points} fill="#eef2f7" stroke="#a9b6c6" strokeWidth="0.6" />;
+}
+
+function Vera({ detail }: { detail: boolean }) {
+  const hair = '#8b6a45';
+  return (
+    <g>
+      {/* Low knot at the nape. */}
+      <ellipse cx="100" cy="122" rx="20" ry="11" fill="#6b4f33" />
+      <Chiton fill="#a9c1da" shade="#89a6c4" detail={detail}>
+        {/* A tiny gold balance on a fine chain. */}
+        <path d="M86 134 Q100 150 114 134" stroke={GOLD} strokeWidth="0.9" fill="none" />
+        <g transform="translate(100 152)">
+          <path d="M0 -4 L0 8 M-9 0 L9 0" stroke={GOLD_DARK} strokeWidth="1.4" />
+          <path d="M-9 0 L-12 6 L-6 6 Z M9 0 L6 6 L12 6 Z" fill={GOLD} />
+          <circle cx="0" cy="-4" r="1.6" fill={GOLD} />
+        </g>
+      </Chiton>
+      <Face skin={SKIN.fair} iris="#5f7f9c" brow="#6b4f33" detail={detail} smile={0.3} gaze={-0.2} />
+      {/* Centre-parted waves drawn back. */}
+      <path d="M74 90 Q68 56 100 48 Q132 56 126 90 Q124 72 114 66 Q106 62 100 62 Q94 62 86 66 Q76 72 74 90 Z" fill={hair} />
+      <path d="M100 50 L100 58" stroke="#6b4f33" strokeWidth="1.2" />
+      {detail ? <path d="M90 56 Q80 64 77 78 M110 56 Q120 64 123 78" stroke="#6b4f33" strokeWidth="1" fill="none" /> : null}
+      {/* Circlet of small silver stars. */}
+      <path d="M74 66 Q100 46 126 66" stroke="#c9d3df" strokeWidth="1.6" fill="none" />
+      {[
+        [78, 62, 4.5],
+        [88, 55, 5],
+        [100, 51, 6],
+        [112, 55, 5],
+        [122, 62, 4.5],
+      ].map(([x, y, r]) => (
+        <Star key={x} x={x} y={y} r={detail ? r : r * 1.2} />
+      ))}
+    </g>
+  );
+}
+
+function Cleo({ detail }: { detail: boolean }) {
+  const hair = '#6b3f26';
+  return (
+    <g>
+      <Chiton fill="#f5f3ee" shade="#ddd7cb" detail={detail}>
+        {/* Navy border along the neckline. */}
+        <path d="M66 145 Q84 139 90 133 Q100 152 110 133 Q116 139 134 145" stroke={NAVY} strokeWidth="4" fill="none" />
+        {/* A scroll resting at her shoulder. */}
+        <g transform="rotate(-38 58 168)">
+          <rect x="30" y="160" width="58" height="16" rx="8" fill="#efe1bf" />
+          <ellipse cx="88" cy="168" rx="5" ry="8" fill="#e0cc9e" />
+          <ellipse cx="88" cy="168" rx="2" ry="3.4" fill="#c4ad79" />
+          {detail ? <path d="M36 165 L80 165 M36 171 L74 171" stroke="#c4ad79" strokeWidth="0.8" /> : null}
+        </g>
+      </Chiton>
+      <Face skin={SKIN.olive} iris="#6a4a2a" brow="#4a2a18" detail={detail} smile={0.45} gaze={0.4} />
+      {/* Short soft waves. */}
+      <path d="M72 96 Q64 56 100 48 Q136 56 128 96 Q126 74 116 66 Q104 70 94 64 Q80 70 72 96 Z" fill={hair} />
+      <path d="M72 96 Q70 106 76 112 Q74 100 76 92 Z M128 96 Q130 106 124 112 Q126 100 124 92 Z" fill={hair} />
+      {detail ? <path d="M86 58 Q96 56 102 64 M106 58 Q116 58 120 66" stroke="#8b5a3a" strokeWidth="1" fill="none" /> : null}
+      {/* Gold laurel wreath. */}
+      {[-1, 1].map((side) =>
+        [0, 1, 2, 3, 4].map((i) => {
+          const t = i / 4;
+          const x = 100 + side * (12 + t * 18);
+          const y = 50 + t * 20;
+          return (
+            <ellipse
+              key={`${side}-${i}`}
+              cx={x}
+              cy={y}
+              rx="6.2"
+              ry="2.6"
+              fill={i % 2 ? GOLD : GOLD_LIGHT}
+              transform={`rotate(${side * (20 + t * 40)} ${x} ${y})`}
+            />
+          );
+        }),
+      )}
+    </g>
+  );
+}
+
+function Agora({ detail }: { detail: boolean }) {
+  const hair = '#1a1410';
+  return (
+    <g>
+      {/* The crowd she speaks for: faint figures and speech marks in the disc. */}
+      <g opacity="0.16" fill={NAVY}>
+        {[
+          [30, 74, 1],
+          [52, 58, 0.8],
+          [158, 60, 0.85],
+          [176, 84, 1],
+        ].map(([x, y, s]) => (
+          <g key={x} transform={`translate(${x} ${y}) scale(${s})`}>
+            <circle cx="0" cy="-10" r="7" />
+            <path d="M-13 16 Q-12 0 0 0 Q12 0 13 16 Z" />
+          </g>
+        ))}
+        {detail ? (
+          <text x="38" y="36" fontSize="26" fontFamily="Georgia, serif">
+            “
+          </text>
+        ) : null}
+        {detail ? (
+          <text x="150" y="40" fontSize="26" fontFamily="Georgia, serif">
+            ”
+          </text>
+        ) : null}
+      </g>
+      {/* Coily hair gathered high, with a gold band. */}
+      <ellipse cx="100" cy="42" rx="26" ry="20" fill={hair} />
+      <Chiton fill="#efe8da" shade="#d6c8ad" detail={detail}>
+        {/* Terracotta himation over one shoulder. */}
+        <path d="M22 210 Q24 162 70 144 Q96 150 128 206 L22 210 Z" fill="#b0654b" />
+        <path d="M70 144 Q96 150 128 206 L114 208 Q90 162 64 150 Z" fill="#94533d" opacity="0.7" />
+      </Chiton>
+      {/* An open hand, raised in welcome. */}
+      <g transform="translate(-22 4)">
+        <path d="M150 210 Q150 176 156 160" stroke="#efe8da" strokeWidth="16" strokeLinecap="round" fill="none" />
+        <path d="M148 166 Q146 150 150 140 L154 140 L155 150 L157 136 L161 136 L161 150 L164 138 L168 139 L166 152 L170 146 L173 148 Q170 162 162 170 Q154 172 148 166 Z" fill={SKIN.deep.base} />
+      </g>
+      <Face skin={SKIN.deep} iris="#3a2418" brow="#1a1410" detail={detail} smile={0.7} gaze={0.2} />
+      <path d="M74 84 Q72 60 100 54 Q128 60 126 84 Q120 68 100 64 Q80 68 74 84 Z" fill={hair} />
+      {detail
+        ? [78, 86, 94, 102, 110, 118, 84, 98, 112].map((x, i) => (
+            <circle key={i} cx={x} cy={i < 6 ? 36 + (i % 2) * 4 : 30} r="1" fill="#3a2a22" />
+          ))
+        : null}
+      <path d="M76 58 Q100 46 124 58" stroke={GOLD} strokeWidth="3.4" fill="none" strokeLinecap="round" />
+      <circle cx="72.5" cy="99" r="2.4" fill={GOLD} />
+      <circle cx="127.5" cy="99" r="2.4" fill={GOLD} />
+    </g>
+  );
+}
+
+const ART: Record<GoddessId, (props: { detail: boolean }) => ReactNode> = {
+  atrium: Juno,
+  library: Athena,
+  agora: Agora,
+  scriptorium: Nora,
+  observatory: Vera,
+  archive: Cleo,
+};
+
+const NAMES: Record<GoddessId, string> = {
+  atrium: 'Juno',
+  library: 'Athena',
+  agora: 'the Agora',
+  scriptorium: 'Nora',
+  observatory: 'Vera',
+  archive: 'Cleo',
+};
+
+interface GoddessPortraitProps {
+  id: GoddessId;
+  size?: number;
+  className?: string;
+}
+
+/** An agent's illustrated portrait, cropped to a circle with a thin navy rim. */
+export function GoddessPortrait({ id, size = 56, className }: GoddessPortraitProps) {
+  const uid = useId().replace(/:/g, '');
+  const detail = size >= 48;
+  const Art = ART[id];
+  return (
+    <svg
+      viewBox="0 0 200 200"
+      width={size}
+      height={size}
+      className={cn('shrink-0', className)}
+      role="img"
+      aria-label={`Illustrated portrait of ${NAMES[id]}`}
+    >
+      <defs>
+        <radialGradient id={`gd-${uid}`} cx="42%" cy="32%" r="78%">
+          <stop offset="0" stopColor="#fbf6ea" />
+          <stop offset="0.65" stopColor="#efe4cc" />
+          <stop offset="1" stopColor="#e3d3b2" />
+        </radialGradient>
+        <clipPath id={`gc-${uid}`}>
+          <circle cx="100" cy="100" r="99" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#gc-${uid})`}>
+        <rect width="200" height="200" fill={`url(#gd-${uid})`} />
+        {/* Framed close, so the face fills the portrait. */}
+        <g transform="translate(100 104) scale(1.22) translate(-100 -92)">
+          <Art detail={detail} />
+        </g>
+      </g>
+      <circle cx="100" cy="100" r="98" fill="none" stroke={NAVY} strokeWidth={detail ? 2.4 : 5} />
+    </svg>
+  );
+}

@@ -12,10 +12,11 @@
   --color-graphite: #33405a;      /* body text */
   --color-smoke: #5e6878;         /* muted text, metadata (5.7:1 on white) */
   --color-paper-white: #ffffff;   /* card surface */
-  --color-ash-mist: #f7f6f2;      /* page canvas and quiet fills */
-  --color-gilt: #e2dacb;          /* hairlines, rules (a whisper of brass) */
-  --color-gilt-soft: #efeae0;     /* hover fills, soft rules */
-  --color-brass: #a07c3b;         /* the one classical detail: tiny marks only */
+  --color-ash-mist: #f8f4ea;      /* page canvas: warm white-beige */
+  --color-gilt: #e6dcc6;          /* hairlines, rules (beige) */
+  --color-gilt-soft: #f1e9d6;     /* hover fills, soft rules */
+  --color-brass: #9a7420;         /* yellow-gold detail: eyebrows, small marks */
+  --color-sun: #e9c46a;           /* soft yellow highlight fills */
   --color-walnut: #3b2616;
   --color-night: #1d2140;
 
@@ -246,4 +247,31 @@ body {
   --color-gilt: #e2dacb;
   --color-gilt-soft: #efeae0;
   color: var(--color-graphite);
+}
+
+/* The home hero: light cream in light mode, navy in dark mode. */
+.hero-surface {
+  background:
+    radial-gradient(120% 90% at 78% 0%, rgba(233, 196, 106, 0.28) 0%, rgba(233, 196, 106, 0) 55%),
+    linear-gradient(180deg, #fffdf8 0%, #f3ead7 100%);
+}
+.hero-scrim {
+  background: linear-gradient(180deg, rgba(255, 253, 248, 0.55) 0%, rgba(255, 253, 248, 0.1) 50%, rgba(243, 234, 215, 0.92) 100%);
+}
+:root[data-theme='dark'] .hero-surface {
+  background: radial-gradient(120% 90% at 75% 0%, #21436e 0%, #12284a 45%, #0b1a33 100%);
+}
+:root[data-theme='dark'] .hero-scrim {
+  background: linear-gradient(180deg, rgba(13, 30, 56, 0.35) 0%, rgba(13, 30, 56, 0.15) 45%, rgba(8, 18, 34, 0.85) 100%);
+}
+:root[data-theme='dark'] {
+  --color-brass: #e3c27a;
+  --color-sun: #c9a54d;
+}
+
+/* The deck wears the company's colour (read from its website): bars, accents
+   and the cover. Falls back to navy when no brand colour is known. */
+.brand-scope,
+:root[data-theme='dark'] .force-light.brand-scope {
+  --color-signal-blue: var(--color-brand, #1d3f6e);
 }

@@ -12,7 +12,6 @@ import {
 } from '../lib/queries';
 import { AgentSeal } from '../world/AgentSeal';
 import {
-  AskJuno,
   CompanyChips,
   CompanySearch,
   ResearchProgress,
@@ -20,6 +19,7 @@ import {
 } from '../world/JunoDesk';
 import { gsap, Marquee, MOTION_OK, SplitTitle } from '../world/motion';
 import { ROOMS, type Room, type SceneKind } from '../world/rooms';
+import { CouncilChat } from '../world/CouncilChat';
 import { Scene } from '../world/Scene';
 
 function plural(n: number, one: string, many = `${one}s`): string {
@@ -116,8 +116,8 @@ function Council({ guide }: { guide: SceneKind | null }) {
             <AgentSeal room={room} size={room.id === guide ? 64 : 56} inverse />
           </span>
           {/* Fixed white: the council sits on the hero's dark foot in both themes. */}
-          <span className="text-[13px] font-semibold text-white">{room.agent}</span>
-          <span className="text-[12px] text-white/75">{room.label}</span>
+          <span className="text-[13px] font-semibold text-ink-black">{room.agent}</span>
+          <span className="text-[12px] text-smoke">{room.label}</span>
         </li>
       ))}
     </ul>
@@ -160,7 +160,6 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
       const scroll = { trigger: el, start: 'top top+=80', end: 'bottom top+=80', scrub: 0.6 };
       gsap.to(el.querySelector('[data-scene]'), { scale: 1.35, yPercent: 8, ease: 'none', scrollTrigger: scroll });
       gsap.to(el.querySelector('[data-copy]'), { y: -140, opacity: 0, ease: 'none', scrollTrigger: scroll });
-      gsap.to(el.querySelector('[data-juno]'), { y: -60, opacity: 0.2, ease: 'none', scrollTrigger: scroll });
       gsap.to(el.querySelector('[data-council]'), { y: -60, ease: 'none', scrollTrigger: scroll });
       gsap.from(el.querySelectorAll('[data-rise]'), {
         y: 34,
@@ -182,58 +181,39 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
     return () => mm.revert();
   }, []);
   return (
-    <section ref={ref} className="relative overflow-hidden rounded-[18px] bg-[radial-gradient(120%_90%_at_75%_0%,#21436e_0%,#12284a_45%,#0b1a33_100%)] shadow-glow">
+    <section ref={ref} className="hero-surface relative overflow-hidden rounded-[18px] shadow-glow">
       <div data-scene className="absolute inset-0 origin-[70%_60%]">
-        <Scene kind="atrium" className="h-full w-full opacity-25 [filter:invert(1)_grayscale(1)]" />
+        <Scene kind="atrium" className="h-full w-full opacity-20 [filter:grayscale(1)]" />
       </div>
       <div
-        className="absolute inset-0 bg-[linear-gradient(180deg,rgba(13,30,56,0.35)_0%,rgba(13,30,56,0.15)_45%,rgba(8,18,34,0.85)_100%)]"
+        className="hero-scrim absolute inset-0"
         aria-hidden="true"
       />
-      {/* Juno herself, after Rubens, in an oval frame to the right of her words.
-          Wide screens only; the council shows her on phones. */}
-      <div
-        data-juno
-        className="pointer-events-none absolute top-10 right-[5%] hidden w-[300px] lg:block xl:right-[8%] xl:w-[330px]"
-        aria-hidden="true"
-      >
-        <div className="absolute inset-[-12%] rounded-full bg-[radial-gradient(circle_at_50%_40%,rgba(120,160,214,0.38),rgba(120,160,214,0)_62%)]" />
-        <figure className="agent-float relative [animation-duration:9s]">
-          <img
-            src="/agents/juno.jpg"
-            alt=""
-            className="aspect-[4/5] w-full rounded-[999px] object-cover object-[50%_35%] shadow-[0_0_0_2px_rgba(230,217,191,0.75),0_0_0_9px_rgba(230,217,191,0.12),0_24px_50px_-12px_rgba(0,0,0,0.6)]"
-          />
-          <figcaption className="mt-3 text-center text-[12px] tracking-[0.06em] text-white/60">
-            Juno · after Rubens
-          </figcaption>
-        </figure>
-      </div>
       <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
+        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
         <div data-copy className="flex max-w-[640px] flex-col gap-4">
-          <span data-rise className="text-[12px] font-medium tracking-[0.08em] text-[#e6d9bf] uppercase">
+          <span data-rise className="text-[12px] font-medium tracking-[0.08em] text-brass uppercase">
             {returning ? 'Welcome back' : 'Welcome'}
           </span>
           <SplitTitle
             text="Your whole marketing team, working together."
             delay={0.2}
-            className="font-display text-[40px] leading-[1.08] text-white md:text-[56px]"
+            className="font-display text-[40px] leading-[1.08] text-ink-black md:text-[56px]"
           />
-          <p data-rise className="max-w-[560px] text-[20px] leading-[1.4] text-white/80">
+          <p data-rise className="max-w-[560px] text-[20px] leading-[1.4] text-graphite">
             {!company
               ? '“I’m Juno. Name any company and the team gets to work: research, customers, ideas, and something you can present.”'
               : researching
                 ? `“We’re still researching ${title}. Walk the rooms meanwhile; they fill in as each of us finishes.”`
-                : `“The team has researched ${title}. Ask me anything about it.”`}
+                : `“The team has been working on ${title}. Listen in, then join the conversation.”`}
           </p>
           <div data-rise className="flex flex-col gap-3 pt-1">
-            {company && !researching && !newCompany ? <AskJuno company={title} onGo={onGo} /> : null}
-            {!company || newCompany ? <CompanySearch dark /> : null}
+            {!company || newCompany ? <CompanySearch /> : null}
             {company ? (
               <button
                 type="button"
                 onClick={() => setNewCompany((v) => !v)}
-                className="w-fit rounded-[8px] bg-white/10 px-3 py-1 text-[14px] text-white/85 hover:bg-white/20"
+                className="w-fit rounded-[8px] bg-ink-black/5 px-3 py-1 text-[14px] text-graphite hover:bg-ink-black/10"
               >
                 {newCompany ? `Back to ${title}` : 'Study another company'}
               </button>
@@ -242,17 +222,23 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
           <div data-rise className="flex flex-wrap items-center gap-3">
             <a
               href="#doors"
-              className="inline-flex items-center gap-2 rounded-[10px] border border-white/25 px-4 py-2.5 text-[14px] font-medium text-white hover:bg-white/10"
+              className="inline-flex items-center gap-2 rounded-[10px] border border-ink-black/20 bg-paper-white/60 px-4 py-2.5 text-[14px] font-medium text-ink-black hover:bg-paper-white"
             >
               Walk the rooms <ArrowDown size={14} aria-hidden="true" />
             </a>
             <Link
               to="/sources"
-              className="inline-flex items-center gap-2 rounded-[10px] border border-white/25 px-4 py-2.5 text-[14px] font-medium text-white hover:bg-white/10"
+              className="inline-flex items-center gap-2 rounded-[10px] border border-ink-black/20 bg-paper-white/60 px-4 py-2.5 text-[14px] font-medium text-ink-black hover:bg-paper-white"
             >
               Add your own files and links
             </Link>
           </div>
+        </div>
+        {company && !researching ? (
+          <div data-rise>
+            <CouncilChat company={title} onGo={onGo} />
+          </div>
+        ) : null}
         </div>
         {children}
       </div>
@@ -335,7 +321,7 @@ export default function Atrium() {
         onGo={enter}
       >
         <div data-council className="flex flex-col items-center gap-4">
-          <span className="text-[12px] font-medium tracking-[0.04em] text-paper-white/80 uppercase">
+          <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
             The council
           </span>
           <Council guide={null} />

@@ -1298,8 +1298,9 @@ def create_app(
         if not data["slides"]:
             raise HTTPException(status_code=404, detail="no research yet to present")
         name = _slugify(data["company"] or "agora") or "agora"
+        brand = _project_meta(app.state.config.project_dir).get("brand") or {}
         return Response(
-            render_pptx(data),
+            render_pptx(data, accent=brand.get("accent_text")),
             media_type=PPTX_MEDIA_TYPE,
             headers={"Content-Disposition": f'attachment; filename="{name}-research.pptx"'},
         )
