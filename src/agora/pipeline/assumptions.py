@@ -39,6 +39,9 @@ def _extract_numbers(text: str) -> set[str]:
     return {norm for m in _NUMBER_RE.finditer(text) if (norm := _normalize_number(m.group(0)))}
 
 
+_CODE_SECTIONS = frozenset({"evidence basis", "limitations", "sources", "evidence map"})
+
+
 def _iter_scan_units(markdown: str) -> Iterator[str]:
     """Yield the enclosing scan unit (heading, list item, or sentence) for numeric scanning.
 
@@ -46,9 +49,15 @@ def _iter_scan_units(markdown: str) -> Iterator[str]:
     (the code-rendered ledger, sizing, and gate-appendix tables) are skipped so
     their numbers never enter the quantification denominator.
     """
+    skipping = False
     for raw in markdown.split("\n"):
         stripped = raw.strip()
-        if not stripped or stripped.startswith(">") or stripped.startswith("|"):
+        heading = re.match(r"^(#{1,2})\s+(.*)$", stripped)
+        if heading:
+            # Sections code appends after the model's text (the Evidence Basis
+            # count, limitations, the source list) state counts, not claims.
+            skipping = heading.group(2).strip().lower() in _CODE_SECTIONS
+        if skipping or not stripped or stripped.startswith(">") or stripped.startswith("|"):
             continue
         marker = re.match(r"^(?:[-*+]\s+|\d+\.\s+|#{1,6}\s+)", stripped)
         if marker:
