@@ -368,6 +368,9 @@ export function useDeck(): UseQueryResult<Deck> {
     queryKey: keys.deck,
     queryFn: api.getDeck,
     staleTime: STALE_MEDIUM,
+    // Pictures are hunted in the background; check back until they land.
+    refetchInterval: (query) =>
+      query.state.data?.slides.length && query.state.data.visuals_ready === false ? 5000 : false,
   });
 }
 

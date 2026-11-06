@@ -1,0 +1,144 @@
+"""Routes for Nora's posts and the creators she suggests.
+
+Listing, photo search, picking a photo and downloading are code only (photo
+search calls Openverse, never a model). ``POST /api/posts/revise`` is the one
+route that asks Nora (the model) to rewrite posts from the user's feedback.
+Creator photos saved by :mod:`agora.creators` are served from the project
+folder.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel
+
+from agora.creators import photo_path
+from agora.pipeline import posts as posts_pipeline
+from agora.store.db import connect
+
+
+class ReviseRequest(BaseModel):
+    """Body for ``POST /api/posts/revise``: feedback, optionally for some posts."""
+
+    feedback: str
+    ids: list[str] | None = None
+
+
+class SearchRequest(BaseModel):
+    """Body for ``POST /api/posts/{id}/search``: words to search photos for."""
+
+    query: str
+
+
+class ChooseRequest(BaseModel):
+    """Body for ``POST /api/posts/{id}/photo``: which candidate to use."""
+
+    index: int
+
+
+def register_post_routes(app: FastAPI) -> None:
+    """Attach the post and creator-photo endpoints to ``app``."""
+
+    def project() -> Path:
+        return Path(app.state.config.project_dir)
+
+    def conn():  # noqa: ANN202 - sqlite3 connection, closed by the caller
+        return connect(project() / "agora.db")
+
+    def post_or_404(post_id: str) -> dict[str, Any]:
+        db = conn()
+        try:
+            return posts_pipeline.ensure_post(db, project(), post_id)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="no such post") from error
+        finally:
+            db.close()
+
+    @app.get("/api/posts")
+    def posts() -> list[dict[str, Any]]:
+        """Every concept as a post, newest first (stored photos only, no searching)."""
+        db = conn()
+        try:
+            return posts_pipeline.list_posts(db, project())
+        finally:
+            db.close()
+
+    @app.get("/api/posts/{post_id}")
+    def post(post_id: str) -> dict[str, Any]:
+        """One post; finds its photo and references on first view."""
+        return post_or_404(post_id)
+
+    @app.post("/api/posts/{post_id}/photo")
+    def choose(post_id: str, body: ChooseRequest) -> dict[str, Any]:
+        """Use another of the post's candidate photos."""
+        db = conn()
+        try:
+            return posts_pipeline.choose_photo(db, project(), post_id, body.index)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="no such post") from error
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            db.close()
+
+    @app.post("/api/posts/{post_id}/search")
+    def search(post_id: str, body: SearchRequest) -> dict[str, Any]:
+        """Search photos with the user's own words (no model)."""
+        db = conn()
+        try:
+            return posts_pipeline.search_photo(db, project(), post_id, body.query)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="no such post") from error
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            db.close()
+
+    @app.get("/api/posts/{post_id}/download.png")
+    def download_png(post_id: str) -> Response:
+        """The post as a ready-to-share 1080x1350 image."""
+        item = post_or_404(post_id)
+        photo = None
+        if item["image"]:
+            photo = posts_pipeline.photo_bytes(project(), post_id, item["image"]["url"])
+        name = re.sub(r"[^a-z0-9]+", "-", item["hook"].lower()).strip("-")[:40] or "post"
+        return Response(
+            posts_pipeline.compose_png(item, photo),
+            media_type="image/png",
+            headers={"Content-Disposition": f'attachment; filename="{name}.png"'},
+        )
+
+    @app.get("/api/posts/{post_id}/caption.txt")
+    def download_caption(post_id: str) -> Response:
+        """Hook, caption, hashtags and photo credit as plain text."""
+        item = post_or_404(post_id)
+        return Response(posts_pipeline.caption_text(item), media_type="text/plain; charset=utf-8")
+
+    @app.post("/api/posts/revise")
+    def revise(body: ReviseRequest) -> dict[str, Any]:
+        """Nora rewrites posts from the user's feedback (uses the model)."""
+        # Imported here: agora.server imports this module while it is loading.
+        from agora import server
+
+        db = conn()
+        try:
+            return posts_pipeline.revise_posts(
+                server.build_llm(app.state.config, db), db, project(), body.feedback, body.ids
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            db.close()
+
+    @app.get("/api/creators/{handle}.jpg")
+    def creator_photo(handle: str) -> FileResponse:
+        """A creator's public profile photo, saved when their handle was checked."""
+        path = photo_path(project(), handle)
+        if path is None:
+            raise HTTPException(status_code=404, detail="no photo")
+        return FileResponse(path, media_type="image/jpeg")

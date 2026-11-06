@@ -12,6 +12,13 @@ export const KIND_LABELS: Record<string, string> = {
   exec_memo: 'Exec Memo',
   market_sizing: 'Market Sizing',
   competitive_landscape: 'Competitive Landscape',
+  swot: 'SWOT',
+  pestle: 'PESTLE',
+  porter: 'Five Forces',
+  ansoff: 'Ansoff Matrix',
+  bcg: 'BCG Matrix',
+  perceptual_map: 'Perceptual Map',
+  brand_audit: 'Brand Audit',
 };
 
 // Acronyms that keep upper-case rendering when they appear as a whole word.

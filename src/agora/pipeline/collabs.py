@@ -1,10 +1,13 @@
-"""Nora's influencer collaboration ideas: creator types grounded in the research.
+"""Nora's influencer collaborations: real creators, grounded in the research.
 
-The model proposes creator archetypes per persona. Code then checks what it
-can: persona ids must exist, citations must name evidence rows that were
-shown, a named creator is kept only if the name really appears in the cited
-row, and search links are built here from the suggested terms. Ideas are saved
-as ``collabs.json`` in the project folder.
+The model proposes creator types per persona and, for each, a few real
+Instagram creators it knows of. Code then checks what it can: persona ids must
+exist, citations must name evidence rows that were shown, and every creator's
+handle is looked up on Instagram (:func:`agora.creators.verify_instagram`).
+Only creators whose public profile exists are kept, shown with the name,
+follower count, bio and photo from that profile, never the model's. A creator
+named in the evidence itself is kept with that row's id. Search links are
+built here from the suggested terms. Ideas are saved as ``collabs.json``.
 """
 
 from __future__ import annotations
@@ -12,10 +15,12 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus
 
+from agora.creators import clean_handle, verify_instagram
 from agora.llm.base import LLM
 from agora.prompting import UNTRUSTED_RULES, fence_data, render_prompt
 from agora.store.evidence import EvidenceStore
@@ -27,6 +32,7 @@ COLLABS_FILE = "collabs.json"
 _E_RE = re.compile(r"\[E:\s*([A-Za-z0-9_]+)\]")
 _EVIDENCE_ROWS = 25
 _PLATFORMS = {"instagram": "Instagram", "tiktok": "TikTok", "youtube": "YouTube"}
+_CREATORS_PER_IDEA = 3
 
 
 def load_collabs(project_dir: Path) -> dict[str, Any]:
@@ -82,6 +88,30 @@ def _persona_lines(personas: list[Any]) -> str:
     return "\n".join(lines)
 
 
+def _suggested(raw: dict[str, Any]) -> list[dict[str, str]]:
+    """The model's creator suggestions for one idea, as clean handles."""
+    out: list[dict[str, str]] = []
+    for creator in raw.get("creators") or []:
+        if not isinstance(creator, dict):
+            continue
+        handle = clean_handle(str(creator.get("instagram") or creator.get("handle") or ""))
+        if handle and all(c["handle"] != handle for c in out):
+            out.append({"handle": handle, "why": str(creator.get("why", "")).strip()[:240]})
+        if len(out) >= _CREATORS_PER_IDEA:
+            break
+    return out
+
+
+def _verify_all(raw_ideas: list[dict[str, Any]], project_dir: Path) -> dict[str, dict[str, Any]]:
+    """Look every suggested handle up on Instagram at once; keep the real ones."""
+    handles = list(dict.fromkeys(s["handle"] for r in raw_ideas for s in _suggested(r)))
+    if not handles:
+        return {}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        found = pool.map(lambda h: verify_instagram(h, project_dir), handles)
+    return {h: p for h, p in zip(handles, found, strict=True) if p is not None}
+
+
 def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict[str, Any]:
     """Ask Nora for creator ideas, check them in code, save and return them.
 
@@ -110,8 +140,10 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
     )
     written = llm.complete_json(prompt, role="writer", required_keys=("ideas",))
     names = {p.id: p.name for p in personas}
+    raw_ideas = [r for r in written.get("ideas") or [] if isinstance(r, dict)]
+    profiles = _verify_all(raw_ideas, Path(project_dir))
     ideas: list[dict[str, Any]] = []
-    for raw in written.get("ideas") or []:
+    for raw in raw_ideas:
         if not isinstance(raw, dict) or not str(raw.get("archetype", "")).strip():
             continue
         why = str(raw.get("why", "")).strip()
@@ -126,6 +158,23 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
             row = by_id.get(str(creator.get("evidence_id", "")))
             if name and row is not None and name.lower() in (row.text or "").lower():
                 named.append({"name": name, "evidence_id": row.id})
+        creators = []
+        for suggestion in _suggested(raw):
+            profile = profiles.get(suggestion["handle"])
+            if profile is None or any(c["handle"] == profile["handle"] for c in creators):
+                continue
+            mentioned = next(
+                (
+                    row.id
+                    for row in rows
+                    if f"@{profile['handle']}" in (row.text or "").lower()
+                    or profile["name"].lower() in (row.text or "").lower()
+                ),
+                None,
+            )
+            creators.append(
+                {**profile, "why": suggestion["why"], "evidence_id": mentioned, "verified": True}
+            )
         platform = _PLATFORMS.get(str(raw.get("platform", "")).strip().lower(), "Instagram")
         terms = [str(t) for t in raw.get("search_terms") or [] if str(t).strip()]
         ideas.append(
@@ -142,8 +191,10 @@ def draft_collabs(llm: LLM, conn: sqlite3.Connection, project_dir: Path) -> dict
                 "hooks": [str(h) for h in raw.get("hooks") or []][:3],
                 "search": search_links(terms),
                 "named_creators": named,
+                "creators": creators,
             }
         )
-    data = {"created_at": utcnow(), "ideas": ideas}
+    dropped = sum(len(_suggested(r)) for r in raw_ideas) - sum(len(i["creators"]) for i in ideas)
+    data = {"created_at": utcnow(), "ideas": ideas, "unverified_dropped": max(0, dropped)}
     (Path(project_dir) / COLLABS_FILE).write_text(json.dumps(data, indent=2), encoding="utf-8")
     return data

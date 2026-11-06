@@ -139,6 +139,8 @@ def generate_concepts(
                 "visual": str(item.get("visual", "")).strip(),
                 "format": fmt if fmt in FORMATS else "unspecified",
                 "phrase_ids": used,
+                "image_query": " ".join(str(item.get("image_query", "")).split()[:6]),
+                "hashtags": [str(t) for t in item.get("hashtags") or [] if str(t).strip()][:8],
             }
         )
         if len(concepts) >= n:

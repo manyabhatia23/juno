@@ -108,3 +108,105 @@ def test_pptx_uses_company_colour() -> None:
 
     assert "C80026" in cover_xml(render_pptx(deck, accent="#c80026"))
     assert "1D3F6E" in cover_xml(render_pptx(deck))
+
+
+_ANSOFF_MD = """## Summary
+
+**Recommended primary route: market penetration in the U.S. core.** Text.
+
+## Market penetration
+
+Existing products, existing markets. **Quadrant risk: low to medium.**
+
+**Option 1: Reinforce value in the U.S. to recover traffic.**
+- Evidence it is plausible: The CEO said value is working [E:ev_1]. More text.
+- Main risk: Nothing links the value claim to traffic [E:ev_1].
+- Relative risk: Medium.
+
+**Option 2: Fix order accuracy.**
+- Evidence it is plausible: The index ranks the brand last [E:ev_2].
+- Main risk: No breakdown by driver.
+- Relative risk: Low.
+
+## Diversification
+
+**Option 1: New formats abroad.**
+- Evidence it is plausible: Not evidenced. Nothing covers this.
+- Main risk: Stretches everything.
+- Relative risk: High.
+
+## Recommended sequence
+
+1. **Scale the September steps** in the markets where they worked (penetration, option 3) [E:ev_1].
+2. **Defer diversification.** The core needs to recover first.
+"""
+
+
+def test_strategy_slides_from_ansoff_and_swot(tmp_path) -> None:  # noqa: ANN001
+    """Opportunities, risks and moves are pulled out of the frameworks, unlabelled."""
+    from agora.pipeline.deck import build_deck, growth_options, recommended_moves, split_sentences
+    from agora.store.db import connect
+    from agora.store.deliverables import DeliverableStore
+    from agora.store.research import BriefStore
+    from agora.types import Brief, Deliverable
+
+    conn = connect(tmp_path / "agora.db")
+    BriefStore(conn).save(
+        Brief(
+            id="brf_1",
+            company="Acme",
+            markdown="# B\n\n## Key findings\n- Sales in the U.S. fell for two quarters.\n"
+            "- The evidence base is thin and truncated.",
+        )
+    )
+
+    assert split_sentences("Sales in the U.S. fell. Acme Inc. grew. E.g. this.") == [
+        "Sales in the U.S. fell.",
+        "Acme Inc. grew.",
+        "E.g. this.",
+    ]
+    options = growth_options(_ANSOFF_MD)
+    # Unevidenced options are dropped; lowest risk first; no field labels left.
+    assert [o["title"] for o in options] == [
+        "Fix order accuracy",
+        "Reinforce value in the U.S. to recover traffic",
+    ]
+    assert options[1]["why"] == "The CEO said value is working."
+    assert options[1]["risk"] == "Nothing links the value claim to traffic."
+    assert options[0]["level"] == "Low" and options[0]["route"] == "Market penetration"
+    moves = recommended_moves(_ANSOFF_MD)
+    assert moves[0]["title"] == "Scale the September steps"
+    assert "option 3" not in moves[0]["detail"]
+
+    store = DeliverableStore(conn)
+    store.save(Deliverable(id="del_an", kind="ansoff", markdown=_ANSOFF_MD, gate={}))
+    store.save(
+        Deliverable(
+            id="del_sw",
+            kind="swot",
+            markdown=(
+                "## Threats\n- Rivals cut prices [E:ev_1].\n\n"
+                "## Weaknesses\n- Last in satisfaction."
+            ),
+            gate={},
+        )
+    )
+    visuals = {
+        "portfolio": {
+            "logo": "https://commons.example/logo.svg",
+            "products": [{"name": "Big Thing", "image": "https://commons.example/a.jpg"}],
+        },
+        "photos": [{"url": "https://img.example/p.jpg", "source_url": "https://img.example"}],
+    }
+    deck = build_deck(conn, visuals)
+    kinds = [s["kind"] for s in deck["slides"]]
+    assert kinds.index("opportunities") < kinds.index("risks") < kinds.index("moves")
+    by_kind = {s["kind"]: s for s in deck["slides"]}
+    assert by_kind["headline"]["callout"].startswith("Recommended primary route")
+    assert [r["kind"] for r in by_kind["risks"]["items"]] == ["Market threat", "Our weakness"]
+    assert by_kind["portfolio"]["products"][0]["name"] == "Big Thing"
+    assert by_kind["title"]["logo"] == "https://commons.example/logo.svg"
+    assert by_kind["title"]["image"]["url"] == "https://img.example/p.jpg"
+    # Notes about the evidence stay off the headline.
+    assert by_kind["headline"]["items"] == ["Sales in the U.S. fell for two quarters."]
+    assert kinds[:3] == ["title", "headline", "portfolio"]

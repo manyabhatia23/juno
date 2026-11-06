@@ -1,9 +1,10 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { FileText, Presentation } from 'lucide-react';
+import { Eye, FileText, Presentation } from 'lucide-react';
 import { useDeck, useDeliverables } from '../lib/queries';
 import { exportUrls, type DeliverableSummary } from '../lib/api';
 import { PersonaReportCard } from '../world/PersonaReportCard';
+import { ReportPreview, type PreviewTarget } from '../world/ReportPreview';
 import { formatDate } from '../lib/format';
 import { humanizeKind } from '../lib/labels';
 import {
@@ -69,25 +70,40 @@ function DeliverableCard({ deliverable }: { deliverable: DeliverableSummary }) {
   );
 }
 
-function DownloadRow({ href, icon, title, detail }: { href: string; icon: ReactNode; title: string; detail: string }) {
+function ReportRow({
+  icon,
+  title,
+  detail,
+  onOpen,
+}: {
+  icon: ReactNode;
+  title: string;
+  detail: string;
+  onOpen: () => void;
+}) {
   return (
-    <a
-      href={href}
-      className="flex items-center gap-4 rounded-[16px] border border-gilt/40 bg-paper-white px-4 py-3 transition-colors hover:border-gilt hover:bg-gilt-soft/30"
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group flex items-center gap-4 rounded-[16px] border border-gilt/40 bg-paper-white px-4 py-3 text-left transition-colors hover:border-gilt hover:bg-gilt-soft/30"
     >
       <span className="text-signal-blue">{icon}</span>
       <span className="flex flex-1 flex-col">
         <span className="text-[18px] font-semibold text-ink-black">{title}</span>
         <span className="text-[14px] italic text-smoke">{detail}</span>
       </span>
-      <span className="text-[12px] font-medium tracking-[0.04em] text-signal-blue uppercase">Download</span>
-    </a>
+      <span className="inline-flex items-center gap-1 text-[12px] font-medium tracking-[0.04em] text-signal-blue uppercase">
+        <Eye size={13} aria-hidden="true" /> Preview
+      </span>
+    </button>
   );
 }
 
 // Cleo's binding table: the research as a deck, and each document as Word.
+// Each opens as a preview first, with the download inside.
 function BindForClient({ deliverables }: { deliverables: DeliverableSummary[] }) {
   const deck = useDeck().data;
+  const [open, setOpen] = useState<PreviewTarget | null>(null);
   const slides = deck?.slides.length ?? 0;
   if (!slides) return null;
   return (
@@ -95,27 +111,41 @@ function BindForClient({ deliverables }: { deliverables: DeliverableSummary[] })
       <div className="flex flex-col gap-1">
         <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">Bound for the client</span>
         <p className="text-[17px] text-graphite">
-          Ready to send. The deck’s charts stay editable in PowerPoint and Keynote.
+          Open any of them to look through before you download. The deck’s charts stay editable in
+          PowerPoint and Keynote.
         </p>
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <DownloadRow
-          href={exportUrls.deck}
+        <ReportRow
           icon={<Presentation size={22} />}
           title="Research deck"
           detail={`${slides} slides with charts · PowerPoint`}
+          onOpen={() => setOpen({ kind: 'deck', title: 'Research deck', href: exportUrls.deck })}
         />
-        <DownloadRow href={exportUrls.brief} icon={<FileText size={22} />} title="Market brief" detail="Word document" />
+        <ReportRow
+          icon={<FileText size={22} />}
+          title="Market brief"
+          detail="Word document"
+          onOpen={() => setOpen({ kind: 'brief', title: 'Market brief', href: exportUrls.brief })}
+        />
         {deliverables.map((d) => (
-          <DownloadRow
+          <ReportRow
             key={d.id}
-            href={exportUrls.deliverable(d.id)}
             icon={<FileText size={22} />}
             title={humanizeKind(d.kind)}
             detail={`Word document · ${formatDate(d.created_at)}`}
+            onOpen={() =>
+              setOpen({
+                kind: 'deliverable',
+                id: d.id,
+                title: humanizeKind(d.kind),
+                href: exportUrls.deliverable(d.id),
+              })
+            }
           />
         ))}
       </div>
+      {open ? <ReportPreview target={open} onClose={() => setOpen(null)} /> : null}
     </Card>
   );
 }

@@ -1,35 +1,35 @@
-// Nora's concepts as an Instagram profile: a compact grid of post tiles, and a
-// post viewer that opens on click. Reels play through their shots like a video,
-// carousels swipe, and like, save, share and comments all respond. No images
-// exist, so every frame is composed in code from the concept's hook, caption,
-// picture description and the customer phrases it reuses.
+// Nora's posts as an Instagram profile: a grid of finished posts, each a real
+// photo found on the web (openly licensed, credited) with the hook over it,
+// and a viewer with the caption and hashtags, related posts from the research,
+// downloads, a different-photo search, and a box to tell Nora what to change.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlarmClock,
-  Bookmark,
   Camera,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
   Columns2,
+  Copy,
   DoorOpen,
+  Download,
+  ExternalLink,
+  Feather,
   Footprints,
   GalleryHorizontal,
   Hand,
-  Heart,
   Image as ImageIcon,
   Lamp,
   ListChecks,
+  Loader2,
   type LucideIcon,
-  MessageCircle,
-  Pause,
-  Play,
   Plug,
-  RotateCcw,
+  Search,
   Send,
   Shirt,
   Smartphone,
@@ -37,12 +37,19 @@ import {
   Sun,
   Table2,
   Type,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import type { Concept, LanguagePhrase } from '../lib/api';
+import {
+  postUrls,
+  useChoosePhoto,
+  usePost,
+  useRevisePosts,
+  useSearchPhoto,
+  type Post,
+  type PostPhoto,
+} from '../lib/nora';
 
 // ------------------------------------------------------------------ text
 
@@ -90,23 +97,6 @@ export function shotsOf(visual: string): { beats: string[]; mood: string | null;
   return { beats, mood, notes };
 }
 
-function sentences(text: string): string[] {
-  return text
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-/** Words the brief asked to show on screen, e.g. 'Warranty. Local repair.'. */
-function quotedLabels(visual: string): string[] {
-  return [...visual.matchAll(/'([^']{3,80})'/g)]
-    .map((m) => m[1])
-    .flatMap((q) => q.split(/[.,]\s*/))
-    .map((q) => q.trim())
-    .filter(Boolean)
-    .slice(0, 4);
-}
-
 function handleOf(brand: string): string {
   return brand.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'brand';
 }
@@ -121,13 +111,6 @@ function initials(name: string | null): string {
     .toUpperCase();
 }
 
-// A stable, believable placeholder like count per concept (not real data).
-function seedCount(id: string): number {
-  let hash = 0;
-  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
-  return 140 + (Math.abs(hash) % 860);
-}
-
 const FORMAT_ICON: Record<string, LucideIcon> = {
   reel: Clapperboard,
   carousel: GalleryHorizontal,
@@ -137,18 +120,6 @@ const FORMAT_LABEL: Record<string, string> = {
   reel: 'Reel',
   carousel: 'Carousel',
 };
-
-function formatOf(concept: Concept): 'reel' | 'carousel' | 'single' {
-  if (concept.format === 'reel') return 'reel';
-  if (concept.format === 'carousel') return 'carousel';
-  return 'single';
-}
-
-// --------------------------------------------------------------- surfaces
-
-// Engraved-paper hatching used wherever a photograph would sit.
-const HATCH =
-  'bg-[repeating-linear-gradient(135deg,rgba(42,28,16,0.10)_0_1px,transparent_1px_7px),repeating-linear-gradient(45deg,rgba(42,28,16,0.05)_0_1px,transparent_1px_11px)]';
 
 const SKETCHES: [RegExp, LucideIcon][] = [
   [/split|beside|side by side/i, Columns2],
@@ -183,68 +154,116 @@ function Avatar({ brand, size = 32 }: { brand: string; size?: number }) {
   );
 }
 
+function credit(photo: PostPhoto): string {
+  return [photo.creator && `Photo: ${photo.creator}`, photo.license, photo.provider]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+// ----------------------------------------------------------------- photo
+
+/** The post's photo with its hook over it, as it would be published. */
+function PostImage({ post, large = false }: { post: Post | undefined; large?: boolean }) {
+  // Thumbnail first on the grid, the full photo in the viewer; on a load error
+  // try the other one before giving up.
+  const [failures, setFailures] = useState(0);
+  const photo = post?.image ?? null;
+  useEffect(() => setFailures(0), [photo?.url]);
+  const order = photo
+    ? (large ? [photo.url, photo.thumbnail] : [photo.thumbnail, photo.url]).filter(Boolean)
+    : [];
+  const src = (order[failures] as string | undefined) ?? null;
+  const broken = Boolean(photo) && !src;
+  return (
+    <div className="relative aspect-[4/5] w-full overflow-hidden bg-ink-black">
+      {src && !broken ? (
+        <img
+          src={src}
+          alt={photo?.title || ''}
+          onError={() => setFailures((n) => n + 1)}
+          className="absolute inset-0 h-full w-full object-cover"
+          loading="lazy"
+        />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center text-paper-white/50">
+          {post && !post.searched ? (
+            <Loader2 size={20} className="animate-spin" aria-label="Finding a photo" />
+          ) : (
+            <ImageIcon size={22} aria-hidden="true" />
+          )}
+        </span>
+      )}
+      <span className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-[rgba(8,12,20,0.85)] to-transparent" />
+      {post ? (
+        <span
+          className={cn(
+            'absolute inset-x-0 bottom-0 p-4 font-semibold leading-[1.15] text-white',
+            large ? 'p-7 text-[30px]' : 'text-[15px] md:text-[18px]',
+          )}
+        >
+          {post.hook}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 // ----------------------------------------------------------------- tiles
 
-/** A grid tile: the post's cover, as it would sit on the profile. */
-// Three cover tones so a profile of drafts does not read as one block.
-const TILE_TONES = [
-  { cls: 'bg-[linear-gradient(160deg,#3b2616,#140d07)] text-paper-white', dark: true },
-  { cls: 'bg-ink-black text-paper-white', dark: true },
-  { cls: 'bg-ash-mist text-ink-black', dark: false },
-];
-
-function Tile({ concept, onOpen, position }: { concept: Concept; onOpen: () => void; position: number }) {
-  const format = formatOf(concept);
-  const Icon = FORMAT_ICON[concept.format] ?? ImageIcon;
-  const tone =
-    format === 'single'
-      ? { cls: 'bg-paper-white text-ink-black', dark: false }
-      : TILE_TONES[position % TILE_TONES.length];
-  const dark = tone.dark;
+function Tile({ concept, onOpen }: { concept: Concept; onOpen: () => void }) {
+  const post = usePost(concept.id).data;
+  const Icon = FORMAT_ICON[concept.format];
   return (
     <button
       type="button"
       onClick={onOpen}
       data-post-tile
-      aria-label={`Open ${FORMAT_LABEL[concept.format] ?? 'post'}: ${concept.hook}`}
-      className={cn(
-        'group relative aspect-square overflow-hidden text-left focus-visible:z-10',
-        tone.cls,
-      )}
+      aria-label={`Open post: ${post?.hook ?? concept.hook}`}
+      className="group relative w-full overflow-hidden text-left focus-visible:z-10"
     >
-      <span className={cn('absolute inset-0', dark ? 'opacity-40' : 'opacity-70', HATCH)} />
-      <span className="relative flex h-full flex-col justify-end p-4 md:p-5">
-        <span
-          className={cn(
-            'font-display text-[15px] leading-[1.2] tracking-[0.02em] md:text-[20px]',
-            format === 'single' && 'italic',
-          )}
-        >
-          {concept.hook}
-        </span>
-      </span>
-      <Icon
-        size={18}
-        className={cn('absolute top-3 right-3', dark ? 'text-paper-white' : 'text-ink-black')}
-        aria-hidden="true"
-      />
+      <PostImage post={post ?? { ...placeholder(concept) }} />
+      {Icon ? (
+        <Icon size={18} className="absolute top-3 right-3 text-white drop-shadow" aria-hidden="true" />
+      ) : null}
       <span
         className="absolute top-3 left-3 flex h-7 w-7 items-center justify-center rounded-full bg-paper-white/90 text-[11px] font-semibold text-ink-black"
         title={concept.persona_name ? `Made for ${concept.persona_name}` : undefined}
       >
         {initials(concept.persona_name)}
       </span>
-      {/* Hover veil, as on a profile grid. */}
-      <span className="absolute inset-0 flex items-center justify-center gap-5 bg-ink-black/55 text-[15px] font-semibold text-paper-white opacity-0 transition-opacity group-hover:opacity-100">
-        <span className="flex items-center gap-1.5">
-          <Heart size={18} fill="currentColor" /> {seedCount(concept.id)}
+      {post?.revisions ? (
+        <span className="absolute top-3 left-12 rounded-full bg-paper-white/90 px-2 py-0.5 text-[11px] font-medium text-ink-black">
+          Revised
         </span>
-        <span className="flex items-center gap-1.5">
-          <MessageCircle size={18} fill="currentColor" /> {concept.phrase_ids.length}
-        </span>
-      </span>
+      ) : null}
+      <span className="absolute inset-0 bg-ink-black/0 transition-colors group-hover:bg-ink-black/15" />
     </button>
   );
+}
+
+/** A post-shaped stand-in while the real one loads. */
+function placeholder(concept: Concept): Post {
+  return {
+    id: concept.id,
+    persona_id: concept.persona_id,
+    persona_name: concept.persona_name ?? null,
+    format: concept.format,
+    hook: concept.hook,
+    caption: concept.caption,
+    hashtags: [],
+    visual: concept.visual,
+    phrase_ids: concept.phrase_ids,
+    image: null,
+    candidates: [],
+    chosen: 0,
+    image_query: null,
+    searched: false,
+    references: [],
+    searches: [],
+    revisions: 0,
+    nora_note: null,
+    created_at: concept.created_at,
+  };
 }
 
 interface PostGridProps {
@@ -273,12 +292,13 @@ export function PostGrid({ concepts, brand, phrases }: PostGridProps) {
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="text-[20px] font-semibold text-ink-black">{handleOf(brand)}</span>
           <span className="text-[15px] text-graphite">
-            <strong className="text-ink-black">{concepts.length}</strong> ideas ·{' '}
+            <strong className="text-ink-black">{concepts.length}</strong>{' '}
+            {concepts.length === 1 ? 'post' : 'posts'} ·{' '}
             <strong className="text-ink-black">{people.length}</strong>{' '}
             {people.length === 1 ? 'persona' : 'personas'}
           </span>
           <span className="text-[15px] italic text-smoke">
-            Concepts drafted by Nora from your customers’ own words
+            Drafted by Nora, with openly licensed photos from the web. Ready to download.
           </span>
         </div>
       </header>
@@ -305,13 +325,8 @@ export function PostGrid({ concepts, brand, phrases }: PostGridProps) {
       ) : null}
 
       <div className="grid w-full max-w-[880px] grid-cols-2 gap-1 overflow-hidden rounded-[18px] md:grid-cols-3">
-        {shown.map((concept, position) => (
-          <Tile
-            key={concept.id}
-            position={position}
-            concept={concept}
-            onOpen={() => setOpen(concepts.indexOf(concept))}
-          />
+        {shown.map((concept) => (
+          <Tile key={concept.id} concept={concept} onOpen={() => setOpen(concepts.indexOf(concept))} />
         ))}
       </div>
 
@@ -329,379 +344,142 @@ export function PostGrid({ concepts, brand, phrases }: PostGridProps) {
   );
 }
 
-// ------------------------------------------------------------------- reel
+// ---------------------------------------------------------- photo picker
 
-const BEAT_MS = 3000;
-
-interface ReelFrame {
-  kind: 'hook' | 'beat';
-  text: string;
-  index: number;
-}
-
-/** A reel that plays its shots like a video: stories-style progress, tap to skip. */
-function ReelPlayer({ concept, brand }: { concept: Concept; brand: string }) {
-  const { beats } = useMemo(() => shotsOf(concept.visual), [concept.visual]);
-  const frames: ReelFrame[] = useMemo(
-    () => [
-      { kind: 'hook', text: concept.hook, index: 0 },
-      ...beats.map((text, i) => ({ kind: 'beat' as const, text, index: i + 1 })),
-    ],
-    [beats, concept.hook],
-  );
-  const [frame, setFrame] = useState(0);
-  const [elapsed, setElapsed] = useState(0);
-  const [playing, setPlaying] = useState(true);
-  const [muted, setMuted] = useState(true);
-  const ended = frame === frames.length - 1 && elapsed >= BEAT_MS;
-
-  // The clock only counts; moving to the next shot happens in its own effect.
-  useEffect(() => {
-    if (!playing || ended) return undefined;
-    let last = performance.now();
-    const timer = window.setInterval(() => {
-      const now = performance.now();
-      const step = now - last;
-      last = now;
-      setElapsed((value) => Math.min(BEAT_MS, value + step));
-    }, 50);
-    return () => window.clearInterval(timer);
-  }, [playing, ended]);
-
-  useEffect(() => {
-    if (elapsed >= BEAT_MS && frame < frames.length - 1) {
-      setFrame(frame + 1);
-      setElapsed(0);
-    }
-  }, [elapsed, frame, frames.length]);
-
-  const jump = (to: number) => {
-    setFrame(Math.max(0, Math.min(frames.length - 1, to)));
-    setElapsed(0);
-    setPlaying(true);
-  };
-  const replay = () => jump(0);
-  const current = frames[frame];
-  const Icon = current.kind === 'beat' ? sketchFor(current.text) : Clapperboard;
-  const lines = current.kind === 'hook' ? concept.hook.split(/(?<=[.?!])\s+/).filter(Boolean) : [];
-
+function PhotoPicker({ post }: { post: Post }) {
+  const choose = useChoosePhoto(post.id);
+  const search = useSearchPhoto(post.id);
+  const [query, setQuery] = useState('');
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (query.trim()) search.mutate(query.trim());
+  }
   return (
-    <div className="relative aspect-[9/16] max-h-[72vh] w-full overflow-hidden bg-[#120c07] text-paper-white select-none">
-      {/* The frame: warm-lit hatched picture, its subject drawn in fine line. */}
-      <div
-        key={frame}
-        className="room-enter absolute inset-0 bg-[radial-gradient(120%_70%_at_70%_20%,#8a5a32_0%,#3e2614_45%,#120c07_100%)]"
-      >
-        <div className={cn('absolute inset-0 opacity-70', HATCH)} />
-        {current.kind === 'beat' ? (
-          <div className="absolute inset-x-0 top-[22%] flex justify-center">
-            <span className="flex h-28 w-28 items-center justify-center rounded-full border border-paper-white/40 bg-paper-white/10">
-              <Icon size={56} strokeWidth={1} aria-hidden="true" />
-            </span>
-          </div>
-        ) : null}
-        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-[linear-gradient(180deg,transparent,rgba(10,6,3,0.85))]" />
-      </div>
-
-      {/* Progress segments, one per shot. */}
-      <div className="absolute inset-x-3 top-3 z-10 flex gap-1" aria-hidden="true">
-        {frames.map((_, i) => (
-          <span key={i} className="h-[3px] flex-1 overflow-hidden rounded-full bg-paper-white/30">
-            <span
-              className="block h-full bg-paper-white"
-              style={{ width: i < frame ? '100%' : i === frame ? `${(elapsed / BEAT_MS) * 100}%` : '0%' }}
-            />
-          </span>
-        ))}
-      </div>
-      <div className="absolute inset-x-3 top-6 z-10 flex items-center justify-between pt-1">
-        <span className="flex items-center gap-2 text-[13px] font-semibold">
-          <Avatar brand={brand} size={24} /> {handleOf(brand)}
-        </span>
-        <span className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setPlaying((p) => !p)}
-            aria-label={playing ? 'Pause' : 'Play'}
-            className="rounded-full p-1.5 hover:bg-paper-white/15"
-          >
-            {playing && !ended ? <Pause size={16} /> : <Play size={16} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            aria-label={muted ? 'Unmute' : 'Mute'}
-            title="Concept preview: no audio yet"
-            className="rounded-full p-1.5 hover:bg-paper-white/15"
-          >
-            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
-        </span>
-      </div>
-
-      {/* Tap zones: left goes back a shot, right skips, middle pauses. */}
-      <button
-        type="button"
-        aria-label="Previous shot"
-        onClick={() => jump(frame - 1)}
-        className="absolute top-16 bottom-28 left-0 z-[5] w-1/3"
-      />
-      <button
-        type="button"
-        aria-label={playing ? 'Pause' : 'Play'}
-        onClick={() => (ended ? replay() : setPlaying((p) => !p))}
-        className="absolute top-16 bottom-28 left-1/3 z-[5] w-1/3"
-      />
-      <button
-        type="button"
-        aria-label="Next shot"
-        onClick={() => jump(frame + 1)}
-        className="absolute top-16 right-0 bottom-28 z-[5] w-1/3"
-      />
-
-      {/* On-screen caption for the shot. */}
-      <div className="pointer-events-none absolute inset-x-5 bottom-20 z-10 flex flex-col items-center gap-1.5 text-center">
-        {current.kind === 'hook' ? (
-          lines.map((line) => (
-            <span
-              key={line}
-              className="rounded-[6px] bg-paper-white px-2.5 py-1 font-display text-[19px] leading-[1.25] text-ink-black"
+    <div className="flex flex-col gap-2 bg-ink-black px-3 py-3">
+      {post.candidates.length > 1 ? (
+        <div className="flex gap-1.5 overflow-x-auto" role="group" aria-label="Other photos">
+          {post.candidates.map((photo, i) => (
+            <button
+              key={`${photo.url}-${i}`}
+              type="button"
+              onClick={() => choose.mutate(i)}
+              aria-pressed={post.chosen === i}
+              title={photo.title}
+              className={cn(
+                'relative h-14 w-11 shrink-0 overflow-hidden rounded-[4px] opacity-70 hover:opacity-100',
+                post.chosen === i && 'opacity-100 ring-2 ring-white',
+              )}
             >
-              {line}
-            </span>
-          ))
-        ) : (
-          <>
-            <span className="text-[11px] tracking-[0.2em] text-paper-white/70 uppercase">
-              Shot {current.index} of {beats.length}
-            </span>
-            <span className="rounded-[6px] bg-ink-black/70 px-3 py-1.5 text-[17px] leading-[1.3]">
-              {current.text}
-            </span>
-          </>
-        )}
-      </div>
-
-      {!playing && !ended ? (
-        <span className="pointer-events-none absolute top-1/2 left-1/2 z-10 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 backdrop-blur-sm">
-          <Play size={28} fill="currentColor" />
-        </span>
-      ) : null}
-      {ended ? (
-        <button
-          type="button"
-          onClick={replay}
-          className="absolute top-1/2 left-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-paper-white px-5 py-2.5 text-[15px] font-semibold text-ink-black"
-        >
-          <RotateCcw size={16} /> Replay
-        </button>
-      ) : null}
-      <span className="absolute bottom-3 left-4 z-10 font-mono text-[11px] text-paper-white/80">
-        0:{String(Math.min(59, Math.round((frame * BEAT_MS + elapsed) / 1000))).padStart(2, '0')} / 0:
-        {String(frames.length * 3).padStart(2, '0')}
-      </span>
-    </div>
-  );
-}
-
-// --------------------------------------------------------------- carousel
-
-interface SlideSpec {
-  kind: 'hook' | 'quote' | 'point' | 'split' | 'cta';
-  text: string;
-  index?: number;
-}
-
-function slidesFor(concept: Concept, quotes: string[]): SlideSpec[] {
-  const beats = shotsOf(concept.visual).beats.slice(0, 3);
-  const caption = sentences(concept.caption);
-  const slides: SlideSpec[] = [{ kind: 'hook', text: concept.hook }];
-  if (quotes[0]) slides.push({ kind: 'quote', text: quotes[0] });
-  beats.forEach((beat, i) => slides.push({ kind: i % 2 === 0 ? 'point' : 'split', text: beat, index: i + 1 }));
-  slides.push({ kind: 'cta', text: caption[caption.length - 1] ?? concept.hook });
-  return slides;
-}
-
-function Slide({ slide, brand }: { slide: SlideSpec; brand: string }) {
-  if (slide.kind === 'hook') {
-    return (
-      <div className="relative flex h-full flex-col justify-between bg-[linear-gradient(160deg,#3b2616,#1c120a)] p-8 text-paper-white">
-        <div className={cn('absolute inset-0 opacity-40', HATCH)} />
-        <span className="relative text-[11px] tracking-[0.3em] text-paper-white/70 uppercase">{brand}</span>
-        <p className="relative font-display text-[28px] leading-[1.2]">{slide.text}</p>
-        <span className="relative flex items-center gap-1 text-[13px] text-paper-white/70">
-          Swipe <ChevronRight size={13} />
-        </span>
-      </div>
-    );
-  }
-  if (slide.kind === 'quote') {
-    return (
-      <div className="flex h-full flex-col justify-center gap-3 bg-ash-mist p-8">
-        <span className="font-display text-[72px] leading-[0.6] text-signal-blue">“</span>
-        <p className="text-[24px] italic leading-[1.25] text-ink-black">{slide.text}</p>
-        <span className="text-[11px] tracking-[0.2em] text-smoke uppercase">A real customer review</span>
-      </div>
-    );
-  }
-  if (slide.kind === 'point') {
-    return (
-      <div className="relative flex h-full flex-col justify-end gap-3 bg-paper-white p-8">
-        <span className="absolute top-3 left-7 font-display text-[120px] leading-none text-signal-blue/25">
-          {slide.index}
-        </span>
-        <p className="relative text-[21px] leading-[1.3] text-ink-black">{slide.text}</p>
-      </div>
-    );
-  }
-  if (slide.kind === 'split') {
-    return (
-      <div className="grid h-full grid-cols-[38%_1fr] bg-paper-white">
-        <div className={cn('flex items-end bg-ash-mist p-4', HATCH)}>
-          <span className="font-display text-[48px] leading-none text-ink-black">{slide.index}</span>
+              <img src={photo.thumbnail ?? photo.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+            </button>
+          ))}
         </div>
-        <p className="self-center p-5 text-[19px] leading-[1.3] text-ink-black">{slide.text}</p>
-      </div>
+      ) : null}
+      <form onSubmit={submit} className="flex items-center gap-2 rounded-[8px] bg-white/10 px-2.5 py-1.5">
+        <Search size={13} className="text-white/60" aria-hidden="true" />
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={post.image_query ? `Searched “${post.image_query}”. Try other words` : 'Find a different photo'}
+          aria-label="Search for a different photo"
+          className="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/50"
+        />
+        {search.isPending ? <Loader2 size={13} className="animate-spin text-white" /> : null}
+      </form>
+      {search.error ? <span className="text-[12px] text-white/80">{search.error.message}</span> : null}
+      {post.image ? (
+        <a
+          href={post.image.source_url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-[11px] text-white/70 hover:text-white"
+        >
+          {credit(post.image) || 'Photo source'} <ExternalLink size={10} aria-hidden="true" />
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ talk to Nora
+
+/** "Tell Nora what you don't like": she rewrites and answers (uses AI credits). */
+export function NoraFeedback({ ids, compact = false }: { ids?: string[]; compact?: boolean }) {
+  const revise = useRevisePosts();
+  const [draft, setDraft] = useState('');
+  const [thread, setThread] = useState<{ from: 'you' | 'nora'; text: string }[]>([]);
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const feedback = draft.trim();
+    if (!feedback || revise.isPending) return;
+    setThread((t) => [...t, { from: 'you', text: feedback }]);
+    setDraft('');
+    revise.mutate(
+      { feedback, ids },
+      {
+        onSuccess: (data) =>
+          setThread((t) => [
+            ...t,
+            {
+              from: 'nora',
+              text:
+                (data.reply || 'Done.') +
+                (data.changed.length
+                  ? ` (${data.changed.length} post${data.changed.length === 1 ? '' : 's'} updated)`
+                  : ' (nothing changed)'),
+            },
+          ]),
+        onError: (error) =>
+          setThread((t) => [...t, { from: 'nora', text: `Sorry, that did not work: ${error.message}` }]),
+      },
     );
   }
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 bg-ink-black p-8 text-center text-paper-white">
-      <p className="font-display text-[22px] leading-[1.3]">{slide.text}</p>
-      <span className="flex items-center gap-2 rounded-full bg-paper-white px-4 py-1.5 text-[13px] font-semibold text-ink-black">
-        <Bookmark size={13} /> Save for later
-      </span>
-    </div>
-  );
-}
-
-/** A swipeable carousel: drag or scroll, arrow buttons, dots. */
-function Carousel({ slides, brand }: { slides: SlideSpec[]; brand: string }) {
-  const track = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; left: number } | null>(null);
-  const [active, setActive] = useState(0);
-  const go = (index: number) => {
-    const el = track.current;
-    if (!el) return;
-    const next = Math.max(0, Math.min(slides.length - 1, index));
-    el.scrollTo({ left: next * el.clientWidth, behavior: 'smooth' });
-    setActive(next);
-  };
-  return (
-    <div className="relative" data-carousel>
-      <div
-        ref={track}
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          setActive(Math.round(el.scrollLeft / el.clientWidth));
-        }}
-        onPointerDown={(event) => {
-          if (event.pointerType !== 'mouse' || !track.current) return;
-          drag.current = { x: event.clientX, left: track.current.scrollLeft };
-        }}
-        onPointerMove={(event) => {
-          if (!drag.current || !track.current) return;
-          track.current.scrollLeft = drag.current.left - (event.clientX - drag.current.x);
-        }}
-        onPointerUp={(event) => {
-          if (!drag.current || !track.current) return;
-          const moved = event.clientX - drag.current.x;
-          drag.current = null;
-          go(active + (moved < -40 ? 1 : moved > 40 ? -1 : 0));
-        }}
-        onPointerLeave={() => {
-          if (drag.current) {
-            drag.current = null;
-            go(active);
-          }
-        }}
-        className="flex aspect-[4/5] max-h-[72vh] cursor-grab snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
-        data-lenis-prevent
-      >
-        {slides.map((slide, i) => (
-          <div key={`${slide.kind}-${i}`} className="h-full w-full shrink-0 snap-center">
-            <Slide slide={slide} brand={brand} />
-          </div>
-        ))}
-      </div>
-      <span className="absolute top-3 right-3 rounded-full bg-ink-black/70 px-2.5 py-0.5 text-[12px] text-paper-white">
-        {active + 1}/{slides.length}
-      </span>
-      {active > 0 ? (
-        <button
-          type="button"
-          aria-label="Previous slide"
-          onClick={() => go(active - 1)}
-          className="absolute top-1/2 left-3 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-paper-white/90 text-ink-black shadow"
-        >
-          <ChevronLeft size={18} />
-        </button>
+    <div className={cn('flex flex-col gap-2', !compact && 'rounded-[14px] bg-paper-white p-4 shadow-hairline')}>
+      {!compact ? (
+        <span className="flex items-center gap-2 text-[15px] font-semibold text-ink-black">
+          <Feather size={15} className="text-signal-blue" aria-hidden="true" /> Work with Nora
+        </span>
       ) : null}
-      {active < slides.length - 1 ? (
-        <button
-          type="button"
-          aria-label="Next slide"
-          data-next-slide
-          onClick={() => go(active + 1)}
-          className="absolute top-1/2 right-3 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-paper-white/90 text-ink-black shadow"
-        >
-          <ChevronRight size={18} />
-        </button>
-      ) : null}
-      <div
-        className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5 rounded-full bg-ink-black/45 px-2 py-1"
-        aria-hidden="true"
-      >
-        {slides.map((_, i) => (
-          <span
-            key={i}
-            className={cn('h-1.5 w-1.5 rounded-full', i === active ? 'bg-paper-white' : 'bg-paper-white/40')}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------ single post
-
-function SinglePost({ concept, quotes }: { concept: Concept; quotes: string[] }) {
-  const checks = quotedLabels(concept.visual);
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
-  return (
-    <div className="flex aspect-square max-h-[72vh] flex-col justify-center gap-4 bg-paper-white p-8">
-      <span className="font-display text-[48px] leading-[0.6] text-signal-blue">“</span>
-      <p className="text-[23px] italic leading-[1.25] text-ink-black">{quotes[0] ?? concept.hook}</p>
-      {checks.length > 0 ? (
-        <ul className="flex flex-col gap-1.5">
-          {checks.map((check) => (
-            <li key={check}>
-              <button
-                type="button"
-                onClick={() =>
-                  setTicked((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(check)) next.delete(check);
-                    else next.add(check);
-                    return next;
-                  })
-                }
-                className="flex items-center gap-2 text-[16px] text-ink-black"
-              >
-                <span
-                  className={cn(
-                    'flex h-4 w-4 items-center justify-center rounded-[3px] border-[1.5px] border-ink-black text-[11px]',
-                    ticked.has(check) && 'bg-ink-black text-paper-white',
-                  )}
-                  aria-hidden="true"
-                >
-                  {ticked.has(check) ? '✓' : ''}
-                </span>
-                {check}
-              </button>
+      {thread.length ? (
+        <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto" data-lenis-prevent>
+          {thread.map((line, i) => (
+            <li
+              key={i}
+              className={cn(
+                'max-w-[90%] rounded-[10px] px-3 py-1.5 text-[14px] leading-[1.4]',
+                line.from === 'you'
+                  ? 'self-end bg-ink-black text-paper-white'
+                  : 'self-start bg-ash-mist text-ink-black',
+              )}
+            >
+              {line.from === 'nora' ? <span className="font-semibold">Nora: </span> : null}
+              {line.text}
             </li>
           ))}
         </ul>
       ) : null}
+      <form onSubmit={submit} className="flex items-center gap-2 rounded-[10px] border border-ink-black/15 bg-paper-white px-3 py-1.5">
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder={ids?.length === 1 ? 'Tell Nora what you don’t like about this post' : 'Tell Nora what you think of these posts'}
+          aria-label="Feedback for Nora"
+          maxLength={1500}
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-[14px] text-ink-black outline-none placeholder:text-smoke"
+        />
+        <button
+          type="submit"
+          disabled={!draft.trim() || revise.isPending}
+          aria-label="Send to Nora"
+          className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-ink-black text-paper-white disabled:opacity-30"
+        >
+          {revise.isPending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+        </button>
+      </form>
+      <span className="text-[11px] text-smoke">
+        {revise.isPending ? 'Nora is rewriting…' : 'Nora rewrites the posts and explains. Each message uses a little AI credit.'}
+      </span>
     </div>
   );
 }
@@ -717,46 +495,33 @@ interface PostViewerProps {
   phrases: Map<string, LanguagePhrase>;
 }
 
-/** One post at a time, as Instagram shows it: header, media, actions, caption. */
+/** One post at a time: the photo, then caption, references, downloads and Nora. */
 function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostViewerProps) {
   const navigate = useNavigate();
   const dialog = useRef<HTMLDivElement>(null);
   const concept = concepts[index];
-  const used = concept.phrase_ids.map((id) => phrases.get(id)).filter(Boolean) as LanguagePhrase[];
-  const quotes = used.map((p) => p.text);
-  const format = formatOf(concept);
-  const { beats, mood, notes } = useMemo(() => shotsOf(concept.visual), [concept.visual]);
-
-  const [liked, setLiked] = useState(false);
-  const [bump, setBump] = useState(0);
-  const [saved, setSaved] = useState(false);
-  const [comments, setComments] = useState(false);
-  const [more, setMore] = useState(false);
+  const post = usePost(concept.id).data ?? placeholder(concept);
+  const used = post.phrase_ids.map((id) => phrases.get(id)).filter(Boolean) as LanguagePhrase[];
+  const { beats, notes } = useMemo(() => shotsOf(post.visual), [post.visual]);
   const [shots, setShots] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Each post starts fresh.
-  useEffect(() => {
-    setLiked(false);
-    setSaved(false);
-    setComments(false);
-    setMore(false);
-    setShots(false);
-  }, [concept.id]);
+  useEffect(() => setShots(false), [concept.id]);
 
   const prev = useCallback(() => onIndex((index - 1 + concepts.length) % concepts.length), [concepts.length, index, onIndex]);
   const next = useCallback(() => onIndex((index + 1) % concepts.length), [concepts.length, index, onIndex]);
 
-  // Esc closes, arrows move between posts, Tab stays inside the dialog.
+  // Esc closes, arrows move between posts (outside text boxes), Tab stays inside.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     dialog.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     const onKey = (event: KeyboardEvent) => {
+      const typing = (event.target as HTMLElement).closest('input, textarea');
       if (event.key === 'Escape') onClose();
-      if (event.key === 'ArrowRight' && !(event.target as HTMLElement).closest('[data-carousel]')) next();
-      if (event.key === 'ArrowLeft' && !(event.target as HTMLElement).closest('[data-carousel]')) prev();
+      if (!typing && event.key === 'ArrowRight') next();
+      if (!typing && event.key === 'ArrowLeft') prev();
       if (event.key === 'Tab' && dialog.current) {
-        const items = [...dialog.current.querySelectorAll<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])')];
+        const items = [...dialog.current.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]:not([tabindex="-1"])')];
         if (!items.length) return;
         const first = items[0];
         const last = items[items.length - 1];
@@ -785,25 +550,16 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const likes = seedCount(concept.id) + (liked ? 1 : 0);
-  const share = async () => {
-    const text = `${concept.hook}\n\n${concept.caption}`;
+  const tags = post.hashtags.filter((t) => !post.caption.includes(`#${t}`));
+  const copy = async () => {
+    const text = `${post.hook}\n\n${post.caption}${tags.length ? `\n\n${tags.map((t) => `#${t}`).join(' ')}` : ''}`;
     try {
       await navigator.clipboard.writeText(text);
-      setToast('Copied hook and caption');
+      setToast('Caption copied');
     } catch {
       setToast('Copy did not work in this browser');
     }
   };
-  const testWithVera = () => {
-    onClose();
-    navigate(`/vera?variant=${encodeURIComponent(concept.hook)}`);
-  };
-
-  let media: ReactNode;
-  if (format === 'reel') media = <ReelPlayer key={concept.id} concept={concept} brand={brand} />;
-  else if (format === 'carousel') media = <Carousel key={concept.id} slides={slidesFor(concept, quotes)} brand={brand} />;
-  else media = <SinglePost key={concept.id} concept={concept} quotes={quotes} />;
 
   return createPortal(
     <div
@@ -816,7 +572,7 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
       <button
         type="button"
         onClick={prev}
-        aria-label="Previous idea"
+        aria-label="Previous post"
         className="absolute left-3 hidden h-11 w-11 items-center justify-center rounded-full bg-paper-white/90 text-ink-black md:flex"
       >
         <ChevronLeft size={22} />
@@ -824,7 +580,7 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
       <button
         type="button"
         onClick={next}
-        aria-label="Next idea"
+        aria-label="Next post"
         className="absolute right-3 hidden h-11 w-11 items-center justify-center rounded-full bg-paper-white/90 text-ink-black md:flex"
       >
         <ChevronRight size={22} />
@@ -834,12 +590,13 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
         ref={dialog}
         role="dialog"
         aria-modal="true"
-        aria-label={`${FORMAT_LABEL[concept.format] ?? 'Post'}: ${concept.hook}`}
+        aria-label={`Post: ${post.hook}`}
         data-post-viewer
-        className="force-light flex max-h-full w-full max-w-[920px] flex-col overflow-hidden rounded-[18px] bg-paper-white shadow-2xl md:flex-row"
+        className="force-light flex max-h-full w-full max-w-[980px] flex-col overflow-y-auto rounded-[18px] bg-paper-white shadow-2xl md:flex-row md:overflow-hidden"
       >
-        <div className={cn('flex items-center justify-center bg-ink-black md:w-[56%]', format === 'reel' && 'md:w-[46%]')}>
-          <div className="w-full">{media}</div>
+        <div className="flex flex-col bg-ink-black md:w-[48%] md:overflow-y-auto">
+          <PostImage post={post} large />
+          <PhotoPicker post={post} />
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
@@ -848,7 +605,8 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
             <div className="flex min-w-0 flex-1 flex-col leading-tight">
               <span className="text-[15px] font-semibold text-ink-black">{handleOf(brand)}</span>
               <span className="text-[13px] text-smoke">
-                {FORMAT_LABEL[concept.format] ?? 'Post'} · concept, not yet posted
+                {FORMAT_LABEL[post.format] ?? 'Post'} · draft, not yet posted
+                {post.revisions ? ` · revised ${post.revisions}×` : ''}
               </span>
             </div>
             <button
@@ -862,140 +620,158 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
             </button>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3" data-lenis-prevent>
-            {comments ? (
-              <div className="flex flex-col gap-3">
-                <span className="text-[12px] tracking-[0.16em] text-smoke uppercase">
-                  Customer words this post reuses
-                </span>
-                {used.length ? (
-                  used.map((p) => (
-                    <div key={p.id} className="flex gap-2.5">
-                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ash-mist text-[11px] text-smoke">
-                        <MessageCircle size={13} />
-                      </span>
-                      <p className="text-[15px] leading-[1.35] text-ink-black">
-                        <span className="font-semibold">real review</span> “{p.text}”
-                        <span className="block text-[12px] text-smoke">
-                          {p.sentiment} · from {p.evidence_id}
-                        </span>
-                      </p>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-[15px] italic text-smoke">This idea does not quote a customer directly.</p>
-                )}
-              </div>
-            ) : (
-              <>
-                <p className="text-[16px] leading-[1.45] text-ink-black">
-                  <span className="font-semibold">{handleOf(brand)}</span>{' '}
-                  <span className={cn(!more && 'line-clamp-3')}>{concept.caption}</span>
-                </p>
-                {!more && concept.caption.length > 140 ? (
-                  <button type="button" onClick={() => setMore(true)} className="self-start text-[14px] text-smoke hover:text-ink-black">
-                    more
-                  </button>
-                ) : null}
-                {concept.persona_name ? (
-                  <Link to={`/personas/${concept.persona_id}`} onClick={onClose} className="text-[15px] text-signal-blue hover:underline">
-                    Made for {concept.persona_name}
-                  </Link>
-                ) : null}
-                {mood ? <span className="text-[14px] italic text-smoke">Mood: {mood}</span> : null}
-                {format === 'reel' && beats.length ? (
-                  <div className="rounded-[12px] border border-ink-black/10">
-                    <button
-                      type="button"
-                      onClick={() => setShots((s) => !s)}
-                      aria-expanded={shots}
-                      className="flex w-full items-center justify-between px-3 py-2.5 text-[14px] font-semibold text-ink-black"
-                    >
-                      Shot list ({beats.length})
-                      <ChevronDown size={16} className={cn('transition-transform', shots && 'rotate-180')} />
-                    </button>
-                    {shots ? (
-                      <ol className="flex flex-col gap-2 px-3 pb-3">
-                        {beats.map((beat, i) => {
-                          const Icon = sketchFor(beat);
-                          return (
-                            <li key={beat} className="flex gap-2.5 text-[14px] leading-[1.35] text-graphite">
-                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ash-mist">
-                                <Icon size={13} aria-hidden="true" />
-                              </span>
-                              <span>
-                                <span className="font-mono text-[11px] text-smoke">
-                                  0:{String(i * 3 + 3).padStart(2, '0')}
-                                </span>{' '}
-                                {beat}
-                              </span>
-                            </li>
-                          );
-                        })}
-                        {notes.map((note) => (
-                          <li key={note} className="text-[13px] italic text-smoke">
-                            Before posting: {note}
-                          </li>
-                        ))}
-                      </ol>
-                    ) : null}
-                  </div>
-                ) : null}
-              </>
-            )}
-          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-4 md:overflow-y-auto" data-lenis-prevent>
+            <p className="whitespace-pre-line text-[16px] leading-[1.45] text-ink-black">
+              <span className="font-semibold">{handleOf(brand)}</span> {post.caption}
+              {tags.length ? (
+                <span className="mt-1 block text-signal-blue">{tags.map((t) => `#${t}`).join(' ')}</span>
+              ) : null}
+            </p>
+            {post.nora_note ? (
+              <p className="rounded-[10px] bg-ash-mist px-3 py-2 text-[13px] text-graphite">
+                <span className="font-semibold text-ink-black">Nora changed: </span>
+                {post.nora_note}
+              </p>
+            ) : null}
+            {post.persona_name ? (
+              <Link to={`/personas/${post.persona_id}`} onClick={onClose} className="text-[14px] text-signal-blue hover:underline">
+                Made for {post.persona_name}
+              </Link>
+            ) : null}
 
-          <div className="flex flex-col gap-2 border-t border-ink-black/10 px-4 py-3">
-            <div className="flex items-center gap-4 text-ink-black">
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={postUrls.png(post.id)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-ink-black px-4 py-2 text-[13px] font-semibold text-paper-white hover:opacity-90"
+              >
+                <Download size={14} aria-hidden="true" /> Download image
+              </a>
+              <button
+                type="button"
+                onClick={() => void copy()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-ink-black/20 px-4 py-2 text-[13px] font-semibold text-ink-black hover:border-ink-black/50"
+              >
+                <Copy size={14} aria-hidden="true" /> Copy caption
+              </button>
+              <a
+                href={postUrls.caption(post.id)}
+                download={`${post.id}.txt`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-ink-black/20 px-4 py-2 text-[13px] font-semibold text-ink-black hover:border-ink-black/50"
+              >
+                <Download size={14} aria-hidden="true" /> Caption .txt
+              </a>
               <button
                 type="button"
                 onClick={() => {
-                  setLiked((l) => !l);
-                  setBump((b) => b + 1);
+                  onClose();
+                  navigate(`/vera?variant=${encodeURIComponent(post.hook)}`);
                 }}
-                aria-pressed={liked}
-                aria-label={liked ? 'Unlike' : 'Like'}
-                className="transition-transform active:scale-90"
+                className="inline-flex items-center gap-1.5 rounded-full border border-ink-black/20 px-4 py-2 text-[13px] font-semibold text-ink-black hover:border-ink-black/50"
               >
-                <Heart
-                  key={bump}
-                  size={24}
-                  className={cn(liked && 'animate-[like-pop_350ms_ease-out] text-[#c0392b]')}
-                  fill={liked ? 'currentColor' : 'none'}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => setComments((c) => !c)}
-                aria-pressed={comments}
-                aria-label="Comments"
-              >
-                <MessageCircle size={24} fill={comments ? 'currentColor' : 'none'} />
-              </button>
-              <button type="button" onClick={() => void share()} aria-label="Share: copy hook and caption">
-                <Send size={23} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSaved((s) => !s)}
-                aria-pressed={saved}
-                aria-label={saved ? 'Unsave' : 'Save'}
-                className="ml-auto"
-              >
-                <Bookmark size={24} fill={saved ? 'currentColor' : 'none'} />
+                <Check size={14} aria-hidden="true" /> Test with Vera
               </button>
             </div>
-            <span className="text-[15px] font-semibold text-ink-black">
-              {likes.toLocaleString()} likes <span className="font-normal text-smoke">(preview)</span>
-            </span>
-            <button
-              type="button"
-              onClick={testWithVera}
-              className="mt-1 self-start rounded-full bg-ink-black px-4 py-2 text-[13px] font-semibold text-paper-white hover:opacity-90"
-            >
-              Test this hook with Vera
-            </button>
-            <span className="text-[12px] text-smoke">
+
+            {post.references.length ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-semibold tracking-[0.08em] text-smoke uppercase">
+                  Related posts and campaigns in your research
+                </span>
+                {post.references.map((ref) => (
+                  <a
+                    key={ref.url}
+                    href={ref.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-start gap-1.5 text-[14px] text-ink-black hover:text-signal-blue"
+                  >
+                    <ExternalLink size={13} className="mt-1 shrink-0" aria-hidden="true" />
+                    <span>
+                      {ref.title} <span className="text-smoke">· {ref.domain}</span>
+                    </span>
+                  </a>
+                ))}
+              </div>
+            ) : null}
+            {post.searches.length ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-semibold tracking-[0.08em] text-smoke uppercase">
+                  See what others already post
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {post.searches.map((s) => (
+                    <a
+                      key={s.url}
+                      href={s.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-[8px] border border-ink-black/15 px-2.5 py-1 text-[13px] text-ink-black hover:border-ink-black/40"
+                    >
+                      {s.label} on Instagram <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {used.length ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-semibold tracking-[0.08em] text-smoke uppercase">
+                  Customer words it reuses
+                </span>
+                {used.map((p) => (
+                  <p key={p.id} className="text-[14px] italic text-graphite">
+                    “{p.text}” <span className="not-italic text-[12px] text-smoke">· {p.sentiment}</span>
+                  </p>
+                ))}
+              </div>
+            ) : null}
+
+            {beats.length ? (
+              <div className="rounded-[12px] border border-ink-black/10">
+                <button
+                  type="button"
+                  onClick={() => setShots((s) => !s)}
+                  aria-expanded={shots}
+                  className="flex w-full items-center justify-between px-3 py-2.5 text-[14px] font-semibold text-ink-black"
+                >
+                  {post.format === 'reel' ? `Shot list (${beats.length})` : 'Picture brief'}
+                  <ChevronDown size={16} className={cn('transition-transform', shots && 'rotate-180')} />
+                </button>
+                {shots ? (
+                  <ol className="flex flex-col gap-2 px-3 pb-3">
+                    {beats.map((beat, i) => {
+                      const Icon = sketchFor(beat);
+                      return (
+                        <li key={beat} className="flex gap-2.5 text-[14px] leading-[1.35] text-graphite">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ash-mist">
+                            <Icon size={13} aria-hidden="true" />
+                          </span>
+                          <span>
+                            {post.format === 'reel' ? (
+                              <span className="font-mono text-[11px] text-smoke">
+                                0:{String(i * 3 + 3).padStart(2, '0')}{' '}
+                              </span>
+                            ) : null}
+                            {beat}
+                          </span>
+                        </li>
+                      );
+                    })}
+                    {notes.map((note) => (
+                      <li key={note} className="text-[13px] italic text-smoke">
+                        Before posting: {note}
+                      </li>
+                    ))}
+                  </ol>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="border-t border-ink-black/10 px-4 py-3">
+            <NoraFeedback key={post.id} ids={[post.id]} compact />
+            <span className="mt-1 block text-[12px] text-smoke">
               {index + 1} of {concepts.length} · use ← → to browse
             </span>
           </div>
@@ -1007,7 +783,6 @@ function PostViewer({ concepts, index, onIndex, onClose, brand, phrases }: PostV
           {toast}
         </div>
       ) : null}
-      <style>{'@keyframes like-pop{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}'}</style>
     </div>,
     document.body,
   );

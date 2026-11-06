@@ -55,7 +55,15 @@ def load_report(project_dir: Path) -> dict[str, Any] | None:
 
 def render_markdown(report: dict[str, Any]) -> str:
     """The report as markdown (for Word export and reading)."""
-    lines = [f"# Persona interview report: {report['company']}", "", report.get("summary", ""), ""]
+    lines = [
+        f"# Persona interview report: {report['company']}",
+        "",
+        "*Synthetic panel, not real customers: these are AI personas built from the research. "
+        "Treat every finding as a hypothesis to test with real people.*",
+        "",
+        report.get("summary", ""),
+        "",
+    ]
     for persona in report.get("personas", []):
         lines += [f"## {persona['name']}", "", f"**{persona.get('headline', '')}**", ""]
         if persona.get("cares_about"):

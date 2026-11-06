@@ -70,7 +70,7 @@ export interface Calibration {
   notes?: string;
 }
 
-export type PersonaStatus = 'active' | 'draft' | 'rejected';
+export type PersonaStatus = 'active' | 'draft' | 'rejected' | 'retired';
 
 export interface PersonaSummary {
   id: string;
@@ -534,6 +534,7 @@ export interface Brand {
   font_match?: string | null;
   logo?: string | null;
   image?: string | null;
+  from_icon?: boolean;
   error?: string;
 }
 
@@ -576,8 +577,23 @@ export interface DeckSlide {
     | 'matrix'
     | 'voices'
     | 'abtest'
-    | 'sources';
+    | 'sources'
+    | 'headline'
+    | 'portfolio'
+    | 'opportunities'
+    | 'risks'
+    | 'moves';
   title: string;
+  /** Cover: the company's logo and a credited picture found on the web. */
+  logo?: string | null;
+  image?: WebImage | null;
+  /** Headline: the recommended route, set apart. */
+  callout?: string | null;
+  /** Portfolio: product lines with photos. */
+  products?: { name: string; description?: string | null; image: string | null; source_url: string }[];
+  source_url?: string | null;
+  /** Scatter: the company's own point, drawn in its colour. */
+  highlight?: string;
   subtitle?: string;
   caption?: string;
   note?: string | null;
@@ -601,6 +617,19 @@ export interface Deck {
   slides: DeckSlide[];
   /** Desk-research frameworks not drafted yet (deliverable kinds). */
   missing_frameworks?: string[];
+  /** False while the background picture hunt is still running. */
+  visuals_ready?: boolean;
+}
+
+// A picture found on the web, with where it came from.
+export interface WebImage {
+  url: string;
+  thumbnail?: string;
+  title?: string;
+  creator?: string | null;
+  license?: string | null;
+  source_url: string;
+  provider?: string | null;
 }
 
 export type JobStatus = 'running' | 'completed' | 'failed';

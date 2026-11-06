@@ -28,6 +28,7 @@ _CITE_RE = re.compile(r"\s*\[(?:E:[^\]]*|\d+)\]")
 _ASSUMPTION_RE = re.compile(r"\s*\[assumption:[^\]]*\]", re.IGNORECASE)
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _MAX_BULLET = 170
+_ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b")
 _PESTLE = ("political", "economic", "social", "technological", "legal", "environmental")
 _FORCES = (
     "competitive rivalry",
@@ -61,10 +62,65 @@ def clean(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace("**", "")).strip()
 
 
+# Words that end in a full stop without ending the sentence.
+_ABBREVIATIONS = frozenset(
+    "inc ltd co corp plc llc vs etc eg ie mr mrs ms dr st no approx dept est jr sr".split()
+)
+_BOUNDARY_RE = re.compile(r"[.!?][\"'”’)]?\s+")
+# Lines that only say what is missing; they are kept for the gaps slide.
+_FILLER_RE = re.compile(
+    r"^(not evidenced|no evidence|direction cannot be determined|cannot be determined|"
+    r"unclear|unknown|none found|n/a)\b",
+    re.IGNORECASE,
+)
+_META_RE = re.compile(
+    r"evidence (base|is|was|here)|\bexcerpts?\b|\btruncated\b|not evidenced|"
+    r"\bthe sources? (do|does|did|lack)|\blacks\b|synthetic panel",
+    re.IGNORECASE,
+)
+
+
+# Encyclopedia openers that tell a client nothing new.
+_GENERIC_RE = re.compile(
+    r"\b(operates in|is an? (american|global|multinational|leading)|was founded|"
+    r"the topic matters|this (brief|report|analysis) (covers|looks)|headquartered)\b",
+    re.IGNORECASE,
+)
+
+
+def split_sentences(text: str) -> list[str]:
+    """Sentences of ``text``, keeping "U.S.", "Inc." and "e.g." intact."""
+    out: list[str] = []
+    start = 0
+    for match in _BOUNDARY_RE.finditer(text):
+        end = match.start() + 1
+        before = text[start:end].rsplit(" ", 1)[-1].lower().strip("(\"'“")
+        after = text[match.end() : match.end() + 1]
+        if re.fullmatch(r"(?:[a-z]\.){1,3}", before) or before.rstrip(".") in _ABBREVIATIONS:
+            continue
+        if after and not (after.isupper() or after.isdigit() or after in "\"'“‘("):
+            continue
+        out.append(text[start : match.end()].strip())
+        start = match.end()
+    tail = text[start:].strip()
+    if tail:
+        out.append(tail)
+    return out
+
+
+def is_filler(text: str) -> bool:
+    """True for a line that only says something is missing."""
+    body = clean(text)
+    label, _, rest = body.partition(":")
+    return bool(
+        _FILLER_RE.match(body) or (rest and len(label) < 60 and _FILLER_RE.match(rest.strip()))
+    )
+
+
 def shorten(text: str, limit: int = _MAX_BULLET) -> str:
     """First sentence, or the text cut at a word boundary, for a slide line."""
     text = clean(text)
-    first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+    first = (split_sentences(text) or [""])[0]
     if len(first) <= limit:
         return first
     cut = first[:limit].rsplit(" ", 1)[0].rstrip(",;:")
@@ -91,18 +147,41 @@ def sections(markdown: str) -> dict[str, str]:
     return {key: "\n".join(lines).strip() for key, lines in found.items()}
 
 
+# A figure worth checking: money, a percentage, or a number that isn't a year.
+_FIGURE_RE = re.compile(
+    r"[$€£¥]\s?\d|\d+(?:\.\d+)?\s?%|(?<![A-Za-z\d./:-])(?!(?:19|20)\d\d\b)\d[\d,]*(?:\.\d+)?(?![\d/:-])"
+)
+_TAG_RE = re.compile(r"\[(?:E:[^\]]+|\d+)\]")
+UNSOURCED = " (figure not tied to a source)"
+
+
+def flagged(raw: str, limit: int = _MAX_BULLET) -> str:
+    """The first sentence of ``raw`` for a slide, marked when it states a figure
+    that carries no citation tag in that sentence.
+
+    The model writes ``[E:id]`` beside every sourced fact; the slides drop the
+    tags, so this keeps the difference visible instead of losing it.
+    """
+    first = (split_sentences(_ASSUMPTION_RE.sub("", raw).strip()) or [""])[0]
+    short = shorten(first, limit)
+    body = _ISO_DATE_RE.sub("", clean(first))
+    if short and _FIGURE_RE.search(body) and not _TAG_RE.search(first):
+        return short + UNSOURCED
+    return short
+
+
 def bullets(body: str, limit: int = 5) -> list[str]:
     """The list items in a section (or its sentences when it has none), shortened."""
     items = [
         line.strip()[2:] for line in body.splitlines() if line.strip().startswith(("- ", "* "))
     ]
     if not items:
-        items = [s for s in re.split(r"(?<=[.!?])\s+", clean(body)) if len(s) > 20]
+        items = [s for s in split_sentences(_ASSUMPTION_RE.sub("", body)) if len(clean(s)) > 20]
     out: list[str] = []
     for item in items:
-        if item.lower().startswith("not evidenced"):
+        if is_filler(item):
             continue
-        short = shorten(item)
+        short = flagged(item)
         if short and short not in out:
             out.append(short)
         if len(out) >= limit:
@@ -125,37 +204,143 @@ def _gate_note(deliverable: Any) -> str | None:
     return None
 
 
-def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
+_OPTION_RE = re.compile(r"^\*\*Option\s+\d+:\s*(.+?)\*\*\s*$", re.IGNORECASE)
+_FIELD_RE = re.compile(r"^[-*]\s+(evidence it is plausible|main risk|relative risk):\s*(.*)$", re.I)
+_LEVELS = {"low": 1, "low to medium": 2, "medium": 3, "medium to high": 4, "high": 5}
+
+
+def _level(text: str) -> str:
+    """'Low', 'Medium', 'High' (or a range) from a 'Relative risk' value."""
+    words = clean(text).lower().rstrip(".")
+    for name in sorted(_LEVELS, key=len, reverse=True):
+        if words.startswith(name):
+            return name.capitalize()
+    return "Unrated"
+
+
+def growth_options(markdown: str) -> list[dict[str, Any]]:
+    """Each Ansoff option with its route, why it could work, its risk and level.
+
+    Options whose only support is "Not evidenced" are dropped; they belong on
+    the gaps slide, not in front of a client.
+    """
+    options: list[dict[str, Any]] = []
+    for route, _detail in _ANSOFF:
+        body = sections(markdown).get(route, "")
+        current: dict[str, Any] | None = None
+        for raw in body.splitlines():
+            line = raw.strip()
+            option = _OPTION_RE.match(line)
+            if option:
+                current = {"route": route.capitalize(), "title": clean(option.group(1)).rstrip(".")}
+                options.append(current)
+                continue
+            field = _FIELD_RE.match(line)
+            if field and current is not None:
+                key = field.group(1).lower()
+                if key.startswith("evidence"):
+                    current["why"] = "" if is_filler(field.group(2)) else flagged(field.group(2))
+                elif key == "main risk":
+                    current["risk"] = flagged(field.group(2))
+                else:
+                    current["level"] = _level(field.group(2))
+    kept = [o for o in options if o.get("why")]
+    for option in kept:
+        option.setdefault("risk", "")
+        option.setdefault("level", "Unrated")
+    return sorted(kept, key=lambda o: _LEVELS.get(o["level"].lower(), 9))
+
+
+def recommended_moves(markdown: str, limit: int = 6) -> list[dict[str, str]]:
+    """The numbered 'Recommended sequence' as {title, detail} moves."""
+    body = _first_section(sections(markdown), "recommended sequence", "recommendation")
+    moves: list[dict[str, str]] = []
+    for raw in body.splitlines():
+        match = re.match(r"^\d+\.\s+\*\*(.+?)\*\*\s*(.*)$", raw.strip())
+        if match:
+            detail = re.sub(r"\((?:[a-z ]+, )?option \d+\)|\([a-z ]+\)$", "", clean(match.group(2)))
+            detail = shorten(re.sub(r"\s+([.,;:])", r"\1", detail).strip(), 150)
+            moves.append(
+                {
+                    "title": clean(match.group(1)).rstrip("."),
+                    "detail": detail[:1].upper() + detail[1:],
+                }
+            )
+        if len(moves) >= limit:
+            break
+    return moves
+
+
+def _headline(found: dict[str, str], ansoff: Any) -> dict[str, Any] | None:
+    """The executive summary: what matters, without notes about the evidence."""
+    body = _first_section(found, "key findings", "executive summary", "summary")
+    items = [
+        b for b in bullets(body, limit=10) if not (_META_RE.search(b) or _GENERIC_RE.search(b))
+    ][:4]
+    route = None
+    if ansoff is not None:
+        summary = _first_section(sections(ansoff.markdown), "summary")
+        match = re.search(r"\*\*(Recommended[^*]+)\*\*", summary)
+        if match:
+            route = clean(match.group(1)).rstrip(".")
+    if not items and not route:
+        return None
+    return {"kind": "headline", "title": "The headline", "items": items, "callout": route}
+
+
+def build_deck(conn: sqlite3.Connection, visuals: dict[str, Any] | None = None) -> dict[str, Any]:
     """Assemble the presentation for a project's latest research.
+
+    The story runs headline → portfolio → opportunities → risks → what to do,
+    then the customers and frameworks that back it, with how it was built and
+    the sources at the back.
+
+    Parameters
+    ----------
+    visuals
+        Pictures found on the web for this company (see
+        :func:`agora.images.hunt_brand_images`); adds a portfolio slide and a
+        cover picture when given.
 
     Returns
     -------
     dict
-        ``{"company", "created_at", "slides": [...]}``. Each slide has a
-        ``kind`` (title, bullets, chart, segments, swot, pestle, voices,
-        abtest, sources) and the fields that kind needs. ``slides`` is empty
-        when the project has no brief yet.
+        ``{"company", "created_at", "slides": [...], "missing_frameworks"}``.
+        ``slides`` is empty when the project has no brief yet.
     """
     brief = BriefStore(conn).latest()
     if brief is None:
-        return {"company": None, "created_at": None, "slides": []}
+        return {"company": None, "created_at": None, "slides": [], "missing_frameworks": []}
     company = brief.company.split(":")[0].strip()
     if company == company.lower():
         company = company.title()
     found = sections(brief.markdown)
     store = EvidenceStore(conn)
     evidence = store.recent(limit=max(1, store.count()))
-    slides: list[dict[str, Any]] = []
+    visuals = visuals or {}
+    portfolio = visuals.get("portfolio") or {}
+    # Prefer the company's own spelling ("McDonald's") when it is the same name.
+    official = str(portfolio.get("name") or "")
+    if re.sub(r"[^a-z0-9]", "", official.lower()) == re.sub(r"[^a-z0-9]", "", company.lower()):
+        company = official
+    photos = [*(visuals.get("photos") or []), *(visuals.get("articles") or [])]
+    deliverables = DeliverableStore(conn)
+    swot = deliverables.latest("swot")
+    swot_parts = sections(swot.markdown) if swot is not None else {}
+    ansoff = deliverables.latest("ansoff")
+    porter = deliverables.latest("porter")
 
     tiers = Counter(evidence_tier(item, brand=company) for item in evidence)
     domains = Counter(
         domain_of(getattr(item, "url", None)) or item.source_type for item in evidence
     )
-    slides.append(
+    slides: list[dict[str, Any]] = [
         {
             "kind": "title",
             "title": company,
-            "subtitle": "Market research for the campaign",
+            "subtitle": "Growth opportunities, risks and customers",
+            "logo": portfolio.get("logo"),
+            "image": photos[0] if photos else None,
             "facts": [
                 {"label": "sources read", "value": len(evidence)},
                 {"label": "websites", "value": len(domains)},
@@ -165,42 +350,58 @@ def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
                 },
             ],
         }
-    )
+    ]
 
-    findings = bullets(_first_section(found, "key findings", "executive summary", "summary"))
-    if findings:
-        slides.append({"kind": "bullets", "title": "What we found", "items": findings})
+    headline = _headline(found, ansoff)
+    if headline:
+        slides.append(headline)
 
-    if evidence:
-        ordered = [t for t in (*TIER_ORDER, UNRATED) if tiers.get(t)]
+    products = [p for p in portfolio.get("products") or [] if p.get("image")][:6]
+    if products:
         slides.append(
             {
-                "kind": "chart",
-                "title": "Where the evidence comes from",
+                "kind": "portfolio",
+                "title": "The portfolio",
                 "caption": (
-                    f"{len(evidence)} sources. Review sites and forums are what customers "
-                    "report, not verified fact."
+                    "Product lines listed for the company on Wikidata; "
+                    "photos from Wikimedia Commons."
                 ),
-                "charts": [
-                    {
-                        "type": "bar",
-                        "title": "Source quality",
-                        "data": [
-                            {"label": TIER_LABELS.get(t, t).capitalize(), "value": tiers[t]}
-                            for t in ordered
-                        ],
-                    },
-                    {
-                        "type": "bar",
-                        "title": "Most-used websites",
-                        "data": [
-                            {"label": domain, "value": count}
-                            for domain, count in domains.most_common(6)
-                        ],
-                    },
-                ],
+                "products": products,
+                "source_url": portfolio.get("wikidata"),
             }
         )
+
+    # Opportunities: the evidenced Ansoff options first, else the SWOT's.
+    options = growth_options(ansoff.markdown) if ansoff is not None else []
+    if options:
+        slides.append(
+            {
+                "kind": "opportunities",
+                "title": "Where growth can come from",
+                "items": options[:6],
+                "note": _gate_note(ansoff),
+            }
+        )
+    elif swot_parts.get("opportunities"):
+        slides.append(
+            {
+                "kind": "bullets",
+                "title": "Where growth can come from",
+                "items": bullets(swot_parts["opportunities"], limit=5),
+            }
+        )
+
+    risks = _risks(swot_parts, porter)
+    if risks:
+        slides.append({"kind": "risks", "title": "Risks to watch", "items": risks})
+
+    moves = recommended_moves(ansoff.markdown) if ansoff is not None else []
+    if moves:
+        slides.append({"kind": "moves", "title": "What we recommend", "items": moves})
+    else:
+        so_what = bullets(swot_parts.get("so what", ""), limit=5)
+        if so_what:
+            slides.append({"kind": "bullets", "title": "What we recommend", "items": so_what})
 
     segments = SegmentStore(conn).list_by_brief(brief.id)
     if segments:
@@ -223,21 +424,15 @@ def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
             }
         )
 
-    deliverables = DeliverableStore(conn)
-    swot = deliverables.latest("swot")
     if swot is not None:
-        parts = sections(swot.markdown)
         quadrants = {
-            name: bullets(parts.get(name, ""), limit=4)
+            name: bullets(swot_parts.get(name, ""), limit=4)
             for name in ("strengths", "weaknesses", "opportunities", "threats")
         }
         if any(quadrants.values()):
             slides.append(
                 {"kind": "swot", "title": "SWOT", "quadrants": quadrants, "note": _gate_note(swot)}
             )
-        so_what = bullets(parts.get("so what", ""), limit=5)
-    else:
-        so_what = []
 
     pestle = deliverables.latest("pestle")
     if pestle is not None:
@@ -259,7 +454,7 @@ def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
                 }
             )
 
-    slides.extend(_framework_slides(deliverables))
+    slides.extend(_framework_slides(deliverables, company))
 
     phrases = LanguageStore(conn).list()
     if phrases:
@@ -310,14 +505,41 @@ def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
             }
         )
 
-    if so_what:
-        slides.append({"kind": "bullets", "title": "So what", "items": so_what})
-
     gaps = [shorten(g, 150) for g in (brief.meta or {}).get("evidence_gaps") or []][:4]
     if gaps:
         slides.append({"kind": "bullets", "title": "What we still don't know", "items": gaps})
 
     if evidence:
+        ordered = [t for t in (*TIER_ORDER, UNRATED) if tiers.get(t)]
+        slides.append(
+            {
+                "kind": "chart",
+                "title": "How this was built",
+                "caption": (
+                    f"Built from {len(evidence)} sources on {len(domains)} websites, listed on "
+                    "the next slide. Review sites and forums are what customers report, not "
+                    "verified fact."
+                ),
+                "charts": [
+                    {
+                        "type": "bar",
+                        "title": "Source quality",
+                        "data": [
+                            {"label": TIER_LABELS.get(t, t).capitalize(), "value": tiers[t]}
+                            for t in ordered
+                        ],
+                    },
+                    {
+                        "type": "bar",
+                        "title": "Most-used websites",
+                        "data": [
+                            {"label": domain, "value": count}
+                            for domain, count in domains.most_common(6)
+                        ],
+                    },
+                ],
+            }
+        )
         slides.append(
             {
                 "kind": "sources",
@@ -345,6 +567,25 @@ def build_deck(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
+def _risks(swot_parts: dict[str, str], porter: Any) -> list[dict[str, str]]:
+    """Threats, weaknesses and the strongest market forces, each tagged."""
+    risks: list[dict[str, str]] = []
+    for text in bullets(swot_parts.get("threats", ""), limit=3):
+        risks.append({"kind": "Market threat", "text": text})
+    for text in bullets(swot_parts.get("weaknesses", ""), limit=2):
+        risks.append({"kind": "Our weakness", "text": text})
+    if porter is not None:
+        parts = sections(porter.markdown)
+        for name in _FORCES:
+            body = _first_section(parts, name)
+            match = _INTENSITY_RE.search(body)
+            if match and match.group(1).lower() == "high":
+                first = bullets(_INTENSITY_RE.sub("", body), limit=1)
+                if first:
+                    risks.append({"kind": name.capitalize(), "text": first[0]})
+    return risks[:6]
+
+
 def _scatter(data: dict[str, Any], x_key: str, y_key: str) -> list[dict[str, Any]]:
     points = []
     for point in data.get("points") or data.get("units") or []:
@@ -360,7 +601,7 @@ def _scatter(data: dict[str, Any], x_key: str, y_key: str) -> list[dict[str, Any
     return points
 
 
-def _framework_slides(deliverables: DeliverableStore) -> list[dict[str, Any]]:
+def _framework_slides(deliverables: DeliverableStore, company: str = "") -> list[dict[str, Any]]:
     """Slides for the frameworks beyond SWOT and PESTLE, when they exist."""
     slides: list[dict[str, Any]] = []
 
@@ -403,6 +644,7 @@ def _framework_slides(deliverables: DeliverableStore) -> list[dict[str, Any]]:
                     "x_axis": str(data.get("x_axis", "")),
                     "y_axis": str(data.get("y_axis", "")),
                     "points": points,
+                    "highlight": company,
                     "note": _gate_note(landscape),
                 }
             )
@@ -410,15 +652,20 @@ def _framework_slides(deliverables: DeliverableStore) -> list[dict[str, Any]]:
     ansoff = deliverables.latest("ansoff")
     if ansoff is not None:
         parts = sections(ansoff.markdown)
-        cells = [
-            {"name": name.capitalize(), "detail": detail, "items": bullets(parts.get(name, ""), 2)}
-            for name, detail in _ANSOFF
-        ]
+        options = growth_options(ansoff.markdown)
+        cells = []
+        for name, detail in _ANSOFF:
+            titles = [o["title"] for o in options if o["route"].lower() == name][:3]
+            titles = titles or bullets(parts.get(name, ""), 2)
+            risk = re.search(r"quadrant risk:\s*([a-z ]+)", parts.get(name, ""), re.IGNORECASE)
+            if risk:
+                detail = f"{detail} · risk {risk.group(1).strip().lower()}"
+            cells.append({"name": name.capitalize(), "detail": detail, "items": titles})
         if any(c["items"] for c in cells):
             slides.append(
                 {
                     "kind": "matrix",
-                    "title": "Where growth could come from",
+                    "title": "Growth routes (Ansoff)",
                     "cells": cells,
                     "note": _gate_note(ansoff),
                 }
@@ -428,6 +675,11 @@ def _framework_slides(deliverables: DeliverableStore) -> list[dict[str, Any]]:
     if bcg is not None:
         data = ((bcg.meta or {}).get("chart_data") or {}).get("bcg") or {}
         points = _scatter(data, "relative_share", "market_growth_pct")
+        units = [u for u in data.get("units") or data.get("points") or [] if isinstance(u, dict)]
+        # Share and growth are model estimates unless the unit cites evidence.
+        sourced = all(
+            re.search(r"\b(?:E:\s*\w+|evi?_\w+)", str(u.get("source") or "")) for u in units
+        )
         if points:
             slides.append(
                 {
@@ -436,7 +688,12 @@ def _framework_slides(deliverables: DeliverableStore) -> list[dict[str, Any]]:
                     "x_axis": "Relative market share",
                     "y_axis": "Market growth (%)",
                     "points": points,
-                    "note": _gate_note(bcg),
+                    "note": _gate_note(bcg)
+                    or (
+                        None
+                        if sourced
+                        else "Share and growth are AI estimates, not figures from the sources."
+                    ),
                 }
             )
 
@@ -471,14 +728,34 @@ def _hex_rgb(value: str | None) -> tuple[int, int, int] | None:
     return (int(digits[0:2], 16), int(digits[2:4], 16), int(digits[4:6], 16))
 
 
-def render_pptx(deck: dict[str, Any], accent: str | None = None) -> bytes:
+def _download(url: str | None) -> io.BytesIO | None:
+    """A picture for the PowerPoint, or None when it cannot be fetched quickly."""
+    if not url or not url.startswith("https://"):
+        return None
+    try:
+        import requests
+
+        response = requests.get(url, timeout=5, headers={"User-Agent": "Juno research app"})
+        response.raise_for_status()
+    except Exception:  # noqa: BLE001 - a missing picture is not an error
+        return None
+    if not response.headers.get("content-type", "").startswith(("image/jpeg", "image/png")):
+        return None
+    return io.BytesIO(response.content)
+
+
+def render_pptx(deck: dict[str, Any], accent: str | None = None, fill: str | None = None) -> bytes:
     """Write the deck to a 16:9 PowerPoint file and return its bytes.
 
     Charts are native PowerPoint charts, so numbers stay editable. ``accent``
-    is the company's colour (a readable hex from its website); it colours the
-    cover, headings and chart bars. Navy is used when it is missing.
+    is the company's colour darkened for text on white (headings, chart bars);
+    ``fill`` is its own colour, used for the cover. Navy is used when missing.
     """
     brand = _hex_rgb(accent) or _ACCENT
+    cover = _hex_rgb(fill) or brand
+    cover_ink = (
+        _INK if (0.299 * cover[0] + 0.587 * cover[1] + 0.114 * cover[2]) / 255 > 0.6 else _PAPER
+    )
     from pptx import Presentation
     from pptx.chart.data import CategoryChartData, XyChartData
     from pptx.dml.color import RGBColor
@@ -546,14 +823,58 @@ def render_pptx(deck: dict[str, Any], accent: str | None = None) -> bytes:
         if kind == "title":
             slide = prs.slides.add_slide(blank)
             slide.background.fill.solid()
-            slide.background.fill.fore_color.rgb = rgb(brand)
-            text(slide, 0.9, 2.2, 11, 1.4, data["title"], 60, _PAPER)
-            text(slide, 0.9, 3.6, 11, 0.6, data["subtitle"], 22, (0xF4, 0xEC, 0xD8))
+            slide.background.fill.fore_color.rgb = rgb(cover)
+            text(slide, 0.9, 2.2, 11, 1.4, data["title"], 60, cover_ink)
+            text(slide, 0.9, 3.6, 11, 0.6, data["subtitle"], 22, cover_ink)
             facts = "    ".join(f"{f['value']} {f['label']}" for f in data["facts"])
-            text(slide, 0.9, 5.6, 11, 0.5, facts, 16, (0xF4, 0xEC, 0xD8))
+            text(slide, 0.9, 5.6, 11, 0.5, facts, 16, cover_ink)
         elif kind == "bullets":
             slide = page(data)
             text(slide, 0.7, 1.9, 11.8, 4.9, [f"•  {item}" for item in data["items"]], 20)
+        elif kind == "headline":
+            slide = page(data)
+            text(slide, 0.7, 1.9, 11.8, 3.6, [f"•  {item}" for item in data["items"]], 20)
+            if data.get("callout"):
+                text(slide, 0.7, 5.6, 11.8, 0.9, data["callout"], 20, brand, True)
+        elif kind == "opportunities":
+            slide = page(data)
+            for index, item in enumerate(data["items"][:6]):
+                x, y = 0.7 + (index % 3) * 4.05, 1.9 + (index // 3) * 2.45
+                text(
+                    slide,
+                    x,
+                    y,
+                    3.85,
+                    2.3,
+                    [
+                        item["title"],
+                        f"{item['route']} · risk {item['level'].lower()}",
+                        item["why"],
+                        f"Watch: {item['risk']}" if item["risk"] else "",
+                    ],
+                    12,
+                )
+        elif kind == "risks":
+            slide = page(data)
+            lines = [f"{r['kind'].upper()}  {r['text']}" for r in data["items"]]
+            text(slide, 0.7, 1.9, 11.8, 4.9, lines, 17)
+        elif kind == "moves":
+            slide = page(data)
+            lines = [
+                f"{i + 1}.  {m['title']}. {m['detail']}".strip()
+                for i, m in enumerate(data["items"])
+            ]
+            text(slide, 0.7, 1.9, 11.8, 4.9, lines, 17)
+        elif kind == "portfolio":
+            slide = page(data)
+            for index, product in enumerate(data["products"][:6]):
+                x = 0.7 + (index % 3) * 4.05
+                y = 1.8 + (index // 3) * 2.5
+                picture = _download(product.get("image"))
+                if picture is not None:
+                    slide.shapes.add_picture(picture, Inches(x), Inches(y), height=Inches(1.7))
+                text(slide, x, y + 1.75, 3.85, 0.5, product["name"], 13, _INK, True)
+            text(slide, 0.7, 6.85, 11, 0.4, data.get("caption", ""), 10, _MUTED)
         elif kind == "chart":
             slide = page(data)
             for index, spec in enumerate(data["charts"]):

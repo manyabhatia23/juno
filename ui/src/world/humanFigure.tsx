@@ -11,6 +11,7 @@
 
 import type { ReactNode } from 'react';
 import { hash } from './personaLook';
+import { itemsFor, type Accessory, type Category, type FloorItem, type HandItem, type SideItem } from './personaItems';
 
 const LINE = 'rgba(74, 58, 46, 0.5)';
 const EYE = '#2b2420';
@@ -60,8 +61,8 @@ export type HairStyle =
   | 'bob'
   | 'bald'
   | 'ponytail';
-export type Prop = 'phone' | 'can' | 'cup' | 'book' | 'laptop' | 'notebook' | 'none';
-export type Action = 'scroll' | 'sip' | 'read' | 'type' | 'write' | 'look';
+export type Prop = HandItem;
+export type Action = 'scroll' | 'sip' | 'read' | 'type' | 'write' | 'look' | 'hold' | 'eat' | 'play';
 
 export interface HumanLook {
   skin: string;
@@ -86,6 +87,13 @@ export interface HumanLook {
   prop: Prop;
   action: Action;
   extravert: boolean;
+  /** The company's product beside them on the seat, when their hands are busy. */
+  side: SideItem;
+  /** Someone or something at their feet: a dog, a skateboard, shopping, a pram. */
+  floor: FloorItem;
+  accessory: Accessory;
+  /** What the items say about them, for labels ("football", "their dog"). */
+  interests: string[];
 }
 
 export interface HumanSubject {
@@ -93,6 +101,8 @@ export interface HumanSubject {
   age?: number | null;
   occupation?: string | null;
   profile?: Record<string, unknown>;
+  /** The company's category, so people can hold its product. */
+  category?: Category;
 }
 
 function pick<T>(list: T[], seed: number, salt: number): T {
@@ -178,6 +188,9 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
   else if (drinks) prop = drinks;
   else if (/(dispatch|driver|sales|pr |courier)/.test(job)) prop = 'phone';
   else prop = pick<Prop>(['phone', 'cup', 'book'], seed, 5);
+  // Their own hobbies and the company's product come first when we know them.
+  const items = itemsFor(profile, subject.category ?? 'other', seed);
+  if (items.hand) prop = items.hand;
 
   const actions: Record<Prop, Action> = {
     phone: 'scroll',
@@ -186,6 +199,12 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     book: 'read',
     laptop: 'type',
     notebook: 'write',
+    football: 'hold',
+    camera: 'hold',
+    burger: 'eat',
+    controller: 'play',
+    compact: 'hold',
+    bottle: 'sip',
     none: 'look',
   };
 
@@ -212,6 +231,10 @@ export function humanLookFor(subject: HumanSubject): HumanLook {
     prop,
     action: actions[prop],
     extravert: /extraversion"?\s*:?\s*"?high|extravert|outgoing|chatty/.test(personality),
+    side: items.side,
+    floor: items.floor,
+    accessory: items.accessory,
+    interests: items.interests,
   };
 }
 
@@ -388,6 +411,21 @@ export function HumanHead({ look, turn = 0, eyesDown = false }: { look: HumanLoo
         </g>
       ) : null}
       {look.earrings && turn < 0.6 ? <circle cx={-10.3 + fx * 0.4} cy="-78.4" r="0.9" fill="#d8b46a" /> : null}
+      {look.accessory === 'headphones' ? (
+        <g>
+          <path d="M-11.6 -84 Q-13 -102 0 -103 Q13 -102 11.6 -84" stroke="#2d3036" strokeWidth="2" fill="none" />
+          <rect x={-14.4 + fx * 0.4} y="-87" width="4.6" height="8" rx="2" fill="#2d3036" />
+          <rect x={9.8 + fx * 0.4} y="-87" width="4.6" height="8" rx="2" fill="#2d3036" />
+          <rect x={-13.6 + fx * 0.4} y="-85.6" width="1.6" height="5" rx="0.8" fill="#e9c46a" />
+        </g>
+      ) : null}
+      {look.accessory === 'cap' ? (
+        <g>
+          <path d="M-11.4 -90 Q-11.6 -102 0 -102.5 Q11.6 -102 11.4 -90 Z" fill={look.top === '#24466b' ? '#b0654b' : '#24466b'} />
+          <path d={`M${turn >= 0 ? 4 : -4} -90.5 Q${turn >= 0 ? 16 : -16} -91 ${turn >= 0 ? 17 : -17} -88.4 L${turn >= 0 ? 4 : -4} -88.6 Z`} fill={tint(look.top === '#24466b' ? '#b0654b' : '#24466b', 0.15)} />
+          <circle cx="0" cy="-102" r="0.9" fill={tint(look.top === '#24466b' ? '#b0654b' : '#24466b', 0.2)} />
+        </g>
+      ) : null}
     </g>
   );
 }
@@ -575,6 +613,72 @@ function PropAt({ prop, at, motion, begin }: { prop: Prop; at: Pt; motion: boole
           </path>
         </g>
       );
+    case 'football':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          <circle r="7" fill="#fbfaf6" stroke="#3a3632" strokeWidth="0.7" />
+          <path d="M0 -2.6 L2.5 -0.8 L1.6 2.1 L-1.6 2.1 L-2.5 -0.8 Z" fill="#2b2826" />
+          <path d="M0 -2.6 L0 -6.9 M2.5 -0.8 L6.6 -2.1 M1.6 2.1 L4.1 5.6 M-1.6 2.1 L-4.1 5.6 M-2.5 -0.8 L-6.6 -2.1" stroke="#3a3632" strokeWidth="0.6" />
+          <path d="M-1.6 -6.8 L1.6 -6.8 L0 -5.6 Z M5.8 -3.6 L6.9 0.2 L5.6 -0.4 Z M-5.8 -3.6 L-6.9 0.2 L-5.6 -0.4 Z" fill="#2b2826" />
+          {motion ? <animateTransform attributeName="transform" type="rotate" values="0;0;-14;10;0;0" keyTimes="0;0.7;0.76;0.82;0.88;1" dur="8s" begin={`${begin}s`} repeatCount="indefinite" additive="sum" /> : null}
+        </g>
+      );
+    case 'camera':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          <rect x="-8" y="-5" width="16" height="10" rx="2" fill="#2d3036" />
+          <rect x="-6.5" y="-7.2" width="5" height="2.6" rx="0.8" fill="#2d3036" />
+          <circle cx="1" cy="0.2" r="4" fill="#4a4f58" stroke="#c9ced6" strokeWidth="0.8" />
+          <circle cx="1" cy="0.2" r="2" fill="#7fa3c9">
+            {motion ? <animate attributeName="fill" values="#7fa3c9;#b9d3ec;#7fa3c9" dur="6s" begin={`${begin}s`} repeatCount="indefinite" /> : null}
+          </circle>
+          <rect x="4.5" y="-3.8" width="2.2" height="1.4" rx="0.4" fill="#e9c46a" />
+        </g>
+      );
+    case 'burger':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          {/* An open takeaway box with a burger in it. */}
+          <path d="M-11 -1 L11 -1 L9.5 6 L-9.5 6 Z" fill="#e7d7b8" stroke="#b8a37f" strokeWidth="0.5" />
+          <path d="M-11 -1 L-9 -8 L9 -8 L11 -1 Z" fill="#efe3c9" stroke="#b8a37f" strokeWidth="0.5" opacity="0.8" />
+          <path d="M-7 -2 Q0 -9.5 7 -2 Z" fill="#d9a35b" />
+          <rect x="-7.6" y="-2.4" width="15.2" height="1.6" rx="0.8" fill="#7aa34f" />
+          <rect x="-7.2" y="-1" width="14.4" height="2.4" rx="1" fill="#6b4029" />
+          <rect x="-7" y="1.3" width="14" height="1.8" rx="0.9" fill="#d9a35b" />
+          {[-3, 0, 3].map((sx) => (
+            <ellipse key={sx} cx={sx} cy="-5.6" rx="0.5" ry="0.3" fill="#f6ead2" />
+          ))}
+        </g>
+      );
+    case 'controller':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          <path d="M-9 -3 Q-6 -5.5 0 -5 Q6 -5.5 9 -3 Q11.5 2.5 9 5 Q6.5 6 4.5 2.5 L-4.5 2.5 Q-6.5 6 -9 5 Q-11.5 2.5 -9 -3 Z" fill="#33363d" />
+          <path d="M-6.4 -1.4 L-6.4 1.6 M-7.9 0.1 L-4.9 0.1" stroke="#c9ced6" strokeWidth="0.9" />
+          <circle cx="5.6" cy="-1.1" r="0.9" fill="#e07a6a" />
+          <circle cx="7.2" cy="0.6" r="0.9" fill="#7fb07a">
+            {motion ? <animate attributeName="r" values="0.9;0.5;0.9" dur="0.9s" begin={`${begin}s`} repeatCount="indefinite" /> : null}
+          </circle>
+          <circle cx="4" cy="0.6" r="0.9" fill="#7fa3c9" />
+        </g>
+      );
+    case 'compact':
+      return (
+        <g transform={`translate(${x} ${y}) rotate(-14)`}>
+          <ellipse cx="0" cy="-4" rx="5.4" ry="4.6" fill="#e6b7b0" stroke="#b07f78" strokeWidth="0.5" />
+          <ellipse cx="0" cy="-4" rx="4" ry="3.3" fill="#e8eef3" />
+          <ellipse cx="0" cy="3" rx="5.4" ry="3.2" fill="#d9a29b" stroke="#b07f78" strokeWidth="0.5" />
+          <path d="M-2.2 -5.4 L0.6 -2.4" stroke="#ffffff" strokeWidth="0.7" opacity="0.8" />
+        </g>
+      );
+    case 'bottle':
+      return (
+        <g>
+          <rect x="-3.2" y="-7" width="6.4" height="13" rx="2" fill="#5b8fc7" />
+          <rect x="-2" y="-9.6" width="4" height="3" rx="0.8" fill="#2d3036" />
+          <rect x="-3.2" y="-2" width="6.4" height="3" fill="#ffffff" opacity="0.5" />
+        </g>
+      );
     case 'laptop':
       return (
         <g transform={`translate(${x} ${y})`}>
@@ -583,6 +687,90 @@ function PropAt({ prop, at, motion, begin }: { prop: Prop; at: Pt; motion: boole
             {motion ? <animate attributeName="fill" values="#cfe0f2;#e2eefa;#cfe0f2" dur="5s" begin={`${begin}s`} repeatCount="indefinite" /> : null}
           </path>
           <rect x="-17" y="-1" width="34" height="3.4" rx="1.4" fill="#aeb4be" />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
+/** The company's product set down beside someone; its base sits at (x, y). */
+function SideAt({ item, x, y }: { item: SideItem; x: number; y: number }) {
+  switch (item) {
+    case 'burger':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          <path d="M-7 0 L7 0 L6.4 -5 L-6.4 -5 Z" fill="#e7d7b8" stroke="#b8a37f" strokeWidth="0.5" />
+          <path d="M-6.6 -5 Q0 -10.5 6.6 -5 Z" fill="#efe3c9" stroke="#b8a37f" strokeWidth="0.5" />
+          <path d="M-2.5 -2.5 L2.5 -2.5" stroke="#c9a46a" strokeWidth="0.8" strokeLinecap="round" />
+        </g>
+      );
+    case 'can':
+      return (
+        <g transform={`translate(${x} ${y - 5})`}>
+          <PropAt prop="can" at={[0, 0]} motion={false} begin={0} />
+        </g>
+      );
+    case 'cup':
+      return (
+        <g transform={`translate(${x} ${y - 5})`}>
+          <PropAt prop="cup" at={[0, 0]} motion={false} begin={0} />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
+/** Company at someone's feet, standing on the ground at (x, y), facing ``d``. */
+function FloorAt({ item, x, y, d, motion, begin, coat }: { item: FloorItem; x: number; y: number; d: number; motion: boolean; begin: number; coat: string }) {
+  switch (item) {
+    case 'dog':
+      return (
+        <g transform={`translate(${x} ${y}) scale(${d} 1)`}>
+          <ellipse cx="0" cy="0.5" rx="11" ry="2.2" fill="#3a2c20" opacity="0.12" />
+          {/* A sitting dog, looking up toward its person. */}
+          <path d="M-8 0 Q-10 -9 -5 -13 Q-1 -15 2 -12 L4 -2 Q4 0 2 0 Z" fill={coat} />
+          <path d="M-9 -1 Q-15 -3 -14 -8" stroke={coat} strokeWidth="2.2" fill="none" strokeLinecap="round">
+            {motion ? <animateTransform attributeName="transform" type="rotate" values="0 -9 -1;14 -9 -1;0 -9 -1;14 -9 -1;0 -9 -1" dur="1.4s" begin={`${begin}s`} repeatCount="indefinite" /> : null}
+          </path>
+          <path d="M1 0 L1.5 -6 M4 0 L3.6 -6" stroke={tint(coat, 0.15)} strokeWidth="2" strokeLinecap="round" />
+          <g>
+            <ellipse cx="4.5" cy="-16" rx="5" ry="4.4" fill={coat} />
+            <ellipse cx="9" cy="-14.8" rx="2.6" ry="1.9" fill={tint(coat, -0.2)} />
+            <circle cx="10.8" cy="-15.2" r="0.9" fill="#2b2420" />
+            <circle cx="6" cy="-17.4" r="0.7" fill="#2b2420" />
+            <path d="M1.5 -19.5 Q0 -15 2.4 -13" fill={tint(coat, 0.2)} stroke={tint(coat, 0.2)} strokeWidth="1.6" strokeLinecap="round" />
+            <path d="M2 -12.5 L6 -12" stroke="#c0392b" strokeWidth="1" />
+          </g>
+        </g>
+      );
+    case 'skateboard':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          <path d="M-14 -2.5 Q-16 -2.5 -16 -1 L16 -1 Q16 -2.5 14 -2.5 Z" fill="#c96f4a" />
+          <rect x="-16" y="-1.4" width="32" height="1.4" fill="#2d3036" />
+          <circle cx="-10" cy="0.6" r="1.6" fill="#f1e5c8" stroke="#8f8571" strokeWidth="0.4" />
+          <circle cx="10" cy="0.6" r="1.6" fill="#f1e5c8" stroke="#8f8571" strokeWidth="0.4" />
+        </g>
+      );
+    case 'shopping':
+      return (
+        <g transform={`translate(${x} ${y})`}>
+          <path d="M-7 0 L-6 -13 L6 -13 L7 0 Z" fill="#d9c9a8" stroke="#a8977a" strokeWidth="0.5" />
+          <path d="M-3 -13 Q-3 -18 0 -18 Q3 -18 3 -13" stroke="#6b5a45" strokeWidth="0.9" fill="none" />
+          <path d="M2 0 L3 -11 L13 -11 L13.5 0 Z" fill="#24466b" />
+          <path d="M5.5 -11 Q5.5 -15 8 -15 Q10.5 -15 10.5 -11" stroke="#1b2f4b" strokeWidth="0.9" fill="none" />
+        </g>
+      );
+    case 'pram':
+      return (
+        <g transform={`translate(${x} ${y}) scale(${-d} 1)`}>
+          <circle cx="-8" cy="-3.5" r="3.5" fill="none" stroke="#3a3f49" strokeWidth="1.2" />
+          <circle cx="8" cy="-3.5" r="3.5" fill="none" stroke="#3a3f49" strokeWidth="1.2" />
+          <path d="M-12 -10 Q-12 -22 2 -22 L2 -10 Z" fill="#7d9bb8" />
+          <path d="M-12 -10 L12 -10 Q12 -4 0 -4 Q-12 -4 -12 -10 Z" fill="#a9c1da" />
+          <path d="M12 -10 L18 -24 L21 -24" stroke="#3a3f49" strokeWidth="1.2" fill="none" strokeLinecap="round" />
         </g>
       );
     default:
@@ -649,8 +837,8 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
   const far = look.skirt ? tint(look.skin, 0.1) : tint(trouser, 0.16);
   const near = look.skirt ? tint(look.skin, 0.03) : trouser;
   const prop = look.prop;
-  const eyesDown = prop === 'phone' || prop === 'book' || prop === 'laptop' || prop === 'notebook';
-  const drink = prop === 'can' || prop === 'cup';
+  const eyesDown = ['phone', 'book', 'laptop', 'notebook', 'burger', 'controller', 'compact'].includes(prop);
+  const drink = prop === 'can' || prop === 'cup' || prop === 'bottle';
   const lap = (x: number, y: number): Pt => [x * 1 + d * 9, y];
   let leftHand: Pt = lap(-6, -8);
   let rightHand: Pt = lap(6, -8);
@@ -675,6 +863,26 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
     leftHand = lap(-8, -10);
     rightHand = lap(8, -10);
     propAt = lap(0, -10);
+  } else if (prop === 'football') {
+    leftHand = lap(-8, -13);
+    rightHand = lap(8, -13);
+    propAt = lap(0, -14);
+  } else if (prop === 'camera') {
+    leftHand = [-7, -40];
+    rightHand = [8, -40];
+    propAt = [0, -42];
+  } else if (prop === 'burger') {
+    leftHand = lap(-10, -11);
+    rightHand = lap(10, -11);
+    propAt = lap(0, -13);
+  } else if (prop === 'controller') {
+    leftHand = lap(-8, -14);
+    rightHand = lap(8, -14);
+    propAt = lap(0, -14);
+  } else if (prop === 'compact') {
+    rightHand = [5, -34];
+    leftHand = [-4, -28];
+    propAt = [4, -36];
   }
   const rightElbow: Pt = [sw + 1, -30];
   const sip = drink && motion && !lean ? { elbow: [sw - 3, -44] as Pt, hand: [3, -71] as Pt, dur: 10, begin } : undefined;
@@ -683,6 +891,8 @@ export function HumanSeated({ look, pose = 'together', turn = 0, motion = false,
   return (
     <g>
       <ellipse cx={d * 12} cy="52" rx={sw + 18} ry="4" fill="#3a2c20" opacity="0.13" />
+      <SideAt item={look.side} x={-d * (sw + 9)} y={-1} />
+      <FloorAt item={look.floor} x={-d * (sw + 20)} y={52} d={d} motion={motion} begin={begin} coat={look.hair === '#c9c4bc' ? '#b98a5a' : '#c79a64'} />
       {/* Legs, drawn facing right and mirrored for people facing left. */}
       <g transform={d < 0 ? 'scale(-1 1)' : undefined}>
         {/* Far leg. */}
@@ -741,9 +951,11 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
   const trouser = look.trousers;
   const sw = look.build;
   const prop = look.prop;
-  const drink = prop === 'can' || prop === 'cup';
-  const rightHand: Pt = prop === 'phone' ? [5, -34] : drink ? [6, -38] : [sw - 1, -4];
-  const leftHand: Pt = prop === 'phone' ? [-4, -28] : [-sw + 1, -4];
+  const drink = prop === 'can' || prop === 'cup' || prop === 'bottle';
+  const held = prop === 'camera' || prop === 'burger' || prop === 'controller';
+  const handheld = prop === 'phone' || prop === 'compact';
+  const rightHand: Pt = handheld ? [5, -34] : drink ? [6, -38] : held ? [7, -38] : prop === 'football' ? [sw + 1, -26] : [sw - 1, -4];
+  const leftHand: Pt = handheld ? [-4, -28] : held ? [-7, -38] : [-sw + 1, -4];
   const sip = drink && motion ? { elbow: [sw - 3, -44] as Pt, hand: [3, -71] as Pt, dur: 10, begin } : undefined;
   return (
     <g>
@@ -754,7 +966,7 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
       <path d="M-10 79 L-2 79 L-1.5 85 L-13 85 Q-14 81 -10 79 Z" fill={look.shoes} />
       <path d="M3 79 L10 79 Q14 81 13.5 85 L2.5 85 Z" fill={look.shoes} />
       <Torso look={look} />
-      <LivingHead look={look} turn={turn} motion={motion} begin={begin + 1.3} eyesDown={prop === 'phone'} />
+      <LivingHead look={look} turn={turn} motion={motion} begin={begin + 1.3} eyesDown={handheld} />
       <Arm look={look} shoulder={[-sw + 2.5, -55]} elbow={[-sw - 2, -30]} hand={leftHand} />
       <Arm look={look} shoulder={[sw - 2.5, -55]} elbow={[sw + 1, -30]} hand={rightHand} alt={sip} />
       {drink ? (
@@ -773,9 +985,15 @@ export function HumanStanding({ look, turn = 0, motion = false, begin = 0 }: Fig
             <PropAt prop={prop} at={[0, 0]} motion={motion} begin={begin} />
           </g>
         </g>
-      ) : prop === 'phone' ? (
-        <PropAt prop="phone" at={[4, -38]} motion={motion} begin={begin} />
+      ) : handheld ? (
+        <PropAt prop={prop} at={[4, -38]} motion={motion} begin={begin} />
+      ) : held ? (
+        <PropAt prop={prop} at={[0, -40]} motion={motion} begin={begin} />
+      ) : prop === 'football' ? (
+        <PropAt prop="football" at={[sw + 4, -22]} motion={motion} begin={begin} />
       ) : null}
+      <FloorAt item={look.floor} x={-(sw + 18) * (turn < 0 ? -1 : 1)} y={85} d={turn < 0 ? -1 : 1} motion={motion} begin={begin} coat="#c79a64" />
+      {look.side !== 'none' ? <SideAt item={look.side} x={sw + 14} y={85} /> : null}
     </g>
   );
 }

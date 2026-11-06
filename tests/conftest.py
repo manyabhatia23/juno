@@ -143,3 +143,15 @@ def make_theme(theme_id: str = "thm_1", **overrides: object) -> Theme:
     }
     fields.update(overrides)
     return Theme(id=theme_id, **fields)
+
+
+@pytest.fixture(autouse=True)
+def _no_picture_hunt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The deck's background picture hunt never touches the network in tests."""
+    import agora.server
+
+    monkeypatch.setattr(
+        agora.server,
+        "hunt_brand_images",
+        lambda company, urls=None: {"portfolio": {}, "photos": [], "articles": []},
+    )

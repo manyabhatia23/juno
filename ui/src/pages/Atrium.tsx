@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowDown, DoorOpen } from 'lucide-react';
+import { ArrowRight, DoorOpen, MessageCircle, Presentation } from 'lucide-react';
 import { PageShell } from '../components/ui';
 import { cn } from '../lib/cn';
 import {
@@ -19,7 +19,7 @@ import {
 } from '../world/JunoDesk';
 import { gsap, Marquee, MOTION_OK, SplitTitle } from '../world/motion';
 import { ROOMS, type Room, type SceneKind } from '../world/rooms';
-import { CouncilChat } from '../world/CouncilChat';
+import { openTeamChat } from '../lib/agentChat';
 import { Scene } from '../world/Scene';
 
 function plural(n: number, one: string, many = `${one}s`): string {
@@ -106,18 +106,24 @@ function Door({
   );
 }
 
-function Council({ guide }: { guide: SceneKind | null }) {
+function Council({ onGo }: { onGo: (room: Room) => void }) {
   return (
-    <ul className="flex flex-wrap items-end justify-center gap-4 md:gap-6">
+    <ul className="flex flex-wrap items-end justify-center gap-4 md:gap-7">
       {ROOMS.map((room, i) => (
-        <li key={room.id} className="flex flex-col items-center gap-1.5">
-          {/* Stagger the bob so the council breathes rather than marches. */}
-          <span className="agent-float" style={{ animationDelay: `${i * 0.4}s` }}>
-            <AgentSeal room={room} size={room.id === guide ? 64 : 56} inverse />
-          </span>
-          {/* Fixed white: the council sits on the hero's dark foot in both themes. */}
-          <span className="text-[13px] font-semibold text-ink-black">{room.agent}</span>
-          <span className="text-[12px] text-smoke">{room.label}</span>
+        <li key={room.id}>
+          <button
+            type="button"
+            onClick={() => onGo(room)}
+            title={`Go to ${room.label}`}
+            className="group flex flex-col items-center gap-1.5"
+          >
+            {/* Stagger the bob so the council breathes rather than marches. */}
+            <span className="agent-float transition-transform group-hover:-translate-y-1" style={{ animationDelay: `${i * 0.4}s` }}>
+              <AgentSeal room={room} size={56} inverse />
+            </span>
+            <span className="text-[13px] font-semibold text-ink-black">{room.agent}</span>
+            <span className="text-[12px] text-smoke group-hover:text-ink-black">{room.label}</span>
+          </button>
         </li>
       ))}
     </ul>
@@ -138,6 +144,40 @@ function useReturning(): boolean {
   return returning;
 }
 
+/** Big headline numbers, each a way into the room it counts. */
+function HeroStats({ onGo }: { onGo: (room: Room) => void }) {
+  const status = useStatus().data;
+  const concepts = useConcepts().data;
+  const stats: { value: number | undefined; label: string; room: SceneKind }[] = [
+    { value: status?.evidence, label: 'sources read', room: 'library' },
+    { value: status?.personas.active, label: 'customers to talk to', room: 'agora' },
+    { value: concepts?.length, label: 'posts drafted', room: 'scriptorium' },
+  ];
+  return (
+    <dl className="grid grid-cols-3 gap-2 sm:gap-6">
+      {stats.map((stat) => {
+        const room = ROOMS.find((r) => r.id === stat.room);
+        return (
+          <button
+            key={stat.label}
+            type="button"
+            onClick={() => room && onGo(room)}
+            className="group flex flex-col items-start gap-1 border-t border-ink-black/15 pt-3 text-left"
+          >
+            <dd className="font-display text-[34px] leading-none text-ink-black tabular-nums sm:text-[48px]">
+              {stat.value ?? '–'}
+            </dd>
+            <dt className="flex items-center gap-1 text-[13px] text-smoke group-hover:text-ink-black sm:text-[14px]">
+              {stat.label}
+              <ArrowRight size={12} className="opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
+            </dt>
+          </button>
+        );
+      })}
+    </dl>
+  );
+}
+
 interface HeroProps {
   title: string;
   company: string | null;
@@ -148,6 +188,7 @@ interface HeroProps {
 
 function Hero({ title, company, researching, onGo, children }: HeroProps) {
   const returning = useReturning();
+  const navigate = useNavigate();
   const [newCompany, setNewCompany] = useState(false);
   const ref = useRef<HTMLElement>(null);
   // Scrolling down walks you into the garden: the scene swells toward the
@@ -180,65 +221,95 @@ function Hero({ title, company, researching, onGo, children }: HeroProps) {
     });
     return () => mm.revert();
   }, []);
+  const studying = Boolean(company) && !newCompany;
   return (
     <section ref={ref} className="hero-surface relative overflow-hidden rounded-[18px] shadow-glow">
       <div data-scene className="absolute inset-0 origin-[70%_60%]">
         <Scene kind="atrium" className="h-full w-full opacity-20 [filter:grayscale(1)]" />
       </div>
-      <div
-        className="hero-scrim absolute inset-0"
-        aria-hidden="true"
-      />
-      <div className="relative flex min-h-[620px] flex-col justify-between gap-10 px-6 pt-14 pb-8 md:px-12">
-        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
-        <div data-copy className="flex max-w-[640px] flex-col gap-4">
+      <div className="hero-scrim absolute inset-0" aria-hidden="true" />
+      <div className="relative flex min-h-[620px] flex-col justify-between gap-12 px-6 pt-14 pb-8 md:px-12 md:pt-16">
+        <div data-copy className="flex max-w-[860px] flex-col gap-5">
           <span data-rise className="text-[12px] font-medium tracking-[0.08em] text-brass uppercase">
-            {returning ? 'Welcome back' : 'Welcome'}
+            {studying
+              ? researching
+                ? 'The team is researching'
+                : returning
+                  ? 'Welcome back. The team’s work on'
+                  : 'The team’s work on'
+              : returning
+                ? 'Welcome back'
+                : 'Welcome to Juno'}
           </span>
-          <SplitTitle
-            text="Your whole marketing team, working together."
-            delay={0.2}
-            className="font-display text-[40px] leading-[1.08] text-ink-black md:text-[56px]"
-          />
-          <p data-rise className="max-w-[560px] text-[20px] leading-[1.4] text-graphite">
-            {!company
-              ? '“I’m Juno. Name any company and the team gets to work: research, customers, ideas, and something you can present.”'
-              : researching
-                ? `“We’re still researching ${title}. Walk the rooms meanwhile; they fill in as each of us finishes.”`
-                : `“The team has been working on ${title}. Listen in, then join the conversation.”`}
-          </p>
-          <div data-rise className="flex flex-col gap-3 pt-1">
-            {!company || newCompany ? <CompanySearch /> : null}
-            {company ? (
-              <button
-                type="button"
-                onClick={() => setNewCompany((v) => !v)}
-                className="w-fit rounded-[8px] bg-ink-black/5 px-3 py-1 text-[14px] text-graphite hover:bg-ink-black/10"
-              >
-                {newCompany ? `Back to ${title}` : 'Study another company'}
-              </button>
-            ) : null}
-          </div>
-          <div data-rise className="flex flex-wrap items-center gap-3">
-            <a
-              href="#doors"
-              className="inline-flex items-center gap-2 rounded-[10px] border border-ink-black/20 bg-paper-white/60 px-4 py-2.5 text-[14px] font-medium text-ink-black hover:bg-paper-white"
-            >
-              Walk the rooms <ArrowDown size={14} aria-hidden="true" />
-            </a>
-            <Link
-              to="/sources"
-              className="inline-flex items-center gap-2 rounded-[10px] border border-ink-black/20 bg-paper-white/60 px-4 py-2.5 text-[14px] font-medium text-ink-black hover:bg-paper-white"
-            >
-              Add your own files and links
-            </Link>
-          </div>
-        </div>
-        {company && !researching ? (
-          <div data-rise>
-            <CouncilChat company={title} onGo={onGo} />
-          </div>
-        ) : null}
+          {studying ? (
+            <>
+              <SplitTitle
+                key={title}
+                text={title}
+                delay={0.15}
+                className="font-display text-[56px] leading-[0.98] tracking-[-0.02em] text-ink-black md:text-[96px]"
+              />
+              <p data-rise className="max-w-[620px] text-[20px] leading-[1.4] text-graphite md:text-[22px]">
+                {researching
+                  ? 'Your whole marketing team is on it. The rooms fill in as each agent finishes.'
+                  : 'Your whole marketing team, working together: research, customers, content and tests, ready to present.'}
+              </p>
+              <div data-rise className="max-w-[640px] pt-2">
+                <HeroStats onGo={onGo} />
+              </div>
+              <div data-rise className="flex flex-wrap items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => navigate('/brief')}
+                  className="inline-flex items-center gap-2 rounded-[11px] bg-ink-black px-5 py-3 text-[15px] font-medium text-paper-white shadow-button hover:opacity-90"
+                >
+                  <Presentation size={16} aria-hidden="true" /> Open the presentation
+                </button>
+                <button
+                  type="button"
+                  onClick={openTeamChat}
+                  className="inline-flex items-center gap-2 rounded-[11px] border border-ink-black/20 bg-paper-white/70 px-5 py-3 text-[15px] font-medium text-ink-black hover:bg-paper-white"
+                >
+                  <MessageCircle size={16} aria-hidden="true" /> Talk to the team
+                </button>
+              </div>
+              <div data-rise className="flex flex-wrap gap-x-5 gap-y-2 text-[14px] text-smoke">
+                <button type="button" onClick={() => setNewCompany(true)} className="hover:text-ink-black hover:underline">
+                  Study another company
+                </button>
+                <Link to="/sources" className="hover:text-ink-black hover:underline">
+                  Add your own files and links
+                </Link>
+                <a href="#doors" className="hover:text-ink-black hover:underline">
+                  Walk the rooms
+                </a>
+              </div>
+            </>
+          ) : (
+            <>
+              <SplitTitle
+                text="Your whole marketing team, working together."
+                delay={0.2}
+                className="font-display text-[44px] leading-[1.04] tracking-[-0.01em] text-ink-black md:text-[72px]"
+              />
+              <p data-rise className="max-w-[600px] text-[20px] leading-[1.4] text-graphite">
+                Name any company. Juno’s team researches the market, builds the customers you can
+                talk to, drafts the content and tests it, while you get on with your day.
+              </p>
+              <div data-rise className="flex max-w-[640px] flex-col gap-3 pt-1">
+                <CompanySearch />
+                {company ? (
+                  <button
+                    type="button"
+                    onClick={() => setNewCompany(false)}
+                    className="w-fit text-[14px] text-smoke hover:text-ink-black hover:underline"
+                  >
+                    Back to {title}
+                  </button>
+                ) : null}
+              </div>
+            </>
+          )}
         </div>
         {children}
       </div>
@@ -324,7 +395,7 @@ export default function Atrium() {
           <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
             The council
           </span>
-          <Council guide={null} />
+          <Council onGo={enter} />
         </div>
       </Hero>
 

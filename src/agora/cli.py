@@ -66,6 +66,7 @@ from agora.pipeline.interview import chat_reply, run_study
 from agora.pipeline.language_bank import SENTIMENTS, extract_language
 from agora.pipeline.panel import MAX_ROUNDS, reaction_wall, round_table
 from agora.pipeline.persona_render import render_consumer_sections
+from agora.pipeline.posts import remember_hints
 from agora.pipeline.readiness import format_theme_reliability
 from agora.pipeline.report import write_report
 from agora.pipeline.social_pulse import DEFAULT_SOURCES, run_social_pulse
@@ -1165,7 +1166,9 @@ def _run_personas_stage(args: argparse.Namespace) -> list[Persona]:
         MAX_PERSONA_RECENT_EVIDENCE,
         allow_recent_fill=getattr(args, "allow_recent_fill", True),
     )
-    personas = synthesize_personas(llm, brief, segments, n=args.n, evidence=evidence)
+    personas = synthesize_personas(
+        llm, brief, segments, n=args.n, evidence=evidence, angle=getattr(args, "angle", None)
+    )
 
     persona_store = PersonaStore(conn)
     segment_names = {segment.id: segment.name for segment in segments}
@@ -1174,9 +1177,17 @@ def _run_personas_stage(args: argparse.Namespace) -> list[Persona]:
         # independent, so run them concurrently. calibrate mutates and returns
         # its persona; parallel_map preserves input order.
         personas = parallel_map(lambda persona: calibrate(llm, persona), personas)
+    replacing = getattr(args, "replace", False) and any(p.status == "active" for p in personas)
+    previous = persona_store.list(status="active") if replacing else []
     for persona in personas:
         persona_store.save(persona)
         print(_persona_line(persona, segment_names))
+    # --replace: the new set takes over the square only once one of them passed.
+    for old in previous:
+        old.status = "retired"
+        persona_store.save(old)
+    if previous:
+        print(f"Retired {len(previous)} earlier persona(s).")
     return personas
 
 
@@ -1510,6 +1521,7 @@ def _cmd_concepts_generate(args: argparse.Namespace) -> int:
     if not concepts:
         raise CliError("the writer returned no usable concepts; try again")
     saved = ConceptStore(conn).save_many(persona.id, brief.id, concepts)
+    remember_hints(config.project_dir, saved, concepts)
     phrases_by_id = {p["id"]: p for p in offered}
     for concept in saved:
         print()
@@ -2867,6 +2879,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     personas_generate.add_argument(
         "--skip-calibration", action="store_true", help="skip the calibration gate"
+    )
+    personas_generate.add_argument(
+        "--angle", default=None, help="a focus to build the personas around"
+    )
+    personas_generate.add_argument(
+        "--replace",
+        action="store_true",
+        help="retire the current active personas once a new one passes calibration",
     )
     personas_generate.set_defaults(func=_cmd_personas_generate)
 
