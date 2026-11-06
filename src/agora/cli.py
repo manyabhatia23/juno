@@ -2394,29 +2394,38 @@ def _foundation_social(conn: sqlite3.Connection, query: str) -> None:
     )
 
 
-def foundation_queries(company: str, kind: str = "company", maker: str | None = None) -> list[str]:
+def foundation_queries(
+    company: str, kind: str = "company", maker: str | None = None, market: str | None = None
+) -> list[str]:
     """The research angles the foundation searches, one web search each.
 
     A product ("Big Mac", "Diet Coke") gets product angles: reviews, rivals,
     price and features, how it is marketed, who buys it and what goes wrong.
     """
+    where = f" in {market}" if market else ""
     if kind == "product":
         by = f" {maker}" if maker else ""
         return [
-            f"{company} reviews what people love and hate",
-            f"{company} vs competitors alternatives comparison",
-            f"{company} price features ingredients specifications",
-            f"{company}{by} marketing campaign advertising launch",
-            f"{company} who buys it target audience sales",
-            f"{company} problems complaints recalls controversy",
+            q + where
+            for q in [
+                f"{company} reviews what people love and hate",
+                f"{company} vs competitors alternatives comparison",
+                f"{company} price features ingredients specifications",
+                f"{company}{by} marketing campaign advertising launch",
+                f"{company} who buys it target audience sales",
+                f"{company} problems complaints recalls controversy",
+            ]
         ]
     return [
-        f"{company} annual report results strategy market share",
-        f"{company} customer reviews complaints what customers love",
-        f"{company} competitors comparison market position",
-        f"{company} marketing campaigns advertising social media influencers",
-        f"{company} consumer trends demographics who buys",
-        f"{company} news controversy brand perception",
+        q + where
+        for q in [
+            f"{company} annual report results strategy market share",
+            f"{company} customer reviews complaints what customers love",
+            f"{company} competitors comparison market position",
+            f"{company} marketing campaigns advertising social media influencers",
+            f"{company} consumer trends demographics who buys",
+            f"{company} news controversy brand perception",
+        ]
     ]
 
 
@@ -2450,7 +2459,9 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
                     + (f" by {subject['maker']}" if subject.get("maker") else "")
                     + "; researching it as a product."
                 )
-            queries = foundation_queries(args.company, kind, subject.get("maker"))
+            queries = foundation_queries(
+                args.company, kind, subject.get("maker"), getattr(args, "market", None)
+            )
         for query in queries:
             print(f"  searching: {query}")
             try:
@@ -2533,6 +2544,11 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
                     n=args.personas,
                     segments=min(3, args.personas),
                     skip_calibration=False,
+                    angle=(
+                        f"customers in {args.market}: live, shop and earn there"
+                        if getattr(args, "market", None)
+                        else None
+                    ),
                 )
             )
             active = sum(1 for persona in saved if persona.status == "active")
@@ -2541,7 +2557,7 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
             print(f"  Personas could not be built: {error}")
     print("Writing the presentation storyline ...")
     try:
-        _storyline(config, conn, args.company)
+        _storyline(config, conn, args.company, getattr(args, "market", None))
     except Exception as error:  # noqa: BLE001 - the foundation stands without it
         print(f"  The storyline could not be written: {error}")
     print()
@@ -2552,7 +2568,9 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
     return 0
 
 
-def _storyline(config: Config, conn: sqlite3.Connection, company: str) -> Deliverable:
+def _storyline(
+    config: Config, conn: sqlite3.Connection, company: str, market: str | None = None
+) -> Deliverable:
     """Plan the deck, search for the facts it needs, write and check the slides."""
     search = None
     if web_search_requirements_error() is None:
@@ -2570,7 +2588,7 @@ def _storyline(config: Config, conn: sqlite3.Connection, company: str) -> Delive
 
     else:
         print("  No API key for web search: writing from the evidence already stored.")
-    return build_storyline(build_llm(config, conn), conn, company, search)
+    return build_storyline(build_llm(config, conn), conn, company, search, market=market)
 
 
 def _cmd_storyline(args: argparse.Namespace) -> int:
@@ -2582,7 +2600,7 @@ def _cmd_storyline(args: argparse.Namespace) -> int:
         if brief is None:
             raise CliError("no brief yet: run 'agora foundation' first")
         company = brief.company.split(":")[0].strip()
-    deliverable = _storyline(config, conn, company)
+    deliverable = _storyline(config, conn, company, args.market)
     print(f"Storyline {deliverable.id}: {len(deliverable.meta['slides'])} slides.")
     return 0
 
@@ -3172,6 +3190,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     storyline_parser.add_argument("-p", "--project", default=DEFAULT_PROJECT)
     storyline_parser.add_argument("--company", default=None, help="defaults to the brief's")
+    storyline_parser.add_argument("--market", default=None, help="the market the plan is for")
     storyline_parser.set_defaults(func=_cmd_storyline)
 
     deliverable_parser = commands.add_parser(
@@ -3394,6 +3413,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="search query for web, Reddit and YouTube (default: built from the company "
         "name for web, the company name itself for Reddit and YouTube)",
+    )
+    foundation_parser.add_argument(
+        "--market",
+        default=None,
+        help="the market to study, e.g. 'United States' (default: Juno decides)",
     )
     foundation_parser.add_argument(
         "--limit",

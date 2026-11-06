@@ -2,13 +2,14 @@
 // Slide content and every number come from GET /api/deck (counted in code);
 // this file only lays them out. Arrow keys and the dots move between slides.
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { useBrand } from '../lib/queries';
 import { useBrandOff } from './BrandTheme';
 import { CatalogBody, PeopleBody, StorySlide, type StoryData } from './StorySlide';
 import { FrameworkSlide } from './DeckFrameworks';
+import { FitArea } from './FitArea';
 import { exportUrls, type ChartSpec, type Deck, type DeckSlide, type WebImage } from '../lib/api';
 
 /** Near-black or white, whichever reads better on a colour. */
@@ -27,7 +28,7 @@ function inkOn(hex: string): string {
  * is readable on white) and --brand-ink (text on the fill). The rest of the
  * app keeps navy.
  */
-function useDeckColours(): CSSProperties {
+export function useDeckColours(): CSSProperties {
   const brand = useBrand().data;
   const off = useBrandOff();
   const fill = off ? null : brand?.accent;
@@ -50,7 +51,7 @@ function Credit({ image, className }: { image: WebImage; className?: string }) {
       href={image.source_url}
       target="_blank"
       rel="noreferrer"
-      className={cn('block truncate text-[11px] hover:underline', className)}
+      className={cn('block text-[11px] hover:underline', className)}
       title={image.title || image.source_url}
     >
       {by ? `Photo: ${by}` : `Picture: ${new URL(image.source_url).hostname.replace(/^www\./, '')}`}
@@ -67,13 +68,13 @@ export function BarChart({ spec, max }: { spec: ChartSpec; max?: number }) {
   const top = max ?? Math.max(1, ...spec.data.map((d) => d.value));
   return (
     <figure className="flex flex-col gap-3">
-      <figcaption className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">
+      <figcaption className="text-[13px] font-semibold tracking-[0.06em] text-smoke uppercase">
         {spec.title}
       </figcaption>
-      <ul className="flex flex-col gap-2.5">
+      <ul className="flex flex-col gap-3">
         {spec.data.map((d) => (
           <li key={d.label} className="group grid grid-cols-[minmax(0,38%)_1fr] items-center gap-3" title={`${d.label}: ${d.value}`}>
-            <span className="truncate text-right text-[15px] text-graphite">{d.label}</span>
+            <span className="text-right text-[16px] leading-[1.3] text-graphite">{d.label}</span>
             <span className="flex items-center gap-2">
               <span
                 className="h-[16px] rounded-r-[4px] bg-signal-blue transition-opacity group-hover:opacity-80"
@@ -127,7 +128,7 @@ function Bullets({ items }: { items: string[] }) {
       {items.map((item, i) => (
         <li key={item} className="grid grid-cols-[48px_1fr] items-baseline gap-4">
           <span className="text-[15px] font-semibold text-signal-blue tabular-nums">{String(i + 1).padStart(2, '0')}</span>
-          <span className="text-[20px] leading-[1.4] tracking-[-0.01em] text-ink-black md:text-[22px]">{item}</span>
+          <span className="text-[22px] leading-[1.4] tracking-[-0.01em] text-ink-black">{item}</span>
         </li>
       ))}
     </ol>
@@ -201,7 +202,7 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
     case 'segments': {
       const items = (slide.items ?? []) as Segment[];
       return (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        <div className="grid grid-cols-3 gap-5">
           {items.map((s) => (
             <div key={s.name} className="flex flex-col gap-3 rounded-[12px] bg-ash-mist p-5">
               <span className="text-[32px] leading-none font-semibold tracking-[-0.02em] text-signal-blue tabular-nums">{s.personas}</span>
@@ -217,15 +218,13 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
     case 'swot': {
       const q = slide.quadrants ?? {};
       return (
-        <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[12px] bg-gilt md:grid-cols-2">
+        <div className="grid grid-cols-2 gap-5">
           {['strengths', 'weaknesses', 'opportunities', 'threats'].map((name) => (
-            <div key={name} className="flex flex-col gap-3 bg-paper-white p-5">
-              <h3 className="text-[12px] font-semibold tracking-[0.06em] text-signal-blue uppercase">{name}</h3>
-              <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[14px] leading-[1.45] text-graphite marker:text-smoke">
+            <div key={name} className="flex flex-col gap-3 rounded-[18px] bg-[color-mix(in_srgb,var(--brand-fill,#1d3f6e)_7%,white)] px-7 py-6">
+              <h3 className="text-[22px] font-bold text-ink-black capitalize">{name}</h3>
+              <ul className="flex list-disc flex-col gap-2 pl-5 text-[17px] leading-[1.45] text-graphite marker:text-[var(--brand-fill,#1d3f6e)]">
                 {(q[name] ?? []).slice(0, 3).map((item) => (
-                  <li key={item} className="line-clamp-2">
-                    {item}
-                  </li>
+                  <li key={item}>{item}</li>
                 ))}
               </ul>
             </div>
@@ -235,24 +234,20 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
     }
     case 'pestle':
       return (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {(slide.factors ?? []).map((f) => (
-            <div key={f.name} className="flex flex-col gap-2 rounded-[12px] bg-ash-mist p-5">
-              <h3 className="text-[12px] font-semibold tracking-[0.06em] text-signal-blue uppercase">{f.name}</h3>
-              {f.items.length ? (
-                f.items.map((item) => (
-                  <p key={item} className="text-[14px] leading-[1.5] text-graphite">{item}</p>
-                ))
-              ) : (
-                <p className="text-[16px] italic text-smoke">Nothing found in the sources.</p>
-              )}
+        <div className="grid grid-cols-3 gap-5">
+          {(slide.factors ?? []).filter((f) => f.items.length).map((f) => (
+            <div key={f.name} className="flex flex-col gap-2.5 rounded-[18px] bg-[color-mix(in_srgb,var(--brand-fill,#1d3f6e)_7%,white)] px-6 py-5">
+              <h3 className="text-[21px] font-bold text-ink-black">{f.name}</h3>
+              {f.items.map((item) => (
+                <p key={item} className="text-[16px] leading-[1.45] text-graphite">{item}</p>
+              ))}
             </div>
           ))}
         </div>
       );
     case 'voices':
       return (
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-[1fr_1.3fr]">
+        <div className="grid grid-cols-[1fr_1.3fr] gap-10">
           {slide.chart ? <ShareBar spec={slide.chart} /> : <span />}
           <div className="flex flex-col gap-5">
             {(slide.quotes ?? []).map((quote) => (
@@ -275,7 +270,7 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
         <div className="flex h-full flex-col gap-8">
           <Bullets items={(slide.items ?? []) as string[]} />
           {slide.callout ? (
-            <p className="mt-auto rounded-[12px] border-l-4 border-[var(--brand-fill,#1d3f6e)] bg-ash-mist px-6 py-5 text-[20px] leading-[1.35] font-semibold text-ink-black md:text-[24px]">
+            <p className="mt-auto rounded-[12px] border-l-4 border-[var(--brand-fill,#1d3f6e)] bg-ash-mist px-6 py-5 text-[24px] leading-[1.35] font-semibold text-ink-black">
               {slide.callout}
             </p>
           ) : null}
@@ -289,7 +284,7 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
       // Three to a slide, so each card can be read from the back of the room.
       const items = ((slide.items ?? []) as Opportunity[]).slice(0, 3);
       return (
-        <ul className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        <ul className="grid grid-cols-3 gap-5">
           {items.map((o) => (
             <li key={o.title} className="flex flex-col gap-2.5 rounded-[12px] border border-ink-black/10 bg-paper-white p-5">
               <div className="flex items-center justify-between gap-2">
@@ -314,7 +309,7 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
       return (
         <ul className="flex flex-col divide-y divide-ink-black/10 rounded-[12px] border border-ink-black/10 bg-paper-white">
           {items.map((r) => (
-            <li key={r.text} className="grid grid-cols-1 gap-1 px-5 py-4 md:grid-cols-[180px_1fr] md:gap-6">
+            <li key={r.text} className="grid grid-cols-[180px_1fr] gap-6 px-5 py-4">
               <span className="text-[12px] font-semibold tracking-[0.05em] text-signal-blue uppercase">{r.kind}</span>
               <span className="text-[17px] leading-[1.4] text-ink-black">{r.text}</span>
             </li>
@@ -346,7 +341,7 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
     case 'sources': {
       const items = (slide.items ?? []) as Source[];
       return (
-        <ul className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
+        <ul className="grid grid-cols-2 gap-x-8 gap-y-2">
           {items.map((s) => (
             <li key={`${s.title}-${s.domain}`} className="flex flex-col border-b border-gilt pb-2">
               {s.url ? (
@@ -373,10 +368,10 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
   const image = slide.image ?? null;
   return (
     <div
-      className="relative grid h-full grid-cols-1 overflow-hidden md:grid-cols-[1.25fr_1fr]"
+      className="relative grid h-full grid-cols-[1.25fr_1fr] overflow-hidden"
       style={{ background: 'var(--brand-fill, #f3ede0)', color: 'var(--brand-ink, #0f1d33)' }}
     >
-      <div className="relative flex flex-col justify-between gap-8 p-8 md:p-14">
+      <div className="relative flex flex-col justify-between gap-8 p-14">
         <div className="flex items-center gap-3">
           {slide.logo ? (
             <span className="flex h-12 items-center rounded-[10px] bg-white/95 px-3 py-2 shadow-hairline">
@@ -386,11 +381,11 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
           <span className="text-[12px] font-medium tracking-[0.08em] uppercase opacity-70">Market research · prepared by Athena</span>
         </div>
         <div className="flex flex-col gap-3">
-          <h2 className="font-display text-[48px] leading-[0.95] md:text-[80px]" style={{ color: 'inherit' }}>
+          <h2 className="font-display text-[80px] leading-[0.95]" style={{ color: 'inherit' }}>
             {slide.title}
           </h2>
           <span className="h-1 w-16 rounded-full" style={{ background: 'var(--brand-2, var(--brand-ink, currentColor))' }} aria-hidden="true" />
-          <p className="text-[20px] opacity-85 md:text-[22px]">{slide.subtitle}</p>
+          <p className="text-[22px] opacity-85">{slide.subtitle}</p>
         </div>
         <div className="flex flex-wrap gap-10">
           {(slide.facts ?? []).map((f) => (
@@ -404,7 +399,7 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
         </div>
       </div>
       {image ? (
-        <figure className="relative hidden min-h-0 flex-col md:flex">
+        <figure className="relative flex min-h-0 flex-col">
           <img src={image.url} alt={image.title ?? ''} className="h-full w-full object-cover" />
           <figcaption className="absolute right-0 bottom-0 left-0 bg-gradient-to-t from-black/70 to-transparent px-4 pt-8 pb-2 text-white/85">
             <Credit image={image} />
@@ -417,28 +412,48 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
   );
 }
 
+// Framework and appendix slides grow to fill the page when they're sparse.
+const FILL: Partial<Record<DeckSlide['kind'], number>> = {
+  swot: 1.4,
+  pestle: 1.4,
+  forces: 1.4,
+  matrix: 1.4,
+  bullets: 1.35,
+  people: 1.2,
+  portfolio: 1.3,
+};
+
 function Slide({ slide, company, total, logo }: { slide: DeckSlide; company: string; total: number; logo?: string | null }) {
   if (slide.kind === 'title') return <TitleSlide slide={slide} />;
   if (slide.kind === 'story') return <StorySlide slide={slide as DeckSlide & StoryData} logo={logo} number={slide.number} total={total} />;
+  const map = slide.kind === 'scatter';
   return (
-    <div className="relative flex h-full flex-col gap-4 overflow-hidden bg-white px-16 pt-12 pb-7">
+    <div className="relative flex h-full flex-col bg-white px-16 pt-12 pb-7">
       {/* The company's colour runs down the edge. */}
       <span className="absolute top-0 left-0 h-full w-1.5" style={{ background: 'var(--brand-fill, #1d3f6e)' }} aria-hidden="true" />
-      <div className="flex items-center gap-3">
-        {logo ? <img src={logo} alt="" className="h-6 w-auto max-w-[90px] object-contain" /> : null}
-        <span className="text-[13px] font-semibold tracking-[0.14em] uppercase" style={{ color: 'var(--color-brand, #1d3f6e)' }}>
+      <div className="flex shrink-0 items-center gap-3">
+        {logo ? <img src={logo} alt="" className="h-7 w-auto max-w-[96px] object-contain" /> : null}
+        <span className="text-[14px] font-semibold tracking-[0.14em] uppercase" style={{ color: 'var(--color-brand, #1d3f6e)' }}>
           {slide.act || company}
         </span>
       </div>
-      <h2 className="line-clamp-2 text-[40px] leading-[1.06] font-bold tracking-[-0.03em] text-ink-black" style={{ fontFamily: 'var(--font-brand, inherit)' }}>
+      <h2 className="mt-4 shrink-0 text-[46px] leading-[1.06] font-bold tracking-[-0.03em] text-ink-black" style={{ fontFamily: 'var(--font-brand, inherit)' }}>
         {slide.title}
       </h2>
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <SlideBody slide={slide} />
-      </div>
-      <div className="flex items-end justify-between gap-4 border-t border-ink-black/10 pt-2.5">
+      {map ? (
+        <div className="mt-4 min-h-0 flex-1">
+          <SlideBody slide={slide} />
+        </div>
+      ) : (
+        <FitArea className="mt-5 flex-1" min={0.45} max={FILL[slide.kind] ?? 1.25} watch={slide.number}>
+          <div className="pb-1">
+            <SlideBody slide={slide} />
+          </div>
+        </FitArea>
+      )}
+      <div className="mt-4 flex shrink-0 items-end justify-between gap-4 border-t border-ink-black/10 pt-3">
         {slide.note ? <p className="text-[13px] italic text-smoke">{slide.note}</p> : <span />}
-        <span className="shrink-0 text-[12px] text-smoke tabular-nums">
+        <span className="shrink-0 text-[13px] text-smoke tabular-nums">
           {company} · {slide.number} / {total}
         </span>
       </div>
@@ -446,18 +461,23 @@ function Slide({ slide, company, total, logo }: { slide: DeckSlide; company: str
   );
 }
 
-/** Scale the fixed 1280×720 slide to fit the space (and the screen when presenting). */
-function useFit(): [React.RefObject<HTMLDivElement>, number] {
+/**
+ * Scale the fixed 1280×720 slide to fit the space (and the screen when
+ * presenting). Measured before paint, so the slide never shows at full size
+ * and then shrinks.
+ */
+function useFit(): [React.RefObject<HTMLDivElement>, number | null] {
   const ref = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
-  useEffect(() => {
+  const [scale, setScale] = useState<number | null>(null);
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     const measure = () => {
       const full = document.fullscreenElement === el;
       const width = full ? window.innerWidth : el.clientWidth;
-      const height = full ? window.innerHeight : Math.max(320, window.innerHeight - 190);
-      setScale(Math.min(width / 1280, height / 720));
+      const height = full ? window.innerHeight : Math.max(200, window.innerHeight - 170);
+      const next = Math.min(width / 1280, height / 720);
+      setScale((prev) => (prev !== null && Math.abs(prev - next) < 0.0005 ? prev : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -496,9 +516,9 @@ export function DeckViewer({ deck }: { deck: Deck }) {
   if (!slide) return null;
   return (
     <section className="flex flex-col gap-4" aria-roledescription="presentation" aria-label={`${deck.company} research`}>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:flex-nowrap">
         {/* One line: where you are, a jump list, and a progress strip you can click. */}
-        <label className="relative flex min-w-0 items-center gap-2">
+        <label className="relative flex w-full min-w-0 items-center gap-2 md:w-auto">
           <span className="text-[13px] text-smoke tabular-nums">
             {index + 1}/{total}
           </span>
@@ -506,7 +526,7 @@ export function DeckViewer({ deck }: { deck: Deck }) {
             value={index}
             onChange={(event) => go(Number(event.target.value))}
             aria-label="Go to slide"
-            className="min-w-0 max-w-[280px] cursor-pointer truncate rounded-[9px] bg-paper-white py-2 pr-8 pl-3 text-[14px] font-medium text-ink-black shadow-hairline outline-none hover:bg-ash-mist"
+            className="min-w-0 flex-1 cursor-pointer truncate rounded-[9px] bg-paper-white py-2 pr-8 pl-3 text-[14px] font-medium text-ink-black shadow-hairline outline-none hover:bg-ash-mist md:max-w-[280px] md:flex-none"
           >
             {deck.slides.map((s, i) => (
               <option key={s.number} value={i}>
@@ -556,17 +576,21 @@ export function DeckViewer({ deck }: { deck: Deck }) {
       <div
         id="deck-stage"
         ref={stageRef}
-        style={{ ...colours, height: 720 * scale }}
-        className="force-light brand-scope relative mx-auto flex w-full items-center justify-center overflow-hidden rounded-[16px] bg-white shadow-glow [&:fullscreen]:rounded-none [&:fullscreen]:bg-black"
+        style={{ ...colours, aspectRatio: '16 / 9', maxHeight: scale !== null ? 720 * scale : undefined }}
+        className="force-light brand-scope relative mx-auto w-full overflow-hidden rounded-[16px] bg-white shadow-glow [&:fullscreen]:max-h-none [&:fullscreen]:rounded-none [&:fullscreen]:bg-black"
       >
         {/* Every slide is drawn at 1280×720 and scaled, so nothing scrolls or reflows. */}
-        <div
-          key={slide.number}
-          className="room-enter shrink-0 overflow-hidden"
-          style={{ width: 1280, height: 720, transform: `scale(${scale})`, transformOrigin: 'center' }}
-        >
-          <Slide slide={slide} company={deck.company ?? ''} total={total} logo={deck.logo} />
-        </div>
+        {scale !== null ? (
+          <div
+            className="absolute top-1/2 left-1/2 overflow-hidden"
+            style={{ width: 1280, height: 720, transform: `translate(-50%, -50%) scale(${scale})`, transformOrigin: 'center' }}
+          >
+            {/* The fade-in lives on an inner layer so it never fights the scale. */}
+            <div key={slide.number} className="slide-enter h-full w-full">
+              <Slide slide={slide} company={deck.company ?? ''} total={total} logo={deck.logo} />
+            </div>
+          </div>
+        ) : null}
         <button
           type="button"
           onClick={() => go(index - 1)}

@@ -22,6 +22,7 @@ import { assignItems, categoryOf, withBrand, type Category, type Items } from '.
 import { exchange, type Line } from './agoraChatter';
 import { GroupConversation } from './GroupConversation';
 import { PersonaPortrait } from './PersonaPortrait';
+import { PersonaFacts } from './PersonaFacts';
 import { PersonaPoster } from './PersonaPoster';
 
 const W = 1200;
@@ -426,6 +427,14 @@ function TablePanel({
           personaId={persona.id}
           compact
           portrait={<PersonaPortrait persona={{ ...persona, profile: detail?.profile as Record<string, unknown> | undefined }} size={64} />}
+          summary={
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[14px] font-medium text-ink-black">
+                {[persona.occupation, persona.age].filter(Boolean).join(', ')}
+              </p>
+              <PersonaFacts profile={detail?.profile as Record<string, unknown> | undefined} />
+            </div>
+          }
         />
       </div>
       <div className="sticky -bottom-4 -mx-4 mt-4 flex flex-col gap-2 border-t border-black/10 bg-paper-white px-4 pt-3 pb-4">
@@ -575,6 +584,7 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
         category,
         company,
         { a: brand?.accent, b: brand?.accent2 },
+        new Map(seated.map((p) => [p.persona.id, profiles[p.persona.id]])),
       ),
     [seated, profiles, category, company, brand?.accent, brand?.accent2],
   );

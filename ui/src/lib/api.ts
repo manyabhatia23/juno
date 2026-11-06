@@ -560,9 +560,11 @@ export interface ChartDatum {
 }
 
 export interface ChartSpec {
-  type: 'bar' | 'donut';
-  title: string;
-  data: ChartDatum[];
+  type: 'bar' | 'donut' | 'compare' | 'line';
+  title?: string;
+  /** Story charts: the unit the values are in ("%", "$B"…). */
+  unit?: string;
+  data: (ChartDatum & { source?: string | null })[];
 }
 
 export interface DeckSlide {
@@ -607,6 +609,12 @@ export interface DeckSlide {
   logos?: Record<string, string>;
   /** The act the slide belongs to ("The strategy", "Appendix"…). */
   act?: string;
+  /** Story: a pull quote for the "quote" layout. */
+  quote?: { text: string; who?: string | null; source?: string | null } | null;
+  /** Story: a small line-art spot drawing (app, store, drive-thru, family…). */
+  illustration?: string | null;
+  /** Range: product-line categories with a photo and a few item names. */
+  categories?: { name: string; items: string[]; image: string | null; source_url?: string | null }[];
   subtitle?: string;
   caption?: string;
   note?: string | null;
@@ -770,8 +778,8 @@ export const api = {
   listConcepts: (): Promise<Concept[]> => get<Concept[]>('/concepts'),
 
   listProjects: (): Promise<ProjectSummary[]> => get<ProjectSummary[]>('/projects'),
-  startProject: (company: string): Promise<ProjectSummary> =>
-    post<ProjectSummary>('/projects', { company }),
+  startProject: (company: string, market?: string | null): Promise<ProjectSummary> =>
+    post<ProjectSummary>('/projects', { company, market: market || null }),
   activateProject: (id: string): Promise<ProjectSummary> =>
     post<ProjectSummary>(`/projects/${encodeURIComponent(id)}/activate`, {}),
   getDeck: (): Promise<Deck> => get<Deck>('/deck'),

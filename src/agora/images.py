@@ -501,35 +501,3 @@ def logo_colours(files: list[str]) -> list[str]:
             if rgb and _is_brand_colour(rgb):
                 counts[_hex(*rgb)] += weight
     return [colour for colour, _ in counts.most_common()]
-
-
-def slide_pictures(
-    slides: list[dict[str, Any]], company: str, url_of: dict[str, str]
-) -> dict[str, dict[str, Any]]:
-    """A picture per storyline slide: the share image of the article behind the
-    slide's own facts first, then an on-brand photo for the slide's image phrase.
-    Slides with nothing fitting get no picture rather than a random one."""
-    import time
-
-    out: dict[str, dict[str, Any]] = {}
-    used: set[str] = set()
-    for slide in slides[:14]:
-        picture = None
-        for source in slide.get("sources") or []:
-            url = url_of.get(source)
-            if url:
-                found = page_image(url)
-                if found and found["url"] not in used:
-                    picture = found
-                    break
-        phrase = str(slide.get("image") or "").strip()
-        if picture is None and phrase:
-            for candidate in on_brand(find_images(phrase, 12), company):
-                if candidate["url"] not in used:
-                    picture = candidate
-                    break
-            time.sleep(0.3)
-        if picture:
-            used.add(picture["url"])
-            out[str(slide.get("id"))] = picture
-    return out

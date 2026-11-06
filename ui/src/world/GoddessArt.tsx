@@ -382,12 +382,12 @@ const AGORA_SKIN: Skin = { base: '#f5dcc7', shade: '#e6bea3', lip: '#c8323f', bl
 const AGORA_HAIR = '#1a1311';
 const AGORA_SHEEN = '#4a3328';
 
-// Her hair: thick and full at the crown, then falling straight and smooth past
-// the shoulders, with a blunt, slightly rounded end. One clean silhouette, so
+// Her hair: full but close to the head, falling straight and smooth to just
+// past the shoulders, with a blunt, slightly rounded end. One clean silhouette, so
 // it reads as straight hair with body, never curls.
 const HAIR_BACK =
-  'M100 22 C138 22 162 44 165 78 C167 100 164 122 161 142 L157 178 Q152 192 138 192 ' +
-  'L62 192 Q48 192 43 178 L39 142 C36 122 33 100 35 78 C38 44 62 22 100 22 Z';
+  'M100 37 C123 37 137 50 139 76 C140 96 139 116 138 134 L136 160 Q133 168 124 168 ' +
+  'L76 168 Q67 168 64 160 L62 134 C61 116 60 96 61 76 C63 50 77 37 100 37 Z';
 
 function AgoraFace({ detail }: { detail: boolean }) {
   const skin = AGORA_SKIN;
@@ -469,11 +469,9 @@ function Agora({ detail }: { detail: boolean }) {
       {detail ? (
         <g stroke={AGORA_SHEEN} strokeWidth="1.4" fill="none" strokeLinecap="round" opacity="0.85">
           {/* Long straight strands following her hair's body, and the shine on top. */}
-          <path d="M50 62 Q39 100 47 182" />
-          <path d="M60 46 Q47 80 52 128" />
-          <path d="M150 62 Q161 100 153 182" />
-          <path d="M140 46 Q153 80 148 128" />
-          <path d="M72 36 Q100 26 128 36" strokeWidth="3" opacity="0.55" />
+          <path d="M66 66 Q61 104 67 160" />
+          <path d="M134 66 Q139 104 133 160" />
+          <path d="M80 44 Q100 38 120 44" strokeWidth="2.4" opacity="0.55" />
         </g>
       ) : null}
       <Chiton fill="#efe8da" shade="#d6c8ad" detail={detail}>
@@ -483,13 +481,13 @@ function Agora({ detail }: { detail: boolean }) {
       </Chiton>
       {/* Hair falling straight over the front of both shoulders. */}
       <g fill={AGORA_HAIR}>
-        <path d="M76 100 Q66 120 65 150 L64 186 Q72 192 84 190 L84 150 Q83 124 86 112 Z" />
-        <path d="M124 100 Q134 120 135 150 L136 186 Q128 192 116 190 L116 150 Q117 124 114 112 Z" />
+        <path d="M77 100 Q69 120 68 146 L68 166 Q75 171 85 169 L85 146 Q84 124 86 112 Z" />
+        <path d="M123 100 Q131 120 132 146 L132 166 Q125 171 115 169 L115 146 Q116 124 114 112 Z" />
       </g>
       {detail ? (
         <g stroke={AGORA_SHEEN} strokeWidth="1" fill="none" strokeLinecap="round" opacity="0.8">
-          <path d="M72 116 Q69 140 70 184" />
-          <path d="M128 116 Q131 140 130 184" />
+          <path d="M73 116 Q71 140 72 164" />
+          <path d="M127 116 Q129 140 128 164" />
         </g>
       ) : null}
       {/* An open hand, raised in welcome, inside the frame. */}
@@ -501,8 +499,8 @@ function Agora({ detail }: { detail: boolean }) {
       {/* The middle parting and the two curtains of hair framing her face. */}
       <g fill={AGORA_HAIR}>
         {/* Each side sweeps from the parting over the temple and down past the cheek. */}
-        <path d="M100 50 Q90 52 84.5 60 Q78.5 68 77 81 Q75.5 94 77 112 L60 112 Q57 72 70 52 Q83 38 100 38 Z" />
-        <path d="M100 50 Q110 52 115.5 60 Q121.5 68 123 81 Q124.5 94 123 112 L140 112 Q143 72 130 52 Q117 38 100 38 Z" />
+        <path d="M100 50 Q90 52 84.5 60 Q78.5 68 77 81 Q75.5 94 77 112 L67 112 Q65 74 74 55 Q85 41 100 41 Z" />
+        <path d="M100 50 Q110 52 115.5 60 Q121.5 68 123 81 Q124.5 94 123 112 L133 112 Q135 74 126 55 Q115 41 100 41 Z" />
         <path d="M100 47 Q91 50 85 57 Q79 64 77 74 Q83 62 91 57 Q96 54 100 54 Z" />
         <path d="M100 47 Q109 50 115 57 Q121 64 123 74 Q117 62 109 57 Q104 54 100 54 Z" />
       </g>

@@ -37,7 +37,7 @@ export type BrandItem =
   | 'glassbottle'
   | 'coffee'
   | 'iced'
-  | 'dryer'
+  | 'vacuum'
   | 'phone'
   | 'compact'
   | 'lipstick'
@@ -325,7 +325,7 @@ const BRAND_VARIANTS: Partial<Record<Category, BrandItem[]>> = {
   food: ['box', 'fries', 'soda', 'sundae', 'bag'],
   drinks: ['can', 'glassbottle', 'can', 'soda'],
   coffee: ['coffee', 'iced', 'coffee'],
-  tech: ['phone', 'dryer', 'phone'],
+  tech: ['phone'],
   beauty: ['compact', 'lipstick', 'compact'],
   sport: ['bottle'],
   retail: ['shopper'],
@@ -343,10 +343,30 @@ const DEFAULT_COLOURS: Partial<Record<Category, [string, string]>> = {
   retail: ['#24466b', '#f4efe6'],
 };
 
+const PROFILE_WORDS: Record<Category, RegExp> = {
+  food: /burger|fries|fast food|drive-?thru|meal|lunch|takeout|takeaway|nugget|breakfast/g,
+  drinks: /soda|cola|coke|drink|can\b|fizzy/g,
+  coffee: /coffee|latte|espresso|caf[eé]/g,
+  beauty: /makeup|skincare|lipstick|beauty|hair/g,
+  sport: /trainers|sneakers|running|gym|workout/g,
+  tech: /vacuum|cleaning|hair ?dryer|purifier|gadget|device|app\b/g,
+  retail: /shopping|store|mall/g,
+  other: /$^/g,
+};
+
+/** How much a person's profile talks about the brand or what it sells. */
+function mentions(profile: Record<string, unknown> | undefined, company: string | null | undefined, category: Category): number {
+  if (!profile) return 0;
+  const body = JSON.stringify(profile).toLowerCase();
+  const name = (company ?? '').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+  const own = name ? body.split(name).length - 1 : 0;
+  return own * 3 + (body.match(PROFILE_WORDS[category]) ?? []).length;
+}
+
 /**
- * Put the company's product in (almost) everyone's hands, in its colours,
- * and move each person's hobby to a second prop beside them. A Dyson
- * company also gets the hair dryer; a sportswear one, trainers on the feet.
+ * Put the company's product in about half the people's hands, in its colours,
+ * and move their hobby to a second prop beside them; the rest keep just their
+ * hobby. Dyson gets its stick vacuum; a sportswear brand, trainers on the feet.
  */
 export function withBrand(
   items: Map<string, Items>,
@@ -354,20 +374,37 @@ export function withBrand(
   category: Category,
   company: string | null | undefined,
   colours: { a?: string | null; b?: string | null } = {},
+  profiles?: Map<string, Record<string, unknown> | undefined>,
 ): Map<string, Items> {
   let variants = BRAND_VARIANTS[category];
   const dyson = /dyson/i.test(company ?? '');
-  if (dyson) variants = ['dryer', 'dryer', 'phone'];
+  if (dyson) variants = ['vacuum', 'vacuum', 'phone'];
   if (!variants) return items;
   const fallback = DEFAULT_COLOURS[category] ?? ['#24466b', '#f4efe6'];
   // Dyson's devices are iron and fuchsia, whatever colour its website uses.
   const a = dyson ? '#c2185b' : colours.a || fallback[0];
   const b = dyson ? '#7d838c' : colours.b || fallback[1];
+  // Not everyone carries the product: about half (a bit more for food, where
+  // a meal in hand is the point), chosen by who talks about it most.
+  const share = category === 'food' || category === 'drinks' || category === 'coffee' ? 0.6 : 0.5;
+  const keen = new Set(
+    order
+      .map((id, i) => ({ id, i, score: mentions(profiles?.get(id), company, category) }))
+      .sort((x, y) => y.score - x.score || x.i - y.i)
+      .slice(0, Math.max(1, Math.ceil(order.length * share)))
+      .map((x) => x.id),
+  );
   const out = new Map<string, Items>();
-  order.forEach((id, i) => {
+  let given = 0;
+  order.forEach((id) => {
     const base = items.get(id);
     if (!base) return;
-    const item = variants![i % variants!.length];
+    if (!keen.has(id)) {
+      out.set(id, base);
+      return;
+    }
+    const item = variants![given % variants!.length];
+    given += 1;
     // A runner shows it in their shoes, not a trainer floating beside them.
     const runner = base.prop === 'running';
     out.set(id, {

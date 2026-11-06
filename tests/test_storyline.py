@@ -71,7 +71,9 @@ def test_build_storyline_searches_for_missing_facts(tmp_path) -> None:  # noqa: 
 
     def search(question: str, domains: list[str] | None) -> list[Evidence]:
         asked.append((question, domains))
-        return [Evidence(id="", source_type="web", text="40M members.", url="https://n.example/a")]
+        return [
+            Evidence(id="", source_type="web", text="40M members.", url="https://www.reuters.com/a")
+        ]
 
     def write_reply() -> str:
         new_id = [e.id for e in EvidenceStore(conn).recent(10) if e.url][0]
@@ -100,3 +102,57 @@ def test_build_storyline_searches_for_missing_facts(tmp_path) -> None:  # noqa: 
     slides = deliverable.meta["slides"]
     assert slides[0]["stats"][0]["value"] == "40M"
     assert DeliverableStore(conn).latest("storyline").id == deliverable.id
+
+
+def test_charts_quotes_and_reputable_numbers() -> None:
+    """Chart values need reputable sources; quotes must be in the source's words."""
+    written = {
+        "slides": [
+            {
+                "id": "s1",
+                "title": "Check is doing the work",
+                "layout": "chart",
+                "chart": {
+                    "type": "bar",
+                    "unit": "%",
+                    "data": [
+                        {"label": "Q1", "value": 3.9, "source": "ev_news"},
+                        {"label": "Q2", "value": 2.1, "source": "ev_news"},
+                        {"label": "Q3", "value": -0.2, "source": "ev_blog"},
+                    ],
+                },
+            },
+            {
+                "id": "s2",
+                "title": "Prices hurt",
+                "layout": "quote",
+                "quote": {
+                    "text": "a burger is a decision now",
+                    "who": "Reddit user",
+                    "source": "ev_reddit",
+                },
+            },
+            {
+                "id": "s3",
+                "title": "Made up voice",
+                "layout": "quote",
+                "quote": {"text": "I adore the new menu", "who": "someone", "source": "ev_reddit"},
+            },
+            {
+                "id": "s4",
+                "title": "One number",
+                "layout": "hero",
+                "stats": [{"value": "45M", "label": "members", "source": "ev_blog"}],
+                "lede": "Loyalty is big.",
+            },
+        ]
+    }
+    texts = {"ev_reddit": "Honestly a burger is a decision now, not a treat."}
+    slides, removed = check_slides(written, {"ev_news", "ev_blog", "ev_reddit"}, {"ev_news"}, texts)
+    chart = slides[0]["chart"]
+    assert [p["label"] for p in chart["data"]] == ["Q1", "Q2"]  # the blog value is dropped
+    assert slides[1]["quote"]["text"] == "a burger is a decision now"
+    # The invented quote is removed, leaving that slide empty, so it goes.
+    assert removed["quotes"] == 1 and [s["id"] for s in slides] == ["s1", "s2", "s4"]
+    # A number from an unrated blog is not allowed; the slide becomes a statement.
+    assert slides[2]["stats"] == [] and slides[2]["layout"] == "statement"

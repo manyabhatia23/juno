@@ -338,3 +338,9 @@ def test_foundation_searches_product_angles() -> None:
     assert len(set(queries)) == 6 and all(q.startswith("Big Mac ") for q in queries)
     assert any("vs competitors" in q for q in queries)
     assert any("McDonald's" in q for q in queries)
+
+
+def test_foundation_queries_follow_the_market() -> None:
+    """A chosen market is part of every research angle."""
+    queries = cli.foundation_queries("McDonald's", market="India")
+    assert all(q.endswith(" in India") for q in queries)

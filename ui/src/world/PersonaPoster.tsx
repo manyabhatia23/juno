@@ -74,10 +74,13 @@ function Panel({ title, children, tone = 'paper' }: { title: ReactNode; children
 export function PersonaPoster({
   personaId,
   portrait,
+  summary,
   compact = false,
 }: {
   personaId: string;
   portrait?: ReactNode;
+  /** A short "job, age; hobbies; likes" block under the name. */
+  summary?: ReactNode;
   compact?: boolean;
 }) {
   const { data } = usePersonaPoster(personaId);
@@ -97,6 +100,7 @@ export function PersonaPoster({
           {!compact && data.bio ? <p className="max-w-[620px] text-[15px] leading-[1.5] text-graphite">{data.bio}</p> : null}
         </div>
       </header>
+      {summary}
       {compact && data.bio ? <p className="text-[13.5px] leading-[1.45] text-graphite">{data.bio}</p> : null}
 
       {known ? (

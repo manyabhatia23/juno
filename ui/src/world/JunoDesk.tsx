@@ -22,14 +22,29 @@ import { AgentSeal } from './AgentSeal';
 import { roomById, type Room } from './rooms';
 import { ArrowUpRight } from 'lucide-react';
 
-/** The search box: a company name is all it takes. */
+// Suggestions only: any market can be typed, e.g. a new one to enter.
+const MARKETS = [
+  'United States',
+  'United Kingdom',
+  'Europe',
+  'India',
+  'Southeast Asia',
+  'China',
+  'Japan and Korea',
+  'Middle East',
+  'Latin America',
+  'Global',
+];
+
+/** The search box: a company name is all it takes; the market is optional. */
 export function CompanySearch({ dark = false }: { dark?: boolean }) {
   const [name, setName] = useState('');
+  const [market, setMarket] = useState('');
   const start = useStartProject();
   function submit(event: FormEvent) {
     event.preventDefault();
     const company = name.trim();
-    if (company) start.mutate(company, { onSuccess: () => setName('') });
+    if (company) start.mutate({ company, market: market.trim() || null }, { onSuccess: () => setName('') });
   }
   return (
     <form onSubmit={submit} className="flex w-full max-w-[560px] flex-col gap-2">
@@ -59,6 +74,31 @@ export function CompanySearch({ dark = false }: { dark?: boolean }) {
           {start.isPending ? <Loader2 size={14} className="animate-spin" /> : null}
           Begin
         </button>
+      </div>
+      {/* Which customers the research is for; the personas and the plan follow it. */}
+      <div className="flex flex-wrap items-center gap-2 pl-1">
+        <label htmlFor="juno-market" className={cn('text-[14px]', dark ? 'text-paper-white/80' : 'text-graphite')}>
+          Which market?
+        </label>
+        <input
+          id="juno-market"
+          list="juno-markets"
+          value={market}
+          onChange={(event) => setMarket(event.target.value)}
+          placeholder="Let Juno decide"
+          maxLength={60}
+          className={cn(
+            'min-w-0 flex-1 rounded-[10px] border px-3 py-1.5 text-[14px] outline-none',
+            dark
+              ? 'border-paper-white/40 bg-ink-black/30 text-paper-white placeholder:text-paper-white/60'
+              : 'border-ink-black/20 bg-paper-white/85 text-ink-black placeholder:text-smoke',
+          )}
+        />
+        <datalist id="juno-markets">
+          {MARKETS.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
       </div>
       <p
         className={cn(
