@@ -186,7 +186,7 @@ function Car({ p }: { p: Plate }) {
   );
 }
 
-function Table({ p }: { p: Plate }) {
+function Table({ p, food = true }: { p: Plate; food?: boolean }) {
   return (
     <g>
       <Person p={p} x={110} y={372} s={0.95} />
@@ -196,9 +196,19 @@ function Table({ p }: { p: Plate }) {
         <ellipse cx="200" cy="378" rx="150" ry="36" fill={p.paper} />
         <ellipse cx="200" cy="378" rx="150" ry="36" fill={p.f('hl')} />
         <path d="M60 384 L60 470 M340 384 L340 470 M200 414 L200 480" strokeWidth="3" />
-        <BurgerBox p={p} x={140} y={364} s={0.55} />
-        <FriesCarton p={p} x={214} y={356} s={0.5} />
-        <Cup p={p} x={262} y={354} s={0.5} />
+        {food ? (
+          <>
+            <BurgerBox p={p} x={140} y={364} s={0.55} />
+            <FriesCarton p={p} x={214} y={356} s={0.5} />
+            <Cup p={p} x={262} y={354} s={0.5} />
+          </>
+        ) : (
+          // Papers and a phone: the table talk is about the product, not lunch.
+          <>
+            <rect x="150" y="364" width="44" height="14" transform="rotate(-6 172 371)" fill={p.paper} />
+            <rect x="214" y="362" width="18" height="26" rx="3" transform="rotate(8 223 375)" fill={p.brand} />
+          </>
+        )}
       </g>
     </g>
   );
@@ -319,7 +329,7 @@ function Temple({ p }: { p: Plate }) {
 
 // ------------------------------------------------------------------ scenes
 
-type Hero = 'phone' | 'car' | 'table' | 'queue' | 'laptop' | 'burger';
+type Hero = 'phone' | 'car' | 'table' | 'queue' | 'laptop' | 'burger' | 'product';
 type Back = 'menu' | 'clock' | 'temple';
 type Prop = 'fries' | 'cup' | 'ball' | 'bag' | 'burger' | null;
 
@@ -343,17 +353,67 @@ const PROPS: [RegExp, Exclude<Prop, null>][] = [
 ];
 
 /** The scene for an idea, from its words. Exported for tests and the download. */
-export function sceneFor(text: string): { hero: Hero; back: Back; prop: Prop } {
-  const hero = HEROES.find(([re]) => re.test(text))?.[1] ?? 'burger';
+const FOODISH = new Set(['food', 'drinks', 'coffee']);
+
+export function sceneFor(text: string, category = 'food'): { hero: Hero; back: Back; prop: Prop } {
+  const food = FOODISH.has(category);
+  // Food brands default to a meal; everyone else to their own product on a plinth.
+  let hero = HEROES.find(([re]) => re.test(text))?.[1] ?? (category === 'food' ? 'burger' : 'product');
+  if (!food && hero === 'queue') hero = 'product';
   const back = BACKS.find(([re]) => re.test(text))?.[1] ?? (hero === 'queue' ? 'menu' : 'temple');
-  let prop: Prop = PROPS.find(([re]) => re.test(text))?.[1] ?? 'fries';
+  let prop: Prop = PROPS.find(([re]) => re.test(text))?.[1] ?? (food ? 'fries' : null);
+  if (!food && (prop === 'fries' || prop === 'burger' || prop === 'cup')) prop = null;
+  if (category === 'drinks' || category === 'coffee') prop = prop === 'fries' ? 'cup' : prop;
   if (hero === 'burger' && prop === 'burger') prop = 'cup';
   if (hero === 'table') prop = null;
-  return { hero, back, prop };
+  return { hero, back: !food && back === 'menu' ? 'temple' : back, prop };
+}
+
+/** The brand's own product on a hatched plinth, by what it sells. */
+function Product({ p, category }: { p: Plate; category: string }) {
+  return (
+    <g stroke={p.ink} strokeWidth="1.3">
+      <rect x="130" y="380" width="140" height="70" fill={p.f('dm')} />
+      <rect x="120" y="370" width="160" height="12" fill={p.paper} />
+      {category === 'tech' ? (
+        // A sleek device: a ring head on a slim handle, like a hair dryer or fan.
+        <g>
+          <rect x="190" y="262" width="22" height="108" rx="10" fill={p.brand} />
+          <circle cx="201" cy="232" r="46" fill={p.paper} />
+          <circle cx="201" cy="232" r="46" fill={p.f('hl')} />
+          <circle cx="201" cy="232" r="26" fill={p.second} />
+          <circle cx="201" cy="232" r="14" fill={p.paper} />
+          <path d="M191 300 h22" />
+        </g>
+      ) : category === 'drinks' || category === 'coffee' ? (
+        <g>
+          <path d="M175 240 q0 -14 26 -14 q26 0 26 14 v122 q0 8 -26 8 q-26 0 -26 -8 z" fill={p.brand} />
+          <rect x="175" y="280" width="52" height="34" fill={p.paper} />
+          <path d="M180 297 q21 -10 42 0" stroke={p.brand} strokeWidth="3" fill="none" />
+        </g>
+      ) : category === 'beauty' ? (
+        <g>
+          <rect x="180" y="270" width="44" height="100" rx="8" fill={p.second} />
+          <rect x="180" y="270" width="44" height="100" rx="8" fill={p.f('hl')} />
+          <rect x="190" y="244" width="24" height="26" fill={p.brand} />
+          <rect x="196" y="214" width="12" height="30" rx="6" fill={p.paper} />
+        </g>
+      ) : (
+        // A branded box or shopping bag for everything else.
+        <g>
+          <path d="M160 290 h82 l8 80 h-98 z" fill={p.brand} />
+          <path d="M183 290 q0 -34 18 -34 q18 0 18 34" fill="none" strokeWidth="3" />
+          <rect x="176" y="318" width="50" height="22" fill={p.paper} />
+        </g>
+      )}
+    </g>
+  );
 }
 
 export interface IdeaArtProps {
   text: string;
+  /** What the brand sells (food, drinks, tech, beauty…); food is the default. */
+  category?: string;
   brand?: string | null;
   second?: string | null;
   className?: string;
@@ -361,7 +421,7 @@ export interface IdeaArtProps {
 }
 
 /** An engraved plate of the idea's scene, 4:5, in the brand's colours. */
-export function IdeaArt({ text, brand, second, className, title }: IdeaArtProps) {
+export function IdeaArt({ text, category = 'food', brand, second, className, title }: IdeaArtProps) {
   const uid = useId().replace(/:/g, '');
   const id = (fill: Fill) => `${uid}-${fill}`;
   const p: Plate = {
@@ -371,7 +431,7 @@ export function IdeaArt({ text, brand, second, className, title }: IdeaArtProps)
     brand: brand || '#1d3f6e',
     second: second || '#e9c46a',
   };
-  const { hero, back, prop } = sceneFor(text);
+  const { hero, back, prop } = sceneFor(text, category);
   return (
     <svg viewBox="0 0 400 500" className={className} role="img" aria-label={title ?? 'Illustration of the idea'} xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -386,10 +446,11 @@ export function IdeaArt({ text, brand, second, className, title }: IdeaArtProps)
       {hero === 'queue' ? <Counter p={p} /> : null}
       {hero === 'phone' ? <Phone p={p} /> : null}
       {hero === 'car' ? <Car p={p} /> : null}
-      {hero === 'table' ? <Table p={p} /> : null}
+      {hero === 'table' ? <Table p={p} food={FOODISH.has(category)} /> : null}
       {hero === 'queue' ? <Queue p={p} /> : null}
       {hero === 'laptop' ? <Laptop p={p} /> : null}
       {hero === 'burger' ? <BurgerBox p={p} x={120} y={330} s={1.6} /> : null}
+      {hero === 'product' ? <Product p={p} category={category} /> : null}
       {prop === 'fries' ? <FriesCarton p={p} x={300} y={370} s={0.95} /> : null}
       {prop === 'cup' ? <Cup p={p} x={310} y={350} s={1} /> : null}
       {prop === 'ball' ? <Ball p={p} /> : null}
