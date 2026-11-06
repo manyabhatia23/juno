@@ -70,7 +70,7 @@ const BRANDS: Array<[RegExp, Category]> = [
   [/mcdonald|burger king|kfc|subway|wendy|taco bell|domino|pizza hut|chick-fil-a|five guys|nando|chipotle|greggs|shake shack|jersey mike/i, 'food'],
   [/coca|coke|pepsi|sprite|fanta|red bull|monster|dr pepper|7up|lucozade|gatorade|heineken|budweiser|guinness/i, 'drinks'],
   [/starbucks|costa|dunkin|nespresso|pret|tim horton|blue bottle|lavazza/i, 'coffee'],
-  [/sephora|l'?or[eé]al|glossier|maybelline|fenty|nivea|dove|clinique|est[eé]e|rare beauty|the ordinary|lush/i, 'beauty'],
+  [/\brhode\b|e\.?l\.?f\b|sephora|l'?or[eé]al|glossier|maybelline|fenty|nivea|dove|clinique|est[eé]e|rare beauty|the ordinary|lush/i, 'beauty'],
   [/nike|adidas|puma|under armour|lululemon|reebok|asics|new balance|gymshark|decathlon/i, 'sport'],
   [/apple|samsung|google|sony|dyson|microsoft|xiaomi|huawei|oneplus|nintendo|playstation|xbox/i, 'tech'],
   [/amazon|ikea|zara|h&m|uniqlo|primark|walmart|target|tesco|asos|shein/i, 'retail'],

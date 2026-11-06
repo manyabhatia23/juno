@@ -311,10 +311,60 @@ function BalancePhone({ p }: { p: Plate }) {
   );
 }
 
+function ProductShelf({ p }: { p: Plate }) {
+  return (
+    <g>
+      <Ink>
+        <rect x="-62" y="-70" width="124" height="134" rx="6" fill="#fffdf8" />
+        <path d="M-62 -14 H62 M-62 42 H62" strokeWidth="4" />
+        {[-44, -14, 16, 40].map((x, i) => (
+          <rect key={x} x={x} y={-52 + (i % 2) * 6} width="18" height={38 - (i % 2) * 6} rx="4" fill={i % 2 ? p.second : p.brand} />
+        ))}
+        {[-40, -8, 26].map((x, i) => (
+          <rect key={x} x={x} y={2 + (i % 2) * 8} width="22" height={40 - (i % 2) * 8} rx="5" fill={i % 2 ? p.brand : soften(p.brand, 0.5)} />
+        ))}
+      </Ink>
+    </g>
+  );
+}
+
+function ShoppingList({ p }: { p: Plate }) {
+  return (
+    <Ink>
+      <path d="M-44 -68 H44 V60 L28 50 L12 60 L-4 50 L-20 60 L-44 50 Z" fill="#fffdf8" />
+      {[-46, -18, 10].map((y, i) => (
+        <g key={y}>
+          <rect x="-32" y={y} width="16" height="16" rx="3" fill={i < 2 ? p.brand : '#fffdf8'} />
+          {i < 2 ? <path d={`M-28 ${y + 8} l3 4 l6 -8`} stroke="#fffdf8" /> : null}
+          <path d={`M-8 ${y + 8} H32`} />
+        </g>
+      ))}
+    </Ink>
+  );
+}
+
+function StarReviews({ p }: { p: Plate }) {
+  const star = 'M0 -9 L2.6 -3 L9 -2.6 L4 1.6 L5.6 8 L0 4.5 L-5.6 8 L-4 1.6 L-9 -2.6 L-2.6 -3 Z';
+  return (
+    <Ink>
+      <rect x="-40" y="-72" width="80" height="140" rx="11" fill="#2b2622" />
+      <rect x="-34" y="-62" width="68" height="120" rx="5" fill="#fffdf8" />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <path key={i} d={star} transform={`translate(${-26 + i * 13} -42) scale(0.62)`} fill={i === 0 ? p.brand : '#fffdf8'} strokeWidth="2.4" />
+      ))}
+      <path d="M-24 -20 H24 M-24 -6 H24 M-24 8 H8" />
+      <path d="M-24 30 H24 M-24 42 H4" stroke="#b9b0a4" />
+    </Ink>
+  );
+}
+
 const WEEKDAY_RE = /\b(mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/i;
 
 function frameObject(words: string, p: Plate, category: string, text: string): ReactNode {
   if (/\b(packed|lunch ?box|sandwich)\b/i.test(words)) return <Lunchbox p={p} />;
+  if (/\b(reviews?|ratings?|stars?|one-star)\b/i.test(words)) return <StarReviews p={p} />;
+  if (/\b(shelf|shelves|routine|products|lineup|collection)\b/i.test(words)) return <ProductShelf p={p} />;
+  if (/\b(list|trip|errand|stocking|gift list)\b/i.test(words)) return <ShoppingList p={p} />;
   if (/\b(balance|bank|contactless|pay(?:ment)?)\b/i.test(words)) return <BalancePhone p={p} />;
   if (/\b(team|mates|friends|colleagues|together|lads|family)\b/i.test(words)) return <TeamMeal p={p} />;
   if (/\b(minutes?|hours?|clock|break|time)\b/i.test(words)) return <ClockFace p={p} minutes={minutesIn(words)} />;

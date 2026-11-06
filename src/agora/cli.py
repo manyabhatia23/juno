@@ -2450,7 +2450,9 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
     config, conn = _open(str(project))
 
     print("[1/4] Web research ...")
-    if web_search_requirements_error() is None:
+    if getattr(args, "skip_search", False) and EvidenceStore(conn).count():
+        print(f"  Using the {EvidenceStore(conn).count()} sources already gathered.")
+    elif web_search_requirements_error() is None:
         # One search finds a handful of pages, mostly about the latest earnings.
         # Several angled searches give a rounded base: finances, customers,
         # competitors, marketing, culture and the market itself.
@@ -2803,7 +2805,9 @@ def _cmd_ui(args: argparse.Namespace) -> int:
             'the web UI needs extra packages; install them with pip install "agora[ui]"'
         ) from error
 
-    app = create_app(project, auto_prime=not args.no_prime, workspace=args.workspace)
+    app = create_app(
+        project, auto_prime=not args.no_prime, workspace=args.workspace, remember_active=True
+    )
     print(f"Serving Agora UI at http://{args.host}:{args.port} (project: {project})")
     if not args.no_prime:
         print("Priming a calibrated persona pool in the background ...")
@@ -3459,6 +3463,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="search query for web, Reddit and YouTube (default: built from the company "
         "name for web, the company name itself for Reddit and YouTube)",
+    )
+    foundation_parser.add_argument(
+        "--skip-search",
+        action="store_true",
+        help="use the sources already gathered instead of searching again",
     )
     foundation_parser.add_argument(
         "--horizon",

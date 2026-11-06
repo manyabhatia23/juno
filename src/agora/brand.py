@@ -153,6 +153,31 @@ def _is_brand_colour(rgb: tuple[int, int, int]) -> bool:
     return saturation >= 0.3 and 0.18 <= lightness <= 0.75
 
 
+def neutral_accent(page: str) -> str | None:
+    """A site's own quiet colour when its look is mostly neutral (Rhode's taupe).
+
+    Returns None when the page really uses bright colours. A stray stock colour
+    in the markup (say a theme default) is far outweighed by what the page wears.
+    """
+    bright: Counter[str] = Counter()
+    quiet: Counter[str] = Counter()
+    for match in _HEX_RE.finditer(page):
+        rgb = _parse_color(match.group(0))
+        if rgb is None:
+            continue
+        _, lightness, saturation = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+        if _is_brand_colour(rgb):
+            bright[_hex(*rgb)] += 1
+        elif 0.15 <= lightness <= 0.6:
+            quiet[_hex(*rgb)] += 1
+    # Shop platforms scatter many small colours; only a dominant one is the brand's.
+    if not quiet or max(bright.values(), default=0) * 4 >= max(quiet.values()):
+        return None
+    # Tinted greys read as a choice; a plain grey is only the fallback.
+    tinted = [c for c in quiet if max(_parse_color(c) or (0,)) != min(_parse_color(c) or (0,))]
+    return max(tinted or quiet, key=lambda c: quiet[c])
+
+
 def _colours(css: str) -> Counter[str]:
     found: Counter[str] = Counter()
     for match in _HEX_RE.finditer(css):

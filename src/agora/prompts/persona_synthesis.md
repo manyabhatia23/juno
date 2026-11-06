@@ -38,10 +38,17 @@ must differ clearly in age, occupation, circumstances, and attitude toward this
 market. Sample from a wide range of reasonable possibilities so the batch reads
 like a diverse panel of real people, not variations on one archetype.
 
-Across the batch, vary all of these:
+First, these are the people who really buy or would buy THIS brand. Take their
+age range, gender mix, income and where they live from the brief and evidence: a
+skincare label followed mostly by women in their twenties gets mostly women in
+their twenties, not a retiree or a graduate researcher added for variety. Give
+them ordinary jobs and hobbies that fit that audience, and names that suit their
+generation and market. Avoid the names AI tends to reach for (Mateo, Priya, Naomi,
+Darnell, Ruth, Lucas).
 
-  - life stage (student, young professional, parent of young children, empty
-    nester, retiree, and so on) and household;
+Within that audience, vary these:
+
+  - life stage and household, among the stages this brand's customers are in;
   - occupation and income band (no two people with the same job);
   - where they live (different cities or regions, urban and rural);
   - attitude to the brand (loyal fan, lapsed customer, loyal to a competitor,

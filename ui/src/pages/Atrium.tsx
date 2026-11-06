@@ -293,9 +293,14 @@ function Hero({ title, company, researching, loading = false }: HeroProps) {
                 delay={0.1}
                 className="font-display text-[60px] leading-[0.98] tracking-[-0.02em] text-ink-black md:text-[96px]"
               />
-              <p data-rise className="max-w-[620px] text-[21px] leading-[1.35] text-ink-black md:text-[24px]">
-                A marketing research agent that studies any brand and lets you test your ideas on its customers before you spend a dollar.
-              </p>
+              <div data-rise className="flex max-w-[620px] flex-col gap-2">
+                <p className="text-[24px] leading-[1.25] font-medium text-ink-black md:text-[30px]">
+                  Hear what your customers think before you spend a dollar.
+                </p>
+                <p className="text-[16px] leading-[1.45] text-graphite md:text-[17px]">
+                  Juno is a marketing research agent. It studies any brand, builds AI customers from the research, and lets you try your ideas on them first.
+                </p>
+              </div>
               <span data-rise className="inline-flex items-center gap-2 text-[15px] text-graphite">
                 {accent ? <span className="h-2.5 w-2.5 rounded-full" style={{ background: accent }} aria-hidden="true" /> : null}
                 {researching ? `Researching ${title} now. Each room fills in as its agent finishes.` : (

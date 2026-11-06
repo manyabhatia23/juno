@@ -76,6 +76,12 @@ function rise(i: number): { className: string; style: CSSProperties } {
   return { className: 'sl-rise', style: { '--i': i } as CSSProperties };
 }
 
+/** A figure's size in px, as big as it can be without leaving its room. */
+function sizeFor(values: string[], room: number, biggest: number): number {
+  const longest = Math.max(...values.map((v) => v.length), 1);
+  return Math.min(biggest, Math.floor(room / (longest * 0.68)));
+}
+
 /** A figure as it was written. */
 export function CountUp({ value }: { value: string }) {
   return <>{value}</>;
@@ -113,7 +119,9 @@ function Spot({ name }: { name?: string | null }) {
 }
 
 /** Big open figures (no boxes), each with its label underneath. */
-function Figures({ stats, size = 76 }: { stats: StoryStat[]; size?: number }) {
+function Figures({ stats, size: wanted = 76 }: { stats: StoryStat[]; size?: number }) {
+  // All in one row at one size, each inside its share of the slide.
+  const size = sizeFor(stats.map((s) => s.value), 1120 / Math.max(stats.length, 1) - 64, wanted);
   return (
     <div className="flex items-stretch">
       {stats.map((s, i) => {
@@ -293,7 +301,7 @@ function Body({ slide }: { slide: DeckSlide & StoryData }) {
         <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] items-center gap-14">
           {hero ? (
             <div className="flex flex-col gap-4">
-              <span className="leading-[0.9] font-bold tracking-[-0.04em] tabular-nums" style={{ fontSize: 168, color: 'var(--color-brand, #1d3f6e)' }}>
+              <span className="leading-[0.9] font-bold tracking-[-0.04em] tabular-nums" style={{ fontSize: sizeFor([hero.value], 470, 168), color: 'var(--color-brand, #1d3f6e)' }}>
                 <CountUp value={hero.value} />
               </span>
               <span className="text-[24px] leading-[1.3] font-semibold text-ink-black">{hero.label}</span>
@@ -347,10 +355,10 @@ function Body({ slide }: { slide: DeckSlide & StoryData }) {
     case 'product':
       return (
         <div className="flex flex-col gap-6">
-          <ul className="grid gap-6" style={{ gridTemplateColumns: `repeat(${Math.min(Math.max((slide.products ?? []).length, 1), 4)}, minmax(0, 1fr))` }}>
+          <ul className="grid gap-6" style={{ gridTemplateColumns: `repeat(${Math.min(Math.max((slide.products ?? []).length, 2), 4)}, minmax(0, 1fr))` }}>
             {(slide.products ?? []).slice(0, 4).map((p) => (
               <li key={p.name} className="flex flex-col gap-3">
-                <a href={p.source_url} target="_blank" rel="noreferrer" className="sl-pop flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[18px] bg-white p-4 ring-1 ring-ink-black/8">
+                <a href={p.source_url} target="_blank" rel="noreferrer" className="sl-pop flex h-[230px] items-center justify-center overflow-hidden rounded-[18px] bg-white p-4 ring-1 ring-ink-black/8">
                   {p.image ? <img src={p.image} alt={p.name} className="max-h-full max-w-full object-contain" /> : null}
                 </a>
                 <span className="text-[20px] font-bold text-ink-black">{p.name}</span>
@@ -483,7 +491,7 @@ function PlainList({ cards, start = 1, tone = 'light' }: { cards: StoryCard[]; s
       {cards.map((c, i) => (
         <li key={c.heading + i} {...rise(start + i)} className="sl-rise flex flex-col gap-1.5 py-4 first:pt-0 last:pb-0">
           <h3 className={cn('text-[23px] leading-[1.2] font-bold', tone === 'dark' ? 'text-white' : 'text-ink-black')}>{c.heading}</h3>
-          <p className={cn('text-[18px] leading-[1.45]', tone === 'dark' ? 'text-white/75' : 'text-graphite')}>{c.body}</p>
+          {c.body ? <p className={cn('text-[18px] leading-[1.45]', tone === 'dark' ? 'text-white/75' : 'text-graphite')}>{c.body}</p> : null}
         </li>
       ))}
     </ul>
@@ -582,11 +590,12 @@ function DarkForm({ slide, logo, number, total, children }: { slide: DeckSlide &
 }
 
 function DarkNumbers({ stats }: { stats: StoryStat[] }) {
+  const size = sizeFor(stats.map((s) => s.value), 1100 / Math.max(stats.length, 1) - 40, 72);
   return (
     <div className="flex gap-10">
       {stats.slice(0, 3).map((s, i) => (
         <div key={s.value} {...rise(1 + i)} className="sl-rise flex min-w-0 flex-1 flex-col gap-2">
-          <span className="text-[72px] leading-none font-bold tracking-[-0.03em] tabular-nums" style={{ color: 'var(--brand-2, #e9c46a)' }}>
+          <span className="leading-none font-bold tracking-[-0.03em] tabular-nums" style={{ fontSize: size, color: 'var(--brand-2, #e9c46a)' }}>
             <CountUp value={s.value} />
           </span>
           <span className="text-[17px] leading-[1.35] text-white/75">{s.label}</span>
@@ -695,7 +704,23 @@ export function StorySlide({ slide, logo, number, total }: { slide: DeckSlide & 
   switch (slide.form) {
     case 'panel':
     case 'panel_cards':
-      return <PanelForm {...frame}><PlainList cards={cards} /></PanelForm>;
+      return (
+        <PanelForm {...frame}>
+          {slide.products?.length ? (
+            <ul className="grid grid-cols-2 gap-4">
+              {slide.products.slice(0, 4).map((p, i) => (
+                <li key={p.name} {...rise(i)} className="sl-rise flex flex-col gap-2">
+                  <a href={p.source_url} target="_blank" rel="noreferrer" className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[14px] bg-white p-3 ring-1 ring-ink-black/8">
+                    {p.image ? <img src={p.image} alt={p.name} className="max-h-full max-w-full object-contain" /> : null}
+                  </a>
+                  <span className="text-[17px] font-semibold text-ink-black">{p.name}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <PlainList cards={cards} />
+        </PanelForm>
+      );
     case 'panel_rows':
       return <PanelForm {...frame}><RowStack rows={rows} /></PanelForm>;
     case 'band':
@@ -740,7 +765,7 @@ export function StorySlide({ slide, logo, number, total }: { slide: DeckSlide & 
             <div className="flex flex-col gap-3">
               {lead ? (
                 <>
-                  <span {...rise(1)} className="sl-rise text-[150px] leading-[0.9] font-bold tracking-[-0.04em] tabular-nums" style={{ ...rise(1).style, color: 'var(--color-brand, #1d3f6e)' }}>
+                  <span {...rise(1)} className="sl-rise leading-[0.9] font-bold tracking-[-0.04em] tabular-nums" style={{ ...rise(1).style, fontSize: sizeFor([lead.value], 470, 150), color: 'var(--color-brand, #1d3f6e)' }}>
                     <CountUp value={lead.value} />
                   </span>
                   <span {...rise(2)} className="sl-rise text-[22px] leading-[1.3] font-semibold text-ink-black">{lead.label}</span>
@@ -798,7 +823,7 @@ export function StorySlide({ slide, logo, number, total }: { slide: DeckSlide & 
       );
     case 'wall':
       return (
-        <TopForm {...frame} max={1.2}>
+        <TopForm {...frame} max={1}>
           <div className="pt-6"><Figures stats={stats.slice(0, 3)} size={stats.length === 1 ? 170 : 110} /></div>
           <Takeaway callout={slide.callout} look="rule" />
         </TopForm>

@@ -55,6 +55,7 @@ import {
 } from '../lib/nora';
 import { useBrand, useStatus } from '../lib/queries';
 import { categoryOf, type Category } from './personaItems';
+import { useConcepts } from '../lib/queries';
 import { framesOf, IdeaArt } from './IdeaArt';
 
 // ------------------------------------------------------------------ text
@@ -269,10 +270,12 @@ interface Colours {
 function useColours(): Colours {
   const brand = useBrand().data;
   const company = useStatus().data?.company ?? '';
+  // Unknown brands are read from what their own posts talk about.
+  const said = (useConcepts().data ?? []).map((c) => `${c.visual} ${c.caption}`).join(' ');
   return {
     main: brand?.accent ?? null,
     second: brand?.accent2 ?? null,
-    category: categoryOf(company, `${brand?.name ?? ''} ${company}`),
+    category: categoryOf(company, `${brand?.name ?? ''} ${company} ${said}`),
   };
 }
 
