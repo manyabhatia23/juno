@@ -212,7 +212,7 @@ function useReducedMotion(): boolean {
 
 const STYLE = `
 .ag-person, .ag-person * { cursor: pointer; outline: none !important; }
-.ag-person { transition: opacity 420ms ease, filter 420ms ease; }
+.ag-person { transition: opacity 800ms ease, filter 800ms ease; }
 .ag-person:hover:not(.ag-away), .ag-person:focus-visible:not(.ag-away) { filter: drop-shadow(0 0 7px rgba(255, 226, 160, 0.95)) brightness(1.04); }
 .ag-away { opacity: 0.42; filter: blur(1.6px) saturate(0.75); }
 .ag-away:hover { opacity: 0.8; filter: none; }
@@ -220,15 +220,16 @@ const STYLE = `
 .ag-person[aria-pressed='true'] .ag-pool { opacity: 1; }
 .ag-body { transition: transform 420ms ease; }
 .ag-listen .ag-body { transform: rotate(calc(var(--lean) * 0.8)); }
-.ag-pin { transition: left 620ms cubic-bezier(.22,.8,.24,1), top 620ms cubic-bezier(.22,.8,.24,1), opacity 200ms ease; }
+.ag-pin { transition: opacity 200ms ease; }
 @media (prefers-reduced-motion: no-preference) {
   .ag-speak .ag-body { animation: ag-talk 1.5s ease-in-out infinite; }
   .ag-bubble { animation: ag-pop 260ms ease-out both; }
-  .ag-panel { animation: ag-panel 420ms cubic-bezier(.22,.8,.24,1) both; }
+  .ag-slide { transition: width 900ms cubic-bezier(.65,0,.35,1); }
+  .ag-panel { animation: ag-panel 500ms ease 250ms both; }
 }
 @keyframes ag-talk { 0%, 100% { transform: rotate(0deg); } 30% { transform: rotate(var(--lean)); } 60% { transform: rotate(calc(var(--lean) * 0.25)); } 80% { transform: rotate(calc(var(--lean) * 0.8)); } }
 @keyframes ag-pop { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
-@keyframes ag-panel { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes ag-panel { from { opacity: 0; } to { opacity: 1; } }
 `;
 
 /** What the camera sees: a window onto the scene, in scene units. */
@@ -250,6 +251,8 @@ function onStage(view: View, stage: { w: number; h: number }, x: number, y: numb
   };
 }
 
+const MOVE_MS = 900;
+
 /** Glides the camera to ``target``; everything drawn stays crisp at any zoom. */
 function useCamera(target: View, reduced: boolean): View {
   const [view, setView] = useState(target);
@@ -264,8 +267,9 @@ function useCamera(target: View, reduced: boolean): View {
     let frame = 0;
     const start = performance.now();
     const tick = (time: number) => {
-      const t = Math.min(1, (time - start) / 620);
-      const eased = 1 - (1 - t) ** 3;
+      const t = Math.min(1, (time - start) / MOVE_MS);
+      // Eases in and out, so the move never starts or stops with a jolt.
+      const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
       const next = {
         x: from.x + (target.x - from.x) * eased,
         y: from.y + (target.y - from.y) * eased,
@@ -347,6 +351,29 @@ function Person({
   const standing = spot.kind === 'stand';
   const hipY = hipOf(spot);
   const begin = (hash(persona.id) % 70) / 10 + index * 0.9;
+  // Looking sideways at each other; whoever you click turns to look at you.
+  const side = spot.turn < 0 ? -0.95 : 0.95;
+  const [gaze, setGaze] = useState(side);
+  const gazeNow = useRef(side);
+  useEffect(() => {
+    const goal = selected ? 0 : side;
+    if (!motion) {
+      gazeNow.current = goal;
+      setGaze(goal);
+      return undefined;
+    }
+    const from = gazeNow.current;
+    const start = performance.now();
+    let frame = 0;
+    const tick = (time: number) => {
+      const t = Math.min(1, (time - start) / 420);
+      gazeNow.current = from + (goal - from) * (t * t * (3 - 2 * t));
+      setGaze(gazeNow.current);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [selected, side, motion]);
   function onKey(event: ReactKeyboardEvent) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -374,9 +401,9 @@ function Person({
       <rect x={standing ? -34 : spot.turn < 0 ? -56 : -36} y="-106" width={standing ? 68 : 92} height={standing ? 196 : 164} fill="transparent" />
       <g className="ag-body">
         {standing ? (
-          <HumanStanding look={look} turn={spot.turn} motion={motion} begin={begin} />
+          <HumanStanding look={look} turn={spot.turn} gaze={gaze} motion={motion} begin={begin} />
         ) : (
-          <HumanSeated look={look} pose={poseFor(persona.id, look.prop)} turn={spot.turn} motion={motion} begin={begin} />
+          <HumanSeated look={look} pose={poseFor(persona.id, look.prop)} turn={spot.turn} gaze={gaze} motion={motion} begin={begin} />
         )}
       </g>
     </g>
@@ -665,22 +692,43 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
 
   const focusPlaced = seated.find((s) => s.persona.id === focus);
   const table = focusPlaced ? tableOf(focusPlaced, seated) : [];
-  const stageRef = useRef<HTMLDivElement>(null);
-  const [stage, setStage] = useState({ w: 0, h: 0 });
-  const wideHeight = useRef(0);
+  // Everything is sized from the frame's width up front, so the camera and the
+  // panel move together towards a known layout instead of reacting to each other.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [frameW, setFrameW] = useState(0);
   useLayoutEffect(() => {
-    const el = stageRef.current;
+    const el = wrapRef.current;
     if (!el) return undefined;
-    const measure = () => setStage({ w: el.clientWidth, h: el.clientHeight });
+    const measure = () => setFrameW(el.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
   }, [seated.length > 0]);
-  if (!focus && stage.h) wideHeight.current = stage.h;
-  const target = useMemo(() => (focusPlaced ? viewFor(table, stage) : WIDE), [focus, stage, seated]);
+  const sideBySide = frameW >= 768;
+  const panelW = Math.round(Math.min(440, frameW * 0.42));
+  const stage = focus
+    ? sideBySide
+      ? { w: frameW - panelW, h: (frameW * H) / W }
+      : { w: frameW, h: frameW * 0.75 }
+    : { w: sideBySide ? frameW : 760, h: ((sideBySide ? frameW : 760) * H) / W };
+  const target = useMemo(() => (focusPlaced ? viewFor(table, stage) : WIDE), [focus, stage.w, stage.h, seated]);
   const view = useCamera(target, reduced);
   const at: At = (x, y) => onStage(target, stage, x, y);
+  // Words wait until the camera has stopped; the panel stays while it closes.
+  const [moving, setMoving] = useState(false);
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    if (focus) setShown(focus);
+    setMoving(true);
+    const timer = window.setTimeout(() => {
+      setMoving(false);
+      if (!focus) setShown(null);
+    }, MOVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [focus]);
+  const panelPlaced = seated.find((s) => s.persona.id === (focus ?? shown));
+  const panelTable = panelPlaced ? tableOf(panelPlaced, seated) : [];
   const line = useConversations(seated, profiles, Boolean(group || (hover && !focus)), table.map((p) => p.persona.id));
 
   useEffect(() => {
@@ -719,23 +767,23 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
       {seated.map((placed) => (
         <ProfileSource key={placed.persona.id} id={placed.persona.id} onProfile={onProfile} />
       ))}
-      <div className={cn('@container', !focus && '-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0')}>
+      <div ref={wrapRef} className={cn(!focus && !sideBySide && 'overflow-x-auto')}>
         <style>{STYLE}</style>
         <div
           className={cn(
-            'force-light relative grid overflow-clip rounded-[16px] bg-paper-white ring-1 ring-black/10',
-            focus ? 'grid-cols-1 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(340px,1fr)]' : 'min-w-[760px] grid-cols-1',
+            'force-light relative flex overflow-clip rounded-[16px] bg-paper-white ring-1 ring-black/10',
+            sideBySide ? 'flex-row' : 'flex-col',
+            !focus && !sideBySide && 'w-[760px]',
           )}
           onMouseDown={(event) => {
-            const target = event.target as Element;
-            if (focus && !target.closest('[data-agora-card]') && !target.closest('.ag-person')) setFocus(null);
+            const element = event.target as Element;
+            if (focus && !element.closest('[data-agora-card]') && !element.closest('.ag-person')) setFocus(null);
           }}
         >
           {/* The scene stays in view beside the panel, however long the profile gets. */}
           <div
-            ref={stageRef}
-            className={cn('relative min-w-0 overflow-hidden', focus && 'aspect-[4/3] @3xl:sticky @3xl:top-20 @3xl:aspect-auto @3xl:self-start')}
-            style={focus ? { height: Math.max(420, Math.min(wideHeight.current || 520, 620)) } : { aspectRatio: `${W} / ${H}` }}
+            className={cn('relative min-w-0 flex-1 overflow-hidden', sideBySide && 'sticky top-20 self-start')}
+            style={frameW ? { height: stage.h } : { aspectRatio: `${W} / ${H}` }}
           >
             <svg
               viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
@@ -766,8 +814,8 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
                   );
                 })}
             </svg>
-            {hoverPlaced ? <Thought placed={hoverPlaced} at={at} stageWidth={stage.w} /> : null}
-            {speaking && line && !hoverPlaced ? <Said placed={speaking} text={line.text} at={at} stageWidth={stage.w} /> : null}
+            {hoverPlaced && !moving ? <Thought placed={hoverPlaced} at={at} stageWidth={stage.w} /> : null}
+            {speaking && line && !hoverPlaced && !moving ? <Said placed={speaking} text={line.text} at={at} stageWidth={stage.w} /> : null}
             {active > 1 && !focus ? (
               <button
                 type="button"
@@ -778,18 +826,26 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
               </button>
             ) : null}
           </div>
-          {focusPlaced ? (
-            <TablePanel
-              key={focusPlaced.persona.id}
-              placed={focusPlaced}
-              table={table}
-              onPick={setFocus}
-              onClose={() => setFocus(null)}
-              onGroup={(ids) => {
-                setGroup(ids);
-                setFocus(null);
-              }}
-            />
+          {panelPlaced ? (
+            <div
+              className={cn('min-w-0 shrink-0', sideBySide && 'ag-slide overflow-hidden')}
+              style={sideBySide ? { width: focus ? panelW : 0 } : undefined}
+            >
+              {/* A fixed width inside, so the words don't reflow as the panel opens. */}
+              <div style={sideBySide ? { width: panelW } : undefined}>
+                <TablePanel
+                  key={panelPlaced.persona.id}
+                  placed={panelPlaced}
+                  table={panelTable}
+                  onPick={setFocus}
+                  onClose={() => setFocus(null)}
+                  onGroup={(ids) => {
+                    setGroup(ids);
+                    setFocus(null);
+                  }}
+                />
+              </div>
+            </div>
           ) : null}
         </div>
       </div>

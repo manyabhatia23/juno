@@ -584,6 +584,7 @@ export interface DeckSlide {
     | 'sources'
     | 'headline'
     | 'portfolio'
+    | 'moments'
     | 'opportunities'
     | 'risks'
     | 'moves'
@@ -613,6 +614,8 @@ export interface DeckSlide {
   quote?: { text: string; who?: string | null; source?: string | null } | null;
   /** Story: a small line-art spot drawing (app, store, drive-thru, family…). */
   illustration?: string | null;
+  /** Moments: the dates coming up, worked out in code. */
+  market?: string | null;
   /** Range: product-line categories with a photo and a few item names. */
   categories?: { name: string; items: string[]; image: string | null; source_url?: string | null }[];
   subtitle?: string;
@@ -642,6 +645,7 @@ export interface Deck {
   missing_frameworks?: string[];
   /** False while the background picture hunt is still running. */
   visuals_ready?: boolean;
+  outdated?: boolean;
 }
 
 // A picture found on the web, with where it came from.
@@ -778,8 +782,12 @@ export const api = {
   listConcepts: (): Promise<Concept[]> => get<Concept[]>('/concepts'),
 
   listProjects: (): Promise<ProjectSummary[]> => get<ProjectSummary[]>('/projects'),
-  startProject: (company: string, market?: string | null): Promise<ProjectSummary> =>
-    post<ProjectSummary>('/projects', { company, market: market || null }),
+  startProject: (company: string, market?: string | null, horizon?: string | null, focus?: string | null): Promise<ProjectSummary> =>
+    post<ProjectSummary>('/projects', { company, market: market || null, horizon: horizon || null, focus: focus || null }),
+  updateResearch: (horizon?: string | null): Promise<ProjectSummary> =>
+    post<ProjectSummary>('/research/update', { horizon: horizon || null }),
+  rangeLines: (company: string): Promise<{ lines: string[] }> =>
+    get<{ lines: string[] }>(`/range-lines?company=${encodeURIComponent(company)}`),
   activateProject: (id: string): Promise<ProjectSummary> =>
     post<ProjectSummary>(`/projects/${encodeURIComponent(id)}/activate`, {}),
   getDeck: (): Promise<Deck> => get<Deck>('/deck'),

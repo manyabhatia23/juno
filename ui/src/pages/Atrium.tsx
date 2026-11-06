@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, DoorOpen, MessageCircle, Presentation } from 'lucide-react';
+import { ArrowRight, ChevronDown, DoorOpen, MessageCircle, Presentation } from 'lucide-react';
 import { PageShell } from '../components/ui';
 import { cn } from '../lib/cn';
 import {
@@ -20,7 +20,7 @@ import {
   ResearchProgress,
   useActiveProject,
 } from '../world/JunoDesk';
-import { gsap, Marquee, MOTION_OK, SplitTitle, useCorridor } from '../world/motion';
+import { gsap, MOTION_OK, SplitTitle, useCorridor } from '../world/motion';
 import { ROOMS, type Room, type SceneKind } from '../world/rooms';
 import { openTeamChat } from '../lib/agentChat';
 import { Scene } from '../world/Scene';
@@ -161,16 +161,6 @@ function useReturning(): boolean {
   return returning;
 }
 
-/** The deck's headline: the recommended route, or its first finding. */
-function useHeadline(): string | null {
-  const deck = useDeck().data;
-  const story = deck?.slides.find((s) => s.kind === 'story');
-  if (story) return story.title;
-  const slide = deck?.slides.find((s) => s.kind === 'headline');
-  if (!slide) return null;
-  return slide.callout || ((slide.items ?? [])[0] as string | undefined) || null;
-}
-
 /** A note pinned to the board: the latest real thing from one room. */
 function Note({ to, from, children, foot, tilt }: { to: string; from: string; children: ReactNode; foot: string; tilt: number }) {
   return (
@@ -189,29 +179,52 @@ function Note({ to, from, children, foot, tilt }: { to: string; from: string; ch
   );
 }
 
-/** The notice board: what each room has pinned up most recently, in its own words. */
-function NoticeBoard() {
+const FORMAT_WORD: Record<string, string> = { reel: 'Reel', carousel: 'Carousel', static: 'Single post' };
+
+/** The notice board: what each room has pinned up most recently. It can be folded away. */
+function NoticeBoard({ company }: { company: string }) {
   const status = useStatus().data;
   const deck = useDeck().data;
   const concepts = useConcepts().data;
-  const headline = useHeadline();
   const people = status?.personas.active ?? 0;
   const posts = concepts?.length ?? 0;
-  const newest = concepts?.[0]?.hook;
+  const newest = concepts?.[0];
+  const [folded, setFolded] = useState(() => {
+    try {
+      return window.localStorage.getItem('agora.board.folded') === '1';
+    } catch {
+      return false;
+    }
+  });
+  function toggle() {
+    setFolded((now) => {
+      try {
+        window.localStorage.setItem('agora.board.folded', now ? '0' : '1');
+      } catch {
+        // Only a convenience: it just won't be remembered.
+      }
+      return !now;
+    });
+  }
   return (
-    <div className="force-light flex flex-col gap-4 rounded-[16px] bg-[#efe6d3] p-5 ring-1 ring-[#d9caa9]" aria-label="Notice board">
-      <span className="font-display text-[20px] text-ink-black">Notice Board</span>
-      <div className="flex flex-col gap-4">
-        <Note to="/brief" from="Athena pinned" tilt={-0.8} foot={deck?.slides.length ? `${plural(deck.slides.length, 'slide')} in the presentation` : 'The presentation'}>
-          {headline ?? 'The presentation is being written.'}
-        </Note>
-        <Note to="/personas" from="From the Agora" tilt={0.6} foot="Go talk to them">
-          {people ? `${plural(people, 'customer')} free to talk today.` : 'Customers arrive once the research lands.'}
-        </Note>
-        <Note to="/scriptorium" from="Nora’s latest idea" tilt={-0.4} foot={posts ? `${plural(posts, 'post idea')} to look through` : 'Nora’s room'}>
-          {newest ?? 'Nothing drafted yet. Ask Nora for a few ideas.'}
-        </Note>
-      </div>
+    <div className={cn('force-light flex flex-col rounded-[16px] bg-[#efe6d3] ring-1 ring-[#d9caa9]', folded ? 'w-fit px-4 py-2.5 lg:ml-auto' : 'gap-4 p-5')} aria-label="Notice Board">
+      <button type="button" onClick={toggle} aria-expanded={!folded} className="flex items-center justify-between gap-3 text-left">
+        <span className={cn('font-display text-ink-black', folded ? 'text-[16px]' : 'text-[20px]')}>Notice Board</span>
+        <ChevronDown size={16} className={cn('text-graphite transition-transform duration-200', !folded && 'rotate-180')} aria-hidden="true" />
+      </button>
+      {folded ? null : (
+        <div className="flex flex-col gap-4">
+          <Note to="/brief" from="Athena" tilt={-0.8} foot={deck?.slides.length ? `${plural(deck.slides.length, 'slide')} to go through` : 'The presentation'}>
+            {deck?.slides.length ? `The ${company} presentation is ready.` : 'The presentation is being written.'}
+          </Note>
+          <Note to="/personas" from="The Agora" tilt={0.6} foot="Go talk to them">
+            {people ? `${plural(people, 'customer')} free to talk.` : 'Customers arrive once the research lands.'}
+          </Note>
+          <Note to="/scriptorium" from="New post idea" tilt={-0.4} foot={posts ? `${FORMAT_WORD[newest?.format ?? ''] ?? 'Post'} · see all ${posts}` : 'Nora’s room'}>
+            {newest?.hook ?? 'Nothing drafted yet. Ask Nora for a few ideas.'}
+          </Note>
+        </div>
+      )}
     </div>
   );
 }
@@ -228,7 +241,6 @@ function Hero({ title, company, researching, loading = false }: HeroProps) {
   const returning = useReturning();
   const navigate = useNavigate();
   const [newCompany, setNewCompany] = useState(false);
-  const headline = useHeadline();
   const brand = useBrand().data;
   const brandOff = useBrandOff();
   const accent = brandOff ? null : (brand?.accent ?? null);
@@ -276,29 +288,20 @@ function Hero({ title, company, researching, loading = false }: HeroProps) {
         ) : studying ? (
           <>
             <div className="flex min-w-0 flex-col gap-6">
-              <span data-rise className="inline-flex items-center gap-2 text-[14px] font-medium text-smoke">
-                {accent ? <span className="h-2 w-2 rounded-full" style={{ background: accent }} aria-hidden="true" /> : null}
-                {researching ? 'Research in progress' : returning ? 'Your research' : 'Research ready'}
-              </span>
               <SplitTitle
-                key={title}
-                text={title}
+                text="Juno"
                 delay={0.1}
-                className="font-display text-[52px] leading-[0.98] tracking-[-0.02em] break-words text-ink-black md:text-[88px]"
+                className="font-display text-[60px] leading-[0.98] tracking-[-0.02em] text-ink-black md:text-[96px]"
               />
-              {researching ? (
-                <p data-rise className="max-w-[600px] text-[19px] leading-[1.45] text-graphite">
-                  The team is on it. Each room fills in as its agent finishes.
-                </p>
-              ) : (
-                // A fixed slot, so the hero doesn't jump when the deck arrives.
-                <div data-rise className="flex min-h-[92px] max-w-[640px] flex-col gap-2 border-l-2 pl-5" style={{ borderColor: accent ?? 'var(--color-gilt)' }}>
-                  <span className="text-[13px] font-medium text-smoke">{headline ? 'The headline' : 'In one place'}</span>
-                  <p className="line-clamp-2 text-[20px] leading-[1.4] text-ink-black md:text-[22px]">
-                    {headline ?? `Research, customers and content for ${title}.`}
-                  </p>
-                </div>
-              )}
+              <p data-rise className="max-w-[620px] text-[21px] leading-[1.35] text-ink-black md:text-[24px]">
+                A marketing research agent that studies any brand and lets you test your ideas on its customers before you spend a dollar.
+              </p>
+              <span data-rise className="inline-flex items-center gap-2 text-[15px] text-graphite">
+                {accent ? <span className="h-2.5 w-2.5 rounded-full" style={{ background: accent }} aria-hidden="true" /> : null}
+                {researching ? `Researching ${title} now. Each room fills in as its agent finishes.` : (
+                  <>Now studying <span className="font-semibold text-ink-black">{title}</span></>
+                )}
+              </span>
               <div data-rise className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
@@ -325,7 +328,7 @@ function Hero({ title, company, researching, loading = false }: HeroProps) {
               </div>
             </div>
             <div data-rise className="min-w-0">
-              <NoticeBoard />
+              <NoticeBoard company={title} />
             </div>
           </>
         ) : (
@@ -364,12 +367,6 @@ function Hero({ title, company, researching, loading = false }: HeroProps) {
 export default function Atrium() {
   const navigate = useNavigate();
   const corridor = useCorridor();
-  const phrases = useLanguage().data ?? [];
-  const marquee = phrases
-    .map((p) => p.text.trim())
-    .filter((text) => text.length > 0 && text.length <= 90)
-    .slice(0, 14)
-    .map((text) => `“${text}”`);
   const status = useStatus().data;
   const notes = useDoorNotes();
   const { projects, active } = useActiveProject();
@@ -402,19 +399,6 @@ export default function Atrium() {
         </div>
         <Team onGo={enter} notes={notes} />
       </section>
-
-      {marquee.length > 0 ? (
-        <section className="-mx-4 flex flex-col gap-3 md:-mx-6">
-          <span className="px-6 text-center text-[12px] font-medium text-smoke">
-            Overheard in the Agora
-          </span>
-          <Marquee
-            items={marquee}
-            className="border-y border-gilt py-5"
-            itemClassName="text-[26px] italic text-ink-black md:text-[32px]"
-          />
-        </section>
-      ) : null}
 
       {projects.length > 1 ? (
         <div className="flex justify-center" data-no-reveal>

@@ -18,8 +18,18 @@ social media: the type of creator, and real, named creators of that type.
 
 {{evidence}}
 
+## Who people are talking about right now (recent coverage)
+
+{{talked_about}}
+
+## Dates coming up
+
+{{moments}}
+
 ## Rules
 
+- Return exactly 3 ideas: the top three personality types this brand should
+  work with right now, best first.
 - Each idea is a creator NICHE with a short coined name of 2 to 4 words, the
   way a team would say it out loud: "DIY dads", "Budget home cooks", "Honest
   food critics". Never a long description as the name.
@@ -34,11 +44,15 @@ social media: the type of creator, and real, named creators of that type.
 - `creators`: the top 3 real, currently active creators in that niche, with
   their exact Instagram handle, their `tier` (nano 1K to 10K, micro 10K to 100K,
   mid 100K to 500K, macro 500K to 1M, mega 1M+) and `why`: one short line on what
-  they make and why them. Prefer creators who fit the persona and the brand's
-  market (country, category, size) over the most famous names. Mix tiers: a
-  mid-tier creator leads, micros show it working, nanos make it everyday. Every
-  handle is checked, so give only handles you are confident exist; do not
-  guess spellings. Never state follower counts or engagement rates.
+  they make and why them. Pick recognisable faces: people a marketer in this
+  category would name without looking them up, who get talked about in the
+  press, on other creators' channels or in brand campaigns. Mid-tier is the
+  floor for the lead names, and macro or mega is welcome. Prefer anyone in the
+  coverage above. Never pick someone obscure just because their topic fits the
+  persona; if the only fit is unknown, choose a different niche. Every handle is
+  checked, so give only handles you are confident exist; do not guess spellings.
+  Never state follower counts or engagement rates.
+- Where it fits, tie a `hooks` idea to one of the dates above.
 - `tier_job` says what this niche's creators do in the plan, in a few words
   ("lead the story", "show first tries", "host it with friends").
 - If a creator is named in an evidence row above, you may also list them in
@@ -49,7 +63,6 @@ social media: the type of creator, and real, named creators of that type.
   spends time according to their profile.
 - `search_terms` are 2 to 4 hashtags or keywords to find more such creators
   (no # sign). `hooks` are 1 to 3 short collab content ideas in plain words.
-- 4 to 6 ideas, varied.
 
 Voice: plain, casual and human, like a sharp marketer talking to a friend.
 Short lines someone could copy and paste. No em dashes anywhere. Avoid tidy

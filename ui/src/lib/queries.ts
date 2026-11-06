@@ -277,11 +277,11 @@ export function useProjects(): UseQueryResult<ProjectSummary[]> {
 export function useStartProject(): UseMutationResult<
   ProjectSummary,
   Error,
-  { company: string; market?: string | null }
+  { company: string; market?: string | null; horizon?: string | null; focus?: string | null }
 > {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ company, market }) => api.startProject(company, market),
+    mutationFn: ({ company, market, horizon, focus }) => api.startProject(company, market, horizon, focus),
     onSuccess: () => {
       void client.resetQueries();
     },

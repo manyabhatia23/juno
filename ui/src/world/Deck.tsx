@@ -5,12 +5,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2 } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { useNavigate } from 'react-router-dom';
 import { useBrand } from '../lib/queries';
 import { useBrandOff } from './BrandTheme';
 import { CatalogBody, PeopleBody, StorySlide, type StoryData } from './StorySlide';
 import { FrameworkSlide } from './DeckFrameworks';
 import { FitArea } from './FitArea';
-import { exportUrls, type ChartSpec, type Deck, type DeckSlide, type WebImage } from '../lib/api';
+import { api, exportUrls, type ChartSpec, type Deck, type DeckSlide, type WebImage } from '../lib/api';
 
 /** Near-black or white, whichever reads better on a colour. */
 function inkOn(hex: string): string {
@@ -276,6 +277,28 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
           ) : null}
         </div>
       );
+    case 'moments': {
+      const items = (slide.items ?? []) as { name: string; date: string; days_away: number }[];
+      return (
+        <div className="flex flex-col gap-5">
+          <div className="grid gap-5" style={{ gridTemplateColumns: `repeat(${Math.min(items.length, 3)}, minmax(0, 1fr))` }}>
+            {items.map((m) => (
+              <div key={m.name} className="flex flex-col gap-1 rounded-[18px] bg-[color-mix(in_srgb,var(--brand-fill,#1d3f6e)_7%,white)] px-6 py-5">
+                <span className="text-[44px] leading-none font-bold tabular-nums" style={{ color: 'var(--color-brand, #1d3f6e)' }}>
+                  {m.days_away}
+                  <span className="ml-1.5 text-[17px] font-medium text-graphite">{m.days_away === 1 ? 'day' : 'days'}</span>
+                </span>
+                <span className="text-[22px] font-bold text-ink-black">{m.name}</span>
+                <span className="text-[16px] text-graphite">
+                  {new Date(`${m.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[15px] text-smoke">{slide.market ? `Dates for ${slide.market}.` : 'US dates. Pick a market to change them.'} Worked out from the calendar.</p>
+        </div>
+      );
+    }
     case 'portfolio':
       return <CatalogBody slide={slide} />;
     case 'people':
@@ -390,12 +413,14 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
         ) : null}
         {image ? (
           <>
-            <span
-              className="sl-pop absolute top-1/2 left-1/2 h-[440px] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-full"
-              style={{ background: 'color-mix(in srgb, var(--brand-2, var(--brand-fill, #1d3f6e)) 22%, white)' }}
-              aria-hidden="true"
-            />
-            <img src={image.url} alt={image.title ?? ''} className="sl-pop relative max-h-[420px] w-[86%] object-contain mix-blend-multiply" style={{ '--i': 2 } as CSSProperties} />
+            {/\.png|png-alpha/i.test(image.url) ? (
+              <span
+                className="sl-pop absolute top-1/2 left-1/2 h-[440px] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+                style={{ background: 'color-mix(in srgb, var(--brand-2, var(--brand-fill, #1d3f6e)) 22%, white)' }}
+                aria-hidden="true"
+              />
+            ) : null}
+            <img src={image.url} alt={image.title ?? ''} className="sl-pop relative max-h-[420px] w-[86%] rounded-[16px] object-contain" />
             <figcaption className="absolute right-12 bottom-6 text-smoke">
               <Credit image={image} />
             </figcaption>
@@ -415,6 +440,7 @@ const FILL: Partial<Record<DeckSlide['kind'], number>> = {
   bullets: 1.35,
   people: 1.2,
   portfolio: 1.3,
+  moments: 1.3,
 };
 
 function Slide({ slide, company, total, logo }: { slide: DeckSlide; company: string; total: number; logo?: string | null }) {
@@ -485,6 +511,38 @@ function useFit(): [React.RefObject<HTMLDivElement>, number | null] {
     };
   }, []);
   return [ref, scale];
+}
+
+/** Research made by an older version can be brought up to date, by choice: it uses credits. */
+function UpdateResearch({ company }: { company: string }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = (horizon: string) => {
+    setBusy(true);
+    api.updateResearch(horizon).then(
+      () => navigate('/'),
+      (failure: Error) => {
+        setBusy(false);
+        setError(failure.message);
+      },
+    );
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[12px] bg-paper-white px-4 py-3 text-[14px] shadow-hairline">
+      <span className="min-w-0 flex-1 text-graphite">
+        <span className="font-semibold text-ink-black">{company} was researched with an older version.</span> Update it for the full argued
+        presentation, Five Forces and the positioning map. It takes a while and uses AI credits.
+      </span>
+      {error ? <span className="text-signal-blue">{error}</span> : null}
+      <button type="button" disabled={busy} onClick={() => run('immediate')} className="rounded-[9px] bg-ink-black px-3.5 py-2 text-[13px] font-medium text-paper-white disabled:opacity-50">
+        Update: next 90 days
+      </button>
+      <button type="button" disabled={busy} onClick={() => run('overarching')} className="rounded-[9px] px-3.5 py-2 text-[13px] font-medium text-ink-black ring-1 ring-ink-black/20 disabled:opacity-50">
+        Update: overarching
+      </button>
+    </div>
+  );
 }
 
 /** The presentation: one slide at a time, with keyboard and dot navigation. */
@@ -562,6 +620,7 @@ export function DeckViewer({ deck }: { deck: Deck }) {
         </div>
       </div>
 
+      {deck.outdated ? <UpdateResearch company={deck.company ?? 'This company'} /> : null}
       {deck.visuals_ready === false ? (
         <p className="inline-flex items-center gap-2 text-[13px] text-smoke">
           <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Athena is finding pictures of the products and stores…

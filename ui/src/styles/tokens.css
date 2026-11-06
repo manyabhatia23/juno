@@ -141,25 +141,19 @@ textarea:focus-visible,
   animation: slide-enter 280ms ease-out backwards;
 }
 
-/* On-screen slides build: pieces rise in turn (--i), panels slide in, bars grow. */
-@keyframes sl-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
-@keyframes sl-panel { from { transform: translateX(-60px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* On-screen slides settle in quietly: a short fade and a few pixels, nothing more. */
+@keyframes sl-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes sl-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sl-grow { from { transform: scaleX(0); } to { transform: none; } }
-@keyframes sl-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes sl-pop { from { opacity: 0; scale: 0.86; } to { opacity: 1; scale: 1; } }
 @keyframes sl-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.sl-rise { animation: sl-rise 620ms cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 110ms + 100ms); }
-.sl-panel { animation: sl-panel 560ms cubic-bezier(.2,.8,.2,1) both; }
-.sl-grow { transform-origin: left center; animation: sl-grow 900ms cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 110ms + 250ms); }
-.sl-wipe { animation: sl-wipe 720ms cubic-bezier(.2,.8,.2,1) 120ms both; }
-.sl-pop { animation: sl-pop 640ms cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 110ms + 180ms); }
-.sl-draw { stroke-dasharray: 1; animation: sl-draw 1100ms ease-out 250ms both; }
-.sl-kids > * > * { animation: sl-rise 620ms cubic-bezier(.2,.8,.2,1) both; }
-.sl-kids > * > *:nth-child(1) { animation-delay: 120ms; }
-.sl-kids > * > *:nth-child(2) { animation-delay: 230ms; }
-.sl-kids > * > *:nth-child(3) { animation-delay: 340ms; }
-.sl-kids > * > *:nth-child(4) { animation-delay: 450ms; }
-.sl-kids > * > *:nth-child(n+5) { animation-delay: 560ms; }
+.sl-rise { animation: sl-rise 320ms ease-out both; animation-delay: calc(var(--i, 0) * 40ms); }
+.sl-panel, .sl-wipe, .sl-pop { animation: sl-fade 300ms ease-out both; }
+.sl-grow { transform-origin: left center; animation: sl-grow 420ms ease-out both; }
+.sl-draw { stroke-dasharray: 1; animation: sl-draw 500ms ease-out both; }
+.sl-kids > * > * { animation: sl-rise 320ms ease-out both; }
+.sl-kids > * > *:nth-child(2) { animation-delay: 40ms; }
+.sl-kids > * > *:nth-child(3) { animation-delay: 80ms; }
+.sl-kids > * > *:nth-child(n+4) { animation-delay: 120ms; }
 
 /* Passing through a door on the atrium: the arch swells and the page whitens. */
 @keyframes door-through {

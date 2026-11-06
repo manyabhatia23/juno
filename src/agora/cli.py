@@ -36,6 +36,7 @@ from agora.connectors.youtube import search_youtube_with_comments
 from agora.images import brand_portfolio
 from agora.llm import LLMError, backend_name, make_llm
 from agora.llm.base import LLM
+from agora.moments import moments_line, moments_query
 from agora.parallel import parallel_map
 from agora.pipeline.ab_test import MAX_VARIANTS, MIN_VARIANTS, ab_test, render_ab_report
 from agora.pipeline.analysis import (
@@ -2425,6 +2426,11 @@ def foundation_queries(
             f"{company} marketing campaigns advertising social media influencers",
             f"{company} consumer trends demographics who buys",
             f"{company} news controversy brand perception",
+            # So PESTLE and five forces have real material for every line.
+            f"{company} regulation government policy tariffs lawsuits",
+            f"{company} sustainability environment technology investment",
+            f"{company} suppliers costs new entrants substitutes industry",
+            moments_query(company, market),
         ]
     ]
 
@@ -2459,8 +2465,12 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
                     + (f" by {subject['maker']}" if subject.get("maker") else "")
                     + "; researching it as a product."
                 )
+            focus = getattr(args, "focus", None)
             queries = foundation_queries(
-                args.company, kind, subject.get("maker"), getattr(args, "market", None)
+                f"{args.company} {focus}" if focus else args.company,
+                kind,
+                subject.get("maker"),
+                getattr(args, "market", None),
             )
         for query in queries:
             print(f"  searching: {query}")
@@ -2544,11 +2554,7 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
                     n=args.personas,
                     segments=min(3, args.personas),
                     skip_calibration=False,
-                    angle=(
-                        f"customers in {args.market}: live, shop and earn there"
-                        if getattr(args, "market", None)
-                        else None
-                    ),
+                    angle=_persona_angle(args),
                 )
             )
             active = sum(1 for persona in saved if persona.status == "active")
@@ -2557,7 +2563,14 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
             print(f"  Personas could not be built: {error}")
     print("Writing the presentation storyline ...")
     try:
-        _storyline(config, conn, args.company, getattr(args, "market", None))
+        _storyline(
+            config,
+            conn,
+            args.company,
+            getattr(args, "market", None),
+            getattr(args, "horizon", None),
+            getattr(args, "focus", None),
+        )
     except Exception as error:  # noqa: BLE001 - the foundation stands without it
         print(f"  The storyline could not be written: {error}")
     print()
@@ -2568,8 +2581,30 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
     return 0
 
 
+def _persona_angle(args: argparse.Namespace) -> str | None:
+    """Who the personas should be: the market, the category, the coming dates."""
+    market = getattr(args, "market", None)
+    focus = getattr(args, "focus", None)
+    parts = []
+    if market:
+        parts.append(f"customers in {market}: live, shop and earn there")
+    if focus:
+        parts.append(f"people who buy {focus}")
+    if getattr(args, "horizon", None) == "immediate":
+        parts.append(
+            "what they are planning around the coming dates "
+            f"({moments_line(market)}): gifts, gatherings, budgets, time off"
+        )
+    return "; ".join(parts) or None
+
+
 def _storyline(
-    config: Config, conn: sqlite3.Connection, company: str, market: str | None = None
+    config: Config,
+    conn: sqlite3.Connection,
+    company: str,
+    market: str | None = None,
+    horizon: str | None = None,
+    focus: str | None = None,
 ) -> Deliverable:
     """Plan the deck, search for the facts it needs, write and check the slides."""
     search = None
@@ -2588,7 +2623,9 @@ def _storyline(
 
     else:
         print("  No API key for web search: writing from the evidence already stored.")
-    return build_storyline(build_llm(config, conn), conn, company, search, market=market)
+    return build_storyline(
+        build_llm(config, conn), conn, company, search, market=market, horizon=horizon, focus=focus
+    )
 
 
 def _cmd_storyline(args: argparse.Namespace) -> int:
@@ -2600,7 +2637,7 @@ def _cmd_storyline(args: argparse.Namespace) -> int:
         if brief is None:
             raise CliError("no brief yet: run 'agora foundation' first")
         company = brief.company.split(":")[0].strip()
-    deliverable = _storyline(config, conn, company, args.market)
+    deliverable = _storyline(config, conn, company, args.market, args.horizon, args.focus)
     print(f"Storyline {deliverable.id}: {len(deliverable.meta['slides'])} slides.")
     return 0
 
@@ -3191,6 +3228,15 @@ def build_parser() -> argparse.ArgumentParser:
     storyline_parser.add_argument("-p", "--project", default=DEFAULT_PROJECT)
     storyline_parser.add_argument("--company", default=None, help="defaults to the brief's")
     storyline_parser.add_argument("--market", default=None, help="the market the plan is for")
+    storyline_parser.add_argument(
+        "--horizon",
+        choices=("immediate", "overarching"),
+        default=None,
+        help="an immediate 90-day plan tied to coming dates, or an overarching one",
+    )
+    storyline_parser.add_argument(
+        "--focus", default=None, help="one product category to market instead of the whole company"
+    )
     storyline_parser.set_defaults(func=_cmd_storyline)
 
     deliverable_parser = commands.add_parser(
@@ -3413,6 +3459,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="search query for web, Reddit and YouTube (default: built from the company "
         "name for web, the company name itself for Reddit and YouTube)",
+    )
+    foundation_parser.add_argument(
+        "--horizon",
+        choices=("immediate", "overarching"),
+        default=None,
+        help="an immediate 90-day plan tied to coming dates, or an overarching one",
+    )
+    foundation_parser.add_argument(
+        "--focus", default=None, help="one product category to market instead of the whole company"
     )
     foundation_parser.add_argument(
         "--market",

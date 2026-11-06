@@ -43,13 +43,20 @@ from agora.brand import (
     readable_on_white,
 )
 from agora.config import Config
-from agora.images import brand_portfolio, hunt_brand_images, logo_colours
+from agora.connectors.web import search_web, web_search_requirements_error
+from agora.images import (
+    OFFICIAL_VERSION,
+    brand_portfolio,
+    hunt_brand_images,
+    logo_colours,
+    logo_ink,
+)
 from agora.llm.base import LLM
 from agora.persona_api import register_persona_routes
 from agora.pipeline.ab_test import ab_test, render_ab_report
 from agora.pipeline.ask import ask_juno
 from agora.pipeline.collabs import draft_collabs, load_collabs
-from agora.pipeline.deck import build_deck, render_docx, render_pptx
+from agora.pipeline.deck import build_deck, product_lines, render_docx, render_pptx
 from agora.pipeline.interview import chat_reply
 from agora.pipeline.panel import reaction_wall, round_table
 from agora.pipeline.persona_report import draft_report, load_report, persona_transcripts
@@ -813,6 +820,14 @@ def _write_project_meta(path: Path, meta: dict[str, Any]) -> None:
     (path / _META_FILE).write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
 
+def _brief_flags(market: str | None, horizon: str | None, focus: str | None) -> list[str]:
+    """What the client asked for, as ``agora foundation`` flags."""
+    flags = ["--market", market] if market else []
+    flags += ["--horizon", horizon] if horizon else []
+    flags += ["--focus", focus] if focus else []
+    return flags
+
+
 def _quiet_brand(path: Path, company: str) -> None:
     """Background brand read for a new project; any failure is recorded, not raised."""
     with contextlib.suppress(Exception):
@@ -841,7 +856,11 @@ def _hunt_visuals(path: Path, company: str, urls: list[str], hunting: set[str]) 
     """Background picture hunt for the deck; stores whatever was found."""
     try:
         visuals = hunt_brand_images(
-            company, urls, _map_brands(path), market=_project_meta(path).get("market")
+            company,
+            urls,
+            _map_brands(path),
+            market=_project_meta(path).get("market"),
+            website=(_project_meta(path).get("brand") or {}).get("website"),
         )
     except Exception:  # noqa: BLE001 - a failed hunt just means no pictures
         visuals = {"portfolio": {}, "photos": [], "articles": []}
@@ -849,9 +868,11 @@ def _hunt_visuals(path: Path, company: str, urls: list[str], hunting: set[str]) 
         hunting.discard(str(path))
     # A flaky second hunt never wipes out pictures found before.
     before = _project_meta(path).get("visuals") or {}
-    for key in ("official", "portfolio", "photos", "articles", "logos"):
+    for key in ("portfolio", "photos", "articles", "logos"):
         if not visuals.get(key) and before.get(key):
             visuals[key] = before[key]
+    # Remembered even when the site gave nothing, so it isn't read on every visit.
+    visuals["official"] = visuals.get("official") or {"version": OFFICIAL_VERSION}
     _update_project_meta(path, visuals=visuals)
 
 
@@ -890,6 +911,11 @@ def _learn_brand(path: Path, company: str, website: str | None = None) -> dict[s
     # The official logo's own colours beat a guess from a stylesheet or icon:
     # McDonald's is red and yellow, not just the yellow of its favicon.
     pair = brand_pair(logo_colours(portfolio.get("logo_files") or []))
+    # A one-colour logo (Dyson, Nike) is that brand's look; site colours are often
+    # just a seasonal banner, which is how Dyson once came out green.
+    ink = None if pair else logo_ink(portfolio.get("logo_files") or [])
+    if ink:
+        pair = [ink]
     if pair:
         brand = {
             **brand,
@@ -922,6 +948,18 @@ class ProjectRequest(BaseModel):
     goal: str | None = None
     # The market to study ("United States", "Southeast Asia"…); None lets Juno decide.
     market: str | None = None
+    # "immediate" (the next 90 days, tied to coming dates) or "overarching".
+    horizon: str | None = None
+    # One product category to market; None means the whole company.
+    focus: str | None = None
+
+
+class ResearchUpdateRequest(BaseModel):
+    """Body for ``POST /api/research/update``: optional changes to what was asked for."""
+
+    market: str | None = None
+    horizon: str | None = None
+    focus: str | None = None
 
 
 def create_app(
@@ -1364,7 +1402,10 @@ def create_app(
         """Pictures for the deck; the first ask starts a background hunt."""
         path = app.state.config.project_dir
         visuals = _project_meta(path).get("visuals")
-        if visuals is None and str(path) not in hunting:
+        # Older projects never read the brand's own site: read it once (free).
+        read = (visuals or {}).get("official") or {}
+        stale = visuals is None or read.get("version") != OFFICIAL_VERSION
+        if stale and str(path) not in hunting:
             brief = BriefStore(conn).latest()
             if brief is not None:
                 hunting.add(str(path))
@@ -1378,8 +1419,8 @@ def create_app(
     @app.get("/api/deck")
     def deck(conn: ConnDep) -> dict[str, Any]:
         """The latest research as slides with chart data (counted in code)."""
-        data = build_deck(conn, _visuals(conn))
         meta = _project_meta(app.state.config.project_dir)
+        data = build_deck(conn, _visuals(conn), market=meta.get("market"))
         data["visuals_ready"] = meta.get("visuals") is not None
         return data
 
@@ -1403,7 +1444,8 @@ def create_app(
     @app.get("/api/export/deck.pptx")
     def deck_pptx(conn: ConnDep) -> Response:
         """Cleo's PowerPoint of the deck, with native editable charts."""
-        data = build_deck(conn, _project_meta(app.state.config.project_dir).get("visuals"))
+        stored = _project_meta(app.state.config.project_dir)
+        data = build_deck(conn, stored.get("visuals"), market=stored.get("market"))
         if not data["slides"]:
             raise HTTPException(status_code=404, detail="no research yet to present")
         name = _slugify(data["company"] or "agora") or "agora"
@@ -1627,12 +1669,15 @@ def create_app(
         new_config.save()
         connect(new_config.db_path).close()
         market = " ".join((body.market or "").split())[:60] or None
+        focus = " ".join((body.focus or "").split())[:80] or None
+        horizon = body.horizon if body.horizon in ("immediate", "overarching") else None
         goal = body.goal or DEFAULT_RESEARCH_GOAL.format(company=company)
+        if focus:
+            goal = f"{goal}, focused on {focus}"
         if market:
             goal = f"{goal}, in {market}"
         argv = ["foundation", "--company", company, "--goal", goal, "--personas", "5"]
-        if market:
-            argv += ["--market", market]
+        argv += _brief_flags(market, horizon, focus)
         record = JOBS.create(argv, path)
         _write_project_meta(
             path,
@@ -1640,6 +1685,8 @@ def create_app(
                 "company": company,
                 "goal": goal,
                 "market": market,
+                "horizon": horizon,
+                "focus": focus,
                 "job_id": record["id"],
                 "created_at": utcnow(),
             },
@@ -1651,6 +1698,47 @@ def create_app(
             target=_quiet_brand, args=(path, company), daemon=True, name="agora-brand"
         ).start()
         return _project_row(path)
+
+    @app.post("/api/research/update")
+    def research_update(body: ResearchUpdateRequest, conn: ConnDep) -> dict[str, Any]:
+        """Bring the active project up to the current standard (uses AI credits).
+
+        Searches again, rewrites the frameworks and the storyline. Customers are
+        kept when there are enough of them, so their chats and posts still apply.
+        """
+        path = app.state.config.project_dir
+        meta = _project_meta(path)
+        brief = BriefStore(conn).latest()
+        company = meta.get("company") or (brief.company.split(":")[0].strip() if brief else None)
+        if not company:
+            raise HTTPException(status_code=404, detail="no research yet to update")
+        market = " ".join((body.market or "").split())[:60] or meta.get("market")
+        focus = " ".join((body.focus or "").split())[:80] or meta.get("focus")
+        horizon = meta.get("horizon")
+        if body.horizon in ("immediate", "overarching"):
+            horizon = body.horizon
+        active = sum(1 for p in PersonaStore(conn).list() if p.status == "active")
+        goal = meta.get("goal") or DEFAULT_RESEARCH_GOAL.format(company=company)
+        argv = ["foundation", "--company", company, "--goal", goal]
+        argv += ["--personas", "0" if active >= 3 else "5", *_brief_flags(market, horizon, focus)]
+        record = JOBS.create(argv, path)
+        _update_project_meta(
+            path, company=company, market=market, horizon=horizon, focus=focus, job_id=record["id"]
+        )
+        return _project_row(path)
+
+    @app.get("/api/range-lines")
+    def range_lines(company: str) -> dict[str, Any]:
+        """A company's product lines, to offer as a focus. Free: no model, no credits."""
+        name = " ".join(company.split())[:120]
+        if not name:
+            return {"lines": []}
+        try:
+            portfolio = brand_portfolio(name, max_products=30)
+        except Exception:  # noqa: BLE001 - suggestions only; typing still works
+            return {"lines": []}
+        products = [p for p in portfolio.get("products") or [] if p.get("name")]
+        return {"lines": [line["name"] for line in product_lines(products)][:10]}
 
     @app.post("/api/ask")
     def ask(body: AskRequest, conn: ConnDep) -> dict[str, Any]:
@@ -1672,8 +1760,21 @@ def create_app(
     def collabs_draft(conn: ConnDep) -> dict[str, Any]:
         """Draft new creator ideas with Nora (uses the model) and save them."""
         try:
+            config = app.state.config
+            search = None
+            if web_search_requirements_error() is None:
+
+                def search(question: str) -> list[Any]:
+                    return search_web(
+                        question, limit=5, model=config.api_model_for("analyst"), question=True
+                    )
+
             return draft_collabs(
-                build_llm(app.state.config, conn), conn, app.state.config.project_dir
+                build_llm(config, conn),
+                conn,
+                config.project_dir,
+                search,
+                _project_meta(config.project_dir).get("market"),
             )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
@@ -1739,6 +1840,18 @@ def create_app(
         """Make a known project the one every other endpoint reads."""
         path = _find_project(project_id)
         app.state.config = Config.load(path)
+        meta = _project_meta(path)
+        # Colours guessed by an older version are read again from the logo (free).
+        if (meta.get("brand") or {}).get("palette_from") != "logo":
+            db = connect(path / "agora.db")
+            try:
+                latest = BriefStore(db).latest()
+            finally:
+                db.close()
+            company = latest.company.split(":")[0].strip() if latest else meta.get("company")
+            threading.Thread(
+                target=_quiet_brand, args=(path, company), daemon=True, name="agora-brand"
+            ).start()
         return _project_row(path)
 
     # ------------------------------------------------------------------ jobs

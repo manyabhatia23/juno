@@ -449,6 +449,8 @@ def competitor_logos(names: list[str]) -> dict[str, str]:
 
 # ------------------------------------------------------------------ the brand's own site
 
+# Bumped when the reader improves, so older projects read their site again.
+OFFICIAL_VERSION = 2
 # Sites that refuse scripts are read from the Wayback Machine's public copy.
 WAYBACK = "https://web.archive.org/web/{stamp}id_/{url}"
 _RANGE_LINK_RE = re.compile(
@@ -462,7 +464,16 @@ _NOT_A_PRODUCT_RE = re.compile(
 _NOT_A_LINE_RE = re.compile(
     r"welcome|featured|favou?rites|popular|best.?sell|about|services|community|contact|download|"
     r"leaving|follow|newsletter|sign up|explore|deals?\b|offers?\b|careers|help|legal|"
-    r"meals?\b|value|combo|bundle|sauces?|condiment",
+    r"meals?\b|value|combo|bundle|sauces?|condiment|what.?s new|new arrivals",
+    re.I,
+)
+# Headings that introduce categories rather than name one ("Shop products by type").
+_GROUP_HEADING_RE = re.compile(r"\b(shop|browse|by type|by need|categories|products)\b", re.I)
+# Pictures on a page that are links to company stories or settings, not products.
+_NOT_A_NAME_RE = re.compile(
+    r"privacy|cookie|choices|sign (in|up)|log ?in|careers?|investors?|sustainab|our story|about|"
+    r"what makes|hello|read more|learn more|see all|shop all|view all|news|stories|press|"
+    r"^(drag|home|menu|our menu)$",
     re.I,
 )
 _FEATURED_RE = re.compile(r"featured|favou?rites|popular|best.?sell", re.I)
@@ -537,7 +548,8 @@ def _read_site_page(url: str) -> tuple[str, str] | None:
     except BrandFetchError:
         return None
     try:
-        return _get(url).text, "site"
+        # Decoded here: servers that omit a charset would otherwise garble ® into Â®.
+        return _get(url).content.decode("utf-8", "replace"), "site"
     except (BrandFetchError, requests.RequestException):
         pass
     stamp = datetime.now(UTC).strftime("%Y%m%d")
@@ -566,6 +578,8 @@ def site_range(html_text: str, page_url: str) -> list[dict[str, Any]]:
         name = re.sub(r"^limited time\s+", "", name.strip(), flags=re.I)
         image = urljoin(page_url, tile["image"])
         if not 2 < len(name) <= 60 or not image.startswith("https://"):
+            continue
+        if _NOT_A_NAME_RE.search(name):
             continue
         if _NOT_A_PRODUCT_RE.search(image) or re.search(r"\.(svg|gif)(\?|$)", image, re.I):
             continue
@@ -649,9 +663,28 @@ def official_range(
     every = [i for line in lines for i in line["items"]]
     hero = next((i for i in featured + every if _squash(i["name"]) in wanted), None)
     hero = hero or (featured or every)[0]
+    # Too few tiles means this page isn't a range (an about page, or one drawn by
+    # script). The cover then falls back to the logo rather than a guess.
+    if len(every) < 4:
+        return {}
     # "Featured" and meal bundles repeat items; the real lines are the rest.
-    product_lines = [line for line in lines if not _NOT_A_LINE_RE.search(line["name"])]
+    product_lines: list[dict[str, Any]] = []
+    for line in lines:
+        if _GROUP_HEADING_RE.search(line["name"]):
+            product_lines += [{"name": i["name"], "items": [i]} for i in line["items"]]
+        # A heading that just repeats its one tile is a product card, not a line.
+        elif not _NOT_A_LINE_RE.search(line["name"]) and not (
+            len(line["items"]) == 1 and _squash(line["items"][0]["name"]) == _squash(line["name"])
+        ):
+            product_lines.append(line)
+    # One heading over many tiles: the tiles are the categories themselves.
+    if len(product_lines) <= 1:
+        product_lines = [{"name": i["name"], "items": [i]} for i in every]
+    # The same category under two spellings shows once.
+    unique = {_squash(line["name"]): line for line in reversed(product_lines)}
+    product_lines = list(unique.values())[::-1]
     return {
+        "version": OFFICIAL_VERSION,
         "website": website,
         "page": page,
         "read_from": how,
@@ -666,13 +699,17 @@ def hunt_brand_images(
     evidence_urls: list[str] | None = None,
     competitors: list[str] | None = None,
     market: str | None = None,
+    website: str | None = None,
 ) -> dict[str, Any]:
     """Everything visual for a company's deck: its own site's range, portfolio,
     photos, article images, and competitors' logos for the positioning map."""
     portfolio = brand_portfolio(company, max_products=30)
-    official = official_range(
-        portfolio.get("website"), [p["name"] for p in portfolio.get("products") or []], market
-    )
+    official: dict[str, Any] = {}
+    known = [p["name"] for p in portfolio.get("products") or []]
+    for site in dict.fromkeys(s for s in (portfolio.get("website"), website) if s):
+        official = official_range(site, known, market)
+        if official:
+            break
     photos = find_images(company, 12)
     if not photos:
         # Openverse sometimes times out; retry once with plain letters.
@@ -701,6 +738,29 @@ def hunt_brand_images(
 
 
 _HEX6_RE = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
+
+
+def logo_ink(files: list[str]) -> str | None:
+    """The dark colour of a one-colour logo (Dyson, Nike), for brands with no hue."""
+    for name in sorted(files, key=lambda f: ("logo" not in f.lower(), len(f)))[:2]:
+        if not name.lower().endswith(".svg"):
+            continue
+        try:
+            response = requests.get(
+                commons_file_url(name).split("?")[0],
+                headers={"User-Agent": WIKIMEDIA_AGENT},
+                timeout=20,
+            )
+            response.raise_for_status()
+        except requests.RequestException:
+            continue
+        for match in _HEX6_RE.finditer(response.text[:300_000]):
+            value = match.group(0)
+            if len(value) == 7 and sum(int(value[i:i + 2], 16) for i in (1, 3, 5)) < 200:
+                return value.lower()
+        if "<path" in response.text:
+            return "#1a1a1a"
+    return None
 
 
 def logo_colours(files: list[str]) -> list[str]:

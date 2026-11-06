@@ -5,6 +5,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check, Loader2, Search } from 'lucide-react';
+import { api } from '../lib/api';
 import { cn } from '../lib/cn';
 import type { ProjectSummary } from '../lib/api';
 import {
@@ -40,11 +41,20 @@ const MARKETS = [
 export function CompanySearch({ dark = false }: { dark?: boolean }) {
   const [name, setName] = useState('');
   const [market, setMarket] = useState('');
+  const [horizon, setHorizon] = useState<'immediate' | 'overarching'>('overarching');
+  const [focus, setFocus] = useState('');
+  const [lines, setLines] = useState<string[]>([]);
   const start = useStartProject();
+  /** A company's product lines, offered as a focus (free, no AI). */
+  function lookUpLines() {
+    const company = name.trim();
+    if (company.length < 2) return;
+    void api.rangeLines(company).then((found) => setLines(found.lines)).catch(() => setLines([]));
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     const company = name.trim();
-    if (company) start.mutate({ company, market: market.trim() || null }, { onSuccess: () => setName('') });
+    if (company) start.mutate({ company, market: market.trim() || null, horizon, focus: focus.trim() || null }, { onSuccess: () => setName('') });
   }
   return (
     <form onSubmit={submit} className="flex w-full max-w-[560px] flex-col gap-2">
@@ -58,6 +68,7 @@ export function CompanySearch({ dark = false }: { dark?: boolean }) {
         <input
           value={name}
           onChange={(event) => setName(event.target.value)}
+          onBlur={lookUpLines}
           placeholder="Name a company or a product (e.g. Big Mac)"
           aria-label="Company or product to research"
           maxLength={120}
@@ -99,6 +110,59 @@ export function CompanySearch({ dark = false }: { dark?: boolean }) {
             <option key={m} value={m} />
           ))}
         </datalist>
+      </div>
+      {/* Companies with many lines: market one, or the whole company. */}
+      <div className="flex flex-wrap items-center gap-2 pl-1">
+        <label htmlFor="juno-focus" className={cn('text-[14px]', dark ? 'text-paper-white/80' : 'text-graphite')}>
+          What are we marketing?
+        </label>
+        <input
+          id="juno-focus"
+          list="juno-focuses"
+          value={focus}
+          onChange={(event) => setFocus(event.target.value)}
+          placeholder="The whole company, or type a category"
+          maxLength={80}
+          className={cn(
+            'min-w-0 flex-1 rounded-[10px] border px-3 py-1.5 text-[14px] outline-none',
+            dark
+              ? 'border-paper-white/40 bg-ink-black/30 text-paper-white placeholder:text-paper-white/60'
+              : 'border-ink-black/20 bg-paper-white/85 text-ink-black placeholder:text-smoke',
+          )}
+        />
+        <datalist id="juno-focuses">
+          {lines.map((line) => (
+            <option key={line} value={line} />
+          ))}
+        </datalist>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pl-1" role="group" aria-label="What kind of plan">
+        <span className={cn('text-[14px]', dark ? 'text-paper-white/80' : 'text-graphite')}>What kind of plan?</span>
+        {(
+          [
+            ['immediate', 'Next 90 days, around coming holidays'],
+            ['overarching', 'Overarching, a year or two'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={horizon === id}
+            onClick={() => setHorizon(id)}
+            className={cn(
+              'rounded-full px-3 py-1 text-[13px] ring-1 transition-colors',
+              horizon === id
+                ? dark
+                  ? 'bg-paper-white text-ink-black ring-paper-white'
+                  : 'bg-ink-black text-paper-white ring-ink-black'
+                : dark
+                  ? 'text-paper-white/80 ring-paper-white/40'
+                  : 'bg-paper-white/85 text-graphite ring-ink-black/20',
+            )}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       <p
         className={cn(

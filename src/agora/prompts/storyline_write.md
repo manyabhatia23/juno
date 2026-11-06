@@ -27,7 +27,7 @@ the deck the way a good presenter does:
 - "cards": 2 to 4 short cards (a heading and one sentence each).
 - "table": rows with a label, what, and a "so what" column.
 - "plan": the moves in order, cards tagged "Now", "Next" or "Later", each with
-  what to do and the result to expect.
+  what to do and the result to expect. One slide only.
 - "product": the point is about specific products; list them in "products":
   ["Big Mac", "McFlurry"] by name.
 
@@ -43,7 +43,8 @@ under 30 words. Do not write more cards or rows than the form allows.
 
 Change the form as you go: no two slides in a row may use the same form, and
 no form more than three times. Show each number big only once in the deck, the
-first time it matters; later slides refer to it in words. Keep slides sparse:
+first time it matters; later slides refer to it in words. Use "plan" for one
+slide only, the final plan, and only there tag cards "Now", "Next" or "Later". Keep slides sparse:
 at most three numbers and three cards. Spell out trade shorthand: "same-store
 sales" not "comps", "average order" not "check", "visits" not "traffic counts".
 
@@ -91,7 +92,7 @@ Return one JSON object with 9 to 12 slides:
    "stats": [{"value": "$25.9B", "label": "US systemwide sales, 2025", "source": "ev_abc123", "trend": "up|down|flat|null"}],
    "chart": {"type": "bar", "unit": "%", "data": [{"label": "Q1", "value": 3.9, "source": "ev_abc123"}]},
    "quote": {"text": "...", "who": "...", "source": "ev_abc123"},
-   "cards": [{"heading": "Who buys it", "body": "...", "tag": "Now|Next|Later|Risk|null", "source": "ev_abc123 or null"}],
+   "cards": [{"heading": "Who buys it", "body": "...", "tag": "Now|Next|Later on the plan slide, else Risk or null", "source": "ev_abc123 or null"}],
    "rows": [{"label": "Who", "what": "...", "so_what": "...", "source": "ev_... or null"}],
    "products": ["Big Mac"],
    "callout": {"label": "The catch|So what|The ask", "text": "..."},

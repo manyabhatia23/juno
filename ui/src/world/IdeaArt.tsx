@@ -1,10 +1,9 @@
 // A sketch of the post itself: what the photo would show, drawn in clean modern
 // line art on a soft tint of the brand, with the brand's colours on the things
-// that matter. The drawing follows the idea's own words. A hook told in beats
-// ("Thirty minutes. Check the price first. Then queue.") or across a week
-// ("Packed lunch Monday. Out with the team Thursday.") becomes a storyboard with
-// a frame per beat; otherwise one scene: teammates in kit at a table, a hand
-// holding a burger in the car, a phone showing a deal, a vacuum in a hallway.
+// that matter. The drawing follows the idea's own words. A carousel or reel is
+// told in frames, one picture per beat ("Packed lunch Monday." is a lunchbox);
+// a single post is one scene: teammates at a table, a phone showing a deal, a
+// vacuum in a hallway.
 
 import type { ReactNode } from 'react';
 
@@ -337,44 +336,44 @@ export interface Beat {
   words: string;
 }
 
+function sentencesOf(text: string): string[] {
+  return text.split(/(?<=[.!?])\s+/).map((t) => t.trim()).filter(Boolean);
+}
+
 /** A hook's beats: one per day it names, else one per short sentence. */
 export function beatsOf(hook: string, caption: string): Beat[] {
-  const sentences = (text: string) => text.split(/(?<=[.!?])\s+/).map((t) => t.trim()).filter(Boolean);
-  const days = [...sentences(hook), ...sentences(caption)]
+  const days = [...sentencesOf(hook), ...sentencesOf(caption)]
     .map((words) => ({ words, day: WEEKDAY_RE.exec(words)?.[1] }))
     .filter((row): row is { words: string; day: string } => Boolean(row.day))
     .map((row) => ({ label: row.day.slice(0, 3).toUpperCase(), words: row.words }));
-  if (days.length >= 2) return days.slice(0, 3);
-  const said = sentences(hook);
-  if (said.length >= 2 && said.length <= 3 && said.every((t) => t.split(/\s+/).length <= 7)) {
+  if (days.length >= 2) return days.slice(0, 5);
+  const said = sentencesOf(hook);
+  if (said.length >= 2 && said.length <= 5 && said.every((t) => t.split(/\s+/).length <= 8)) {
     return said.map((words, i) => ({ label: String(i + 1), words }));
   }
   return [];
 }
 
-/** The storyboard: a frame per beat across the top of the picture. */
-function Storyboard({ p, category, text, beats }: SceneProps & { beats: Beat[] }) {
-  const gap = 10;
-  const width = (400 - 28 - gap * (beats.length - 1)) / beats.length;
-  const zoom = beats.length === 2 ? 1.3 : 0.86;
+/** The frames of a carousel or reel; a single post has none. */
+export function framesOf(post: { format?: string | null; hook: string; caption: string; visual: string }): Beat[] {
+  if (post.format !== 'carousel' && post.format !== 'reel') return [];
+  const fromHook = beatsOf(post.hook, post.caption);
+  if (fromHook.length) return fromHook;
+  const shots = sentencesOf(post.visual).filter((t) => t.split(/\s+/).length <= 24).slice(0, 5);
+  return (shots.length >= 2 ? shots : [post.hook, post.caption].filter(Boolean)).map((words, i) => ({ label: String(i + 1), words }));
+}
+
+/** One frame, filling the picture: its label and the thing that beat is about. */
+function FullFrame({ p, category, text, beat }: SceneProps & { beat: Beat }) {
   return (
     <g>
       <rect x="0" y="0" width="400" height="500" fill={p.tint} />
-      {beats.map((beat, i) => {
-        const x = 14 + i * (width + gap);
-        return (
-          <g key={beat.label + beat.words}>
-            <Ink>
-              <rect x={x} y="50" width={width} height="262" rx="14" fill="#fffdf8" />
-            </Ink>
-            <rect x={x + 10} y="60" width={beat.label.length > 1 ? 50 : 30} height="26" rx="13" fill={p.brand} />
-            <text x={x + 10 + (beat.label.length > 1 ? 25 : 15)} y="78" textAnchor="middle" fontSize="15" fontWeight="700" fill={readableOn(p.brand)} fontFamily="inherit">
-              {beat.label}
-            </text>
-            <g transform={`translate(${x + width / 2} 202) scale(${zoom})`}>{frameObject(beat.words, p, category, text)}</g>
-          </g>
-        );
-      })}
+      <rect x="0" y="312" width="400" height="188" fill={soften(p.brand, 0.14)} />
+      <g transform="translate(200 178) scale(2.05)">{frameObject(beat.words, p, category, text)}</g>
+      <rect x={400 - 18 - (beat.label.length > 1 ? 70 : 42)} y="18" width={beat.label.length > 1 ? 70 : 42} height="36" rx="18" fill={p.brand} />
+      <text x={400 - 18 - (beat.label.length > 1 ? 35 : 21)} y="43" textAnchor="middle" fontSize="20" fontWeight="700" fill={readableOn(p.brand)} fontFamily="inherit">
+        {beat.label}
+      </text>
     </g>
   );
 }
@@ -437,12 +436,6 @@ function TeamTable({ p, category, text }: SceneProps) {
       ) : (
         <HeroProduct p={p} category={category} text={text} x={200} y={272} s={0.3} />
       )}
-      {/\b(football|five-a-side|training|match|soccer|kit)\b/i.test(text) ? (
-        <Ink>
-          <circle cx="360" cy="382" r="20" fill="#fffdf8" />
-          <path d="M360 372 l9 7 l-3 11 h-12 l-3 -11 Z" fill={INK} />
-        </Ink>
-      ) : null}
     </g>
   );
 }
@@ -696,21 +689,19 @@ export interface IdeaArtProps {
   second?: string | null;
   className?: string;
   title?: string;
-  /** The post's own words, which decide whether it's told as a storyboard. */
-  hook?: string;
-  caption?: string;
+  /** One frame of a carousel or reel; without it, a single scene. */
+  frame?: Beat | null;
 }
 
 /** A sketch of the post's picture, 4:5, in the brand's colours. */
-export function IdeaArt({ text, category = 'food', brand, second, className, title, hook = '', caption = '' }: IdeaArtProps) {
+export function IdeaArt({ text, category = 'food', brand, second, className, title, frame = null }: IdeaArtProps) {
   const main = brand || '#1d3f6e';
   const p: Plate = { brand: main, second: second || '#e9c46a', tint: soften(main, 0.08) };
   const props: SceneProps = { p, category, text };
-  const beats = beatsOf(hook, caption);
-  const hero = beats.length ? null : sceneFor(text);
+  const hero = frame ? null : sceneFor(text);
   return (
     <svg viewBox="0 0 400 500" className={className} role="img" aria-label={title ?? 'Sketch of the post'} xmlns="http://www.w3.org/2000/svg">
-      {beats.length ? <Storyboard {...props} beats={beats} /> : null}
+      {frame ? <FullFrame {...props} beat={frame} /> : null}
       {hero === 'team' ? <TeamTable {...props} /> : null}
       {hero === 'phone' ? <PhoneDeal {...props} /> : null}
       {hero === 'car' ? <InCar {...props} /> : null}

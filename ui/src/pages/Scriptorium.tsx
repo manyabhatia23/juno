@@ -268,14 +268,13 @@ export default function Scriptorium() {
         ) : null}
       </section>
 
-      {/* Not animated in: a pinned corridor can't sit inside a transformed parent. */}
-      <section data-no-reveal className="flex flex-col gap-6">
+      <section className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
           <Eyebrow>Influencer collabs</Eyebrow>
           <PageTitle as="h2">Creators to work with</PageTitle>
           <p className="max-w-[640px] text-[17px] text-graphite">
-            The kinds of creators worth working with, the top three in each, and a budget split
-            across tiers. Open a creator for the full picture.
+            The three personality types worth working with and who to call in each, plus a budget
+            split across tiers. Click a name for the full picture.
           </p>
         </div>
         <Collabs />
