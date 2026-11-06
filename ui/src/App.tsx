@@ -4,6 +4,7 @@ import { PageShell, Skeleton } from './components/ui';
 import { PrimeBanner } from './components/PrimeBanner';
 import { usePrimeWatcher } from './lib/queries';
 import { BrandTheme } from './world/BrandTheme';
+import { PopChat } from './world/PopChat';
 import { useSmoothScroll } from './world/motion';
 
 // Routes are code-split so each screen loads on demand.
@@ -58,6 +59,7 @@ export default function App() {
       </Routes>
       <PrimeBanner status={primeStatus} />
       <BrandTheme />
+      <PopChat />
     </Suspense>
   );
 }

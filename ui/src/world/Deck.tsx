@@ -2,11 +2,56 @@
 // Slide content and every number come from GET /api/deck (counted in code);
 // this file only lays them out. Arrow keys and the dots move between slides.
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Download, Maximize2 } from 'lucide-react';
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Download, Loader2, Maximize2 } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { useBrand } from '../lib/queries';
+import { useBrandOff } from './BrandTheme';
+import { CoverArt, SlideOrnament } from './DeckArt';
 import { FrameworkSlide } from './DeckFrameworks';
-import { exportUrls, type ChartSpec, type Deck, type DeckSlide } from '../lib/api';
+import { exportUrls, type ChartSpec, type Deck, type DeckSlide, type WebImage } from '../lib/api';
+
+/** Near-black or white, whichever reads better on a colour. */
+function inkOn(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.6 ? '#14171f' : '#ffffff';
+}
+
+/**
+ * The company's colours for the slides only: --brand-fill (its own colour,
+ * for the cover and marks), --color-brand (darkened until text is readable on
+ * white) and --brand-ink (text on the fill). The rest of the app keeps navy.
+ */
+function useDeckColours(): CSSProperties {
+  const brand = useBrand().data;
+  const off = useBrandOff();
+  const fill = off ? null : brand?.accent;
+  const text = off ? null : brand?.accent_text;
+  if (!fill) return {};
+  return {
+    ['--brand-fill' as string]: fill,
+    ['--color-brand' as string]: text ?? fill,
+    ['--brand-ink' as string]: inkOn(fill),
+  };
+}
+
+function Credit({ image, className }: { image: WebImage; className?: string }) {
+  const by = [image.creator, image.license].filter(Boolean).join(' · ');
+  return (
+    <a
+      href={image.source_url}
+      target="_blank"
+      rel="noreferrer"
+      className={cn('block truncate text-[11px] hover:underline', className)}
+      title={image.title || image.source_url}
+    >
+      {by ? `Photo: ${by}` : `Picture: ${new URL(image.source_url).hostname.replace(/^www\./, '')}`}
+    </a>
+  );
+}
 
 // Categorical order for multi-series parts of a whole, validated for colour-vision
 // deficiency on white. Single-series bars use the (brandable) accent instead.
@@ -89,6 +134,23 @@ interface Segment {
   description: string;
   need: string;
   personas: number;
+}
+
+interface Opportunity {
+  route: string;
+  title: string;
+  why: string;
+  risk: string;
+  level: string;
+}
+
+function RiskPill({ level }: { level: string }) {
+  const tone = level.toLowerCase().startsWith('high')
+    ? 'bg-[#f6e3e0] text-[#8a2a1c]'
+    : level.toLowerCase().startsWith('low')
+      ? 'bg-[#e3efe2] text-[#2f5d2b]'
+      : 'bg-[#f5ecd6] text-[#7a5a12]';
+  return <span className={cn('rounded-full px-2.5 py-0.5 text-[11px] font-semibold', tone)}>Risk: {level.toLowerCase()}</span>;
 }
 
 interface Source {
@@ -185,6 +247,105 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
           {slide.caption ? <p className="text-[17px] italic text-smoke">{slide.caption}</p> : null}
         </div>
       );
+    case 'headline':
+      return (
+        <div className="flex h-full flex-col gap-8">
+          <Bullets items={(slide.items ?? []) as string[]} />
+          {slide.callout ? (
+            <p className="mt-auto rounded-[12px] border-l-4 border-[var(--brand-fill,#1d3f6e)] bg-ash-mist px-6 py-5 text-[20px] leading-[1.35] font-semibold text-ink-black md:text-[24px]">
+              {slide.callout}
+            </p>
+          ) : null}
+        </div>
+      );
+    case 'portfolio':
+      return (
+        <div className="flex flex-col gap-4">
+          <ul className="grid grid-cols-2 gap-4 md:grid-cols-3">
+            {(slide.products ?? []).map((p) => (
+              <li key={p.name} className="group flex flex-col overflow-hidden rounded-[12px] bg-ash-mist">
+                <a href={p.source_url} target="_blank" rel="noreferrer" className="block aspect-[4/3] overflow-hidden bg-paper-white">
+                  {p.image ? (
+                    <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
+                  ) : null}
+                </a>
+                <div className="flex flex-col gap-0.5 px-4 py-3">
+                  <span className="text-[16px] font-semibold text-ink-black">{p.name}</span>
+                  {p.description ? <span className="line-clamp-1 text-[13px] text-smoke">{p.description}</span> : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {slide.caption ? (
+            <p className="text-[13px] text-smoke">
+              {slide.caption}{' '}
+              {slide.source_url ? (
+                <a href={slide.source_url} target="_blank" rel="noreferrer" className="underline hover:text-ink-black">
+                  See the record
+                </a>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+      );
+    case 'opportunities': {
+      // Three to a slide, so each card can be read from the back of the room.
+      const items = ((slide.items ?? []) as Opportunity[]).slice(0, 3);
+      return (
+        <ul className="grid grid-cols-1 gap-5 md:grid-cols-3">
+          {items.map((o) => (
+            <li key={o.title} className="flex flex-col gap-2.5 rounded-[12px] border border-ink-black/10 bg-paper-white p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold tracking-[0.06em] text-signal-blue uppercase">{o.route}</span>
+                <RiskPill level={o.level} />
+              </div>
+              <h3 className="text-[21px] leading-[1.25] font-semibold text-ink-black">{o.title}</h3>
+              <p className="text-[15px] leading-[1.5] text-graphite">{o.why}</p>
+              {o.risk ? (
+                <p className="mt-auto border-t border-ink-black/10 pt-2.5 text-[13px] leading-[1.4] text-smoke">
+                  <span className="font-semibold text-ink-black">Watch: </span>
+                  {o.risk}
+                </p>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      );
+    }
+    case 'risks': {
+      const items = (slide.items ?? []) as { kind: string; text: string }[];
+      return (
+        <ul className="flex flex-col divide-y divide-ink-black/10 rounded-[12px] border border-ink-black/10 bg-paper-white">
+          {items.map((r) => (
+            <li key={r.text} className="grid grid-cols-1 gap-1 px-5 py-4 md:grid-cols-[180px_1fr] md:gap-6">
+              <span className="text-[12px] font-semibold tracking-[0.05em] text-signal-blue uppercase">{r.kind}</span>
+              <span className="text-[17px] leading-[1.4] text-ink-black">{r.text}</span>
+            </li>
+          ))}
+        </ul>
+      );
+    }
+    case 'moves': {
+      const items = (slide.items ?? []) as { title: string; detail: string }[];
+      return (
+        <ol className="flex flex-col gap-4">
+          {items.map((m, i) => (
+            <li key={m.title} className="grid grid-cols-[52px_1fr] items-start gap-4">
+              <span
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[16px] font-semibold tabular-nums"
+                style={{ background: 'var(--brand-fill, #1d3f6e)', color: 'var(--brand-ink, #fff)' }}
+              >
+                {i + 1}
+              </span>
+              <span className="flex flex-col gap-0.5">
+                <span className="text-[19px] leading-[1.3] font-semibold text-ink-black">{m.title}</span>
+                {m.detail ? <span className="text-[15px] leading-[1.45] text-graphite">{m.detail}</span> : null}
+              </span>
+            </li>
+          ))}
+        </ol>
+      );
+    }
     case 'sources': {
       const items = (slide.items ?? []) as Source[];
       return (
@@ -212,27 +373,47 @@ function SlideBody({ slide }: { slide: DeckSlide }): ReactNode {
 }
 
 function TitleSlide({ slide }: { slide: DeckSlide }) {
+  const image = slide.image ?? null;
   return (
-    <div className="relative flex h-full flex-col justify-between bg-signal-blue p-8 text-white md:p-14">
-      {/* The company's own colour, read from its website, marks the cover. */}
-      <span
-        className="absolute top-0 left-0 h-full w-2"
-        style={{ background: 'rgba(255,255,255,0.25)' }}
-        aria-hidden="true"
-      />
-      <span className="text-[12px] font-medium tracking-[0.06em] text-paper-white/60 uppercase">Market research · prepared by Athena</span>
-      <div className="flex flex-col gap-3">
-        <h2 className="font-display text-[48px] leading-none text-paper-white md:text-[76px]">{slide.title}</h2>
-        <p className="text-[22px] italic text-paper-white/70">{slide.subtitle}</p>
+    <div
+      className="relative grid h-full grid-cols-1 overflow-hidden md:grid-cols-[1.25fr_1fr]"
+      style={{ background: 'var(--brand-fill, #f3ede0)', color: 'var(--brand-ink, #0f1d33)' }}
+    >
+      <CoverArt className="pointer-events-none absolute -bottom-[30%] -left-[12%] w-[70%] opacity-[0.18]" />
+      <div className="relative flex flex-col justify-between gap-8 p-8 md:p-14">
+        <div className="flex items-center gap-3">
+          {slide.logo ? (
+            <span className="flex h-12 items-center rounded-[10px] bg-white/95 px-3 py-2 shadow-hairline">
+              <img src={slide.logo} alt="" className="h-8 w-auto max-w-[140px] object-contain" />
+            </span>
+          ) : null}
+          <span className="text-[12px] font-medium tracking-[0.08em] uppercase opacity-70">Market research · prepared by Athena</span>
+        </div>
+        <div className="flex flex-col gap-3">
+          <h2 className="font-display text-[48px] leading-[0.95] md:text-[80px]">{slide.title}</h2>
+          <p className="text-[20px] opacity-80 md:text-[22px]">{slide.subtitle}</p>
+        </div>
+        <div className="flex flex-wrap gap-10">
+          {(slide.facts ?? []).map((f) => (
+            <div key={f.label} className="flex flex-col">
+              <span className="text-[40px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{f.value}</span>
+              <span className="mt-1 text-[13px] opacity-70">{f.label}</span>
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="flex flex-wrap gap-10">
-        {(slide.facts ?? []).map((f) => (
-          <div key={f.label} className="flex flex-col">
-            <span className="text-[40px] leading-none font-semibold tracking-[-0.02em] text-paper-white tabular-nums">{f.value}</span>
-            <span className="mt-1 text-[13px] text-paper-white/60">{f.label}</span>
-          </div>
-        ))}
-      </div>
+      {image ? (
+        <figure className="relative hidden min-h-0 flex-col md:flex">
+          <img src={image.url} alt={image.title ?? ''} className="h-full w-full object-cover" />
+          <figcaption className="absolute right-0 bottom-0 left-0 bg-gradient-to-t from-black/70 to-transparent px-4 pt-8 pb-2 text-white/85">
+            <Credit image={image} />
+          </figcaption>
+        </figure>
+      ) : (
+        <div className="relative hidden items-center justify-center md:flex">
+          <CoverArt className="w-[85%] opacity-40" />
+        </div>
+      )}
     </div>
   );
 }
@@ -240,21 +421,29 @@ function TitleSlide({ slide }: { slide: DeckSlide }) {
 function Slide({ slide, company, total }: { slide: DeckSlide; company: string; total: number }) {
   if (slide.kind === 'title') return <TitleSlide slide={slide} />;
   return (
-    <div className="flex h-full flex-col gap-5 overflow-y-auto bg-paper-white p-6 md:p-12">
-      <div className="flex items-baseline justify-between gap-4">
-        <span className="text-[12px] font-medium tracking-[0.04em] text-smoke uppercase">{company}</span>
+    <div className="relative flex h-full flex-col gap-5 overflow-y-auto bg-paper-white p-6 md:p-12">
+      {/* The company's colour runs down the edge; its line art sits in the corner. */}
+      <span className="absolute top-0 left-0 h-full w-1.5" style={{ background: 'var(--brand-fill, #1d3f6e)' }} aria-hidden="true" />
+      <SlideOrnament
+        kind={slide.kind}
+        className="pointer-events-none absolute -top-2 -right-2 w-[220px] text-signal-blue opacity-[0.22] md:w-[280px]"
+      />
+      <div className="relative flex items-baseline justify-between gap-4 pr-[200px]">
+        <span className="text-[12px] font-medium tracking-[0.06em] text-signal-blue uppercase">{company}</span>
+      </div>
+      <h2 className="relative max-w-[78%] font-display text-[30px] leading-[1.15] text-ink-black md:text-[40px]">
+        {slide.title}
+      </h2>
+      <div className="relative h-[3px] w-12 rounded-full" style={{ background: 'var(--brand-fill, #1d3f6e)' }} aria-hidden="true" />
+      <div className="relative flex-1">
+        <SlideBody slide={slide} />
+      </div>
+      <div className="relative flex items-end justify-between gap-4">
+        {slide.note ? <p className="text-[14px] italic text-smoke">{slide.note}</p> : <span />}
         <span className="text-[13px] text-smoke tabular-nums">
           {slide.number} / {total}
         </span>
       </div>
-      <h2 className="font-display text-[30px] leading-[1.15] text-ink-black md:text-[38px]">
-        {slide.title}
-      </h2>
-      <div className="gilt-rule w-10" aria-hidden="true" />
-      <div className="flex-1">
-        <SlideBody slide={slide} />
-      </div>
-      {slide.note ? <p className="text-[14px] italic text-smoke">{slide.note}</p> : null}
     </div>
   );
 }
@@ -276,6 +465,7 @@ export function DeckViewer({ deck }: { deck: Deck }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [go, index]);
 
+  const colours = useDeckColours();
   const slide = deck.slides[index];
   if (!slide) return null;
   return (
@@ -315,7 +505,12 @@ export function DeckViewer({ deck }: { deck: Deck }) {
         </div>
       </div>
 
-      <div id="deck-stage" className="force-light brand-scope relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
+      {deck.visuals_ready === false ? (
+        <p className="inline-flex items-center gap-2 text-[13px] text-smoke">
+          <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Athena is finding pictures of the products and stores…
+        </p>
+      ) : null}
+      <div id="deck-stage" style={colours} className="force-light brand-scope relative overflow-hidden rounded-[16px] bg-paper-white shadow-glow">
         <div key={slide.number} className="room-enter aspect-auto md:aspect-video">
           <Slide slide={slide} company={deck.company ?? ''} total={total} />
         </div>

@@ -37,5 +37,9 @@ Return one JSON object: {"concepts": [ ... {{n}} objects ... ]}, each with:
 - "visual": the visual direction in 1 to 2 sentences (what we see, the mood)
 - "format": exactly one of "reel", "carousel", "static"
 - "phrase_ids": the language-bank ids reused verbatim, or []
+- "hashtags": 3 to 6 hashtags for the post, without the # sign
+- "image_query": 2 to 4 plain, concrete words to find the photo in a stock
+  photo library (things you can see, e.g. "friends sharing fries", not moods or
+  formats)
 
 Return JSON only, with no extra text or fences.

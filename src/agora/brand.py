@@ -357,3 +357,49 @@ def fetch_brand(sites: list[str]) -> dict[str, Any]:
                     break
         return extract_brand(html, page.url, sheets)
     raise BrandFetchError("; ".join(errors) or "no website to read")
+
+
+def ink_on(hex_colour: str) -> str:
+    """Near-black or white, whichever reads better on ``hex_colour``."""
+    rgb = _parse_color(hex_colour) or (0, 0, 0)
+    r, g, b = (c / 255 for c in rgb)
+    return "#14171f" if (0.299 * r + 0.587 * g + 0.114 * b) > 0.6 else "#ffffff"
+
+
+def icon_brand(domain: str) -> dict[str, Any]:
+    """The accent colour of a site's icon, for sites that block being read.
+
+    Uses Google's public favicon service, so the company's own server is never
+    contacted. Raises :class:`BrandFetchError` when no brand colour is found.
+    """
+    from io import BytesIO
+
+    from PIL import Image
+
+    host = (urlparse(domain).hostname or domain).removeprefix("www.")
+    url = f"https://www.google.com/s2/favicons?domain={host}&sz=128"
+    try:
+        response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=_TIMEOUT)
+        response.raise_for_status()
+        image = Image.open(BytesIO(response.content)).convert("RGBA")
+    except (requests.RequestException, OSError) as error:
+        raise BrandFetchError(f"no icon for {host}") from error
+    counts: Counter[tuple[int, int, int]] = Counter()
+    for r, g, b, a in image.getdata():
+        if a > 200 and _is_brand_colour((r, g, b)):
+            counts[(r // 8 * 8, g // 8 * 8, b // 8 * 8)] += 1
+    if not counts:
+        raise BrandFetchError(f"the icon for {host} has no brand colour")
+    accent = _hex(*counts.most_common(1)[0][0])
+    return {
+        "website": f"https://{host}/",
+        "name": None,
+        "accent": accent,
+        "accent_text": readable_on_white(accent),
+        "fonts": [],
+        "google_fonts": [],
+        "font_match": None,
+        "logo": url,
+        "image": None,
+        "from_icon": True,
+    }

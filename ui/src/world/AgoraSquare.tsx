@@ -1,21 +1,25 @@
 // The Agora as a place: a warm, sunlit public square where the personas spend
 // time like real people do, in small groups: two chatting on the steps, two
 // on a bench, one on the fountain's edge, one leaning by the tree. Each is an
-// illustrated person whose look, props and habits come from their profile
-// (a dispatcher with his diet cola, a student with her textbook). Hover to
-// hear a thought; click to open their card and talk to them or call them.
+// illustrated person whose look comes from their profile, and who has their
+// own things with them: the five-a-side player's football, the podcast
+// listener's headphones, the dog owner's dog, and the company's product (a
+// burger box, a can, a coffee). Companions talk to each other in lines built
+// from their profiles. Click someone to walk over: the view moves in to their
+// table, and a panel offers a chat, a call, or a conversation with the table.
 // Active personas take the front groups; drafts sit further back, faded;
-// rejected personas are not in the square.
+// rejected and retired personas are not in the square.
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MessageCircle, Phone, Users, X } from 'lucide-react';
-import { CalibrationBadges } from '../components/ui';
+import { ArrowLeft, MessageCircle, Phone, Users } from 'lucide-react';
 import { cn } from '../lib/cn';
 import type { Persona, PersonaSummary } from '../lib/api';
-import { usePersona } from '../lib/queries';
-import { HumanSeated, HumanStanding, humanLookFor, type SeatPose } from './humanFigure';
+import { usePersona, useStatus } from '../lib/queries';
+import { HumanSeated, HumanStanding, humanLookFor, type HumanLook, type SeatPose } from './humanFigure';
 import { hash } from './personaLook';
+import { categoryOf, type Category } from './personaItems';
+import { exchange, type Line } from './agoraChatter';
 import { GroupConversation } from './GroupConversation';
 import { PersonaPortrait } from './PersonaPortrait';
 
@@ -186,7 +190,7 @@ function voiceOf(persona: Persona | undefined, summary: PersonaSummary, max = 11
 }
 
 function poseFor(id: string, prop: string): SeatPose {
-  if (prop === 'laptop' || prop === 'book') return 'together';
+  if (['laptop', 'book', 'football', 'burger', 'controller'].includes(prop)) return 'together';
   return (['crossed', 'lean', 'together', 'crossed'] as SeatPose[])[hash(id) % 4];
 }
 
@@ -210,34 +214,73 @@ const STYLE = `
 .ag-person:hover .ag-lift, .ag-person:focus-visible .ag-lift { transform: translateY(-3px); }
 .ag-halo { opacity: 0; transition: opacity 200ms ease; }
 .ag-person:hover .ag-halo, .ag-person:focus-visible .ag-halo, .ag-person[aria-pressed='true'] .ag-halo { opacity: 1; }
+.ag-stage { transform-origin: 0 0; }
+.ag-pin { transition: left 650ms cubic-bezier(.22,.8,.24,1), top 650ms cubic-bezier(.22,.8,.24,1), opacity 200ms ease; }
 @media (prefers-reduced-motion: no-preference) {
+  .ag-stage { transition: transform 650ms cubic-bezier(.22,.8,.24,1); }
   .ag-bubble { animation: ag-pop 260ms ease-out both; }
 }
-@keyframes ag-pop { from { opacity: 0; transform: translate(-50%, -94%) scale(0.96); } to { opacity: 1; transform: translate(-50%, -100%); } }
+@keyframes ag-pop { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
 `;
+
+/** Where the camera is: zoom ``z`` and offset (fractions of the frame). */
+interface View {
+  z: number;
+  tx: number;
+  ty: number;
+}
+
+const WIDE: View = { z: 1, tx: 0, ty: 0 };
+
+/** A point in scene units, as a percentage of the frame under ``view``. */
+function onScreen(view: View, x: number, y: number, minTop = 0): { left: string; top: string } {
+  const top = `${((y / H) * view.z + view.ty) * 100}%`;
+  return { left: `${((x / W) * view.z + view.tx) * 100}%`, top: minTop ? `max(${top}, ${minTop}px)` : top };
+}
+
+function hipOf(spot: Spot): number {
+  return spot.kind === 'stand' ? spot.y - 84 * spot.scale : spot.y;
+}
+
+function headTop(spot: Spot): number {
+  return hipOf(spot) - 104 * spot.scale;
+}
+
+/** The people sharing a table with ``placed`` (their partner), in seat order. */
+function tableOf(placed: Placed, seated: Placed[]): Placed[] {
+  const partner = placed.spot.partner !== undefined ? seated.find((p) => p.spot === SPOTS[placed.spot.partner!]) : undefined;
+  return partner ? [placed, partner].sort((a, b) => a.spot.x - b.spot.x) : [placed];
+}
+
+/** Move in on a table, leaving the right third of the frame for the panel. */
+function viewFor(table: Placed[]): View {
+  const z = table.length > 1 ? 1.75 : 1.85;
+  const cx = table.reduce((sum, p) => sum + p.spot.x + (p.spot.kind === 'stand' ? 0 : (p.spot.turn < 0 ? -14 : 14) * p.spot.scale), 0) / table.length;
+  const cy = table.reduce((sum, p) => sum + hipOf(p.spot) - 30 * p.spot.scale, 0) / table.length;
+  const clamp = (v: number) => Math.min(0, Math.max(1 - z, v));
+  return { z, tx: clamp(0.33 - (cx / W) * z), ty: clamp(0.55 - (cy / H) * z) };
+}
 
 function Person({
   placed,
+  category,
   selected,
   motion,
   onOpen,
   onHover,
 }: {
   placed: Placed;
+  category: Category;
   selected: boolean;
   motion: boolean;
   onOpen: () => void;
   onHover: (on: boolean) => void;
 }) {
   const { persona, spot, index } = placed;
-  const detail = usePersona(persona.id).data;
-  const look = useMemo(
-    () => humanLookFor({ ...persona, profile: detail?.profile as Record<string, unknown> | undefined }),
-    [persona, detail],
-  );
+  const look = useLook(persona, category);
   const label = [persona.name, persona.age ? String(persona.age) : null, persona.occupation].filter(Boolean).join(', ');
   const standing = spot.kind === 'stand';
-  const hipY = standing ? spot.y - 84 * spot.scale : spot.y;
+  const hipY = hipOf(spot);
   const begin = (hash(persona.id) % 70) / 10 + index * 0.9;
   function onKey(event: ReactKeyboardEvent) {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -251,7 +294,7 @@ function Person({
       className="ag-person"
       role="button"
       tabIndex={0}
-      aria-label={`${label}. Open to talk${persona.status === 'active' ? ' or call' : ''}.`}
+      aria-label={`${label}${look.interests.length ? `, into ${look.interests.join(' and ')}` : ''}. Open to talk${persona.status === 'active' ? ' or call' : ''}.`}
       aria-pressed={selected}
       onClick={onOpen}
       onKeyDown={onKey}
@@ -262,7 +305,7 @@ function Person({
       opacity={persona.status === 'draft' ? 0.6 : 1}
     >
       <ellipse className="ag-halo" cx={standing ? 0 : (spot.turn < 0 ? -12 : 12)} cy={standing ? 86 : 53} rx={standing ? 26 : 38} ry="6" fill="none" stroke="var(--color-signal-blue)" strokeWidth="1.8" />
-      <rect x={standing ? -26 : spot.turn < 0 ? -48 : -28} y="-104" width={standing ? 52 : 76} height={standing ? 194 : 162} fill="transparent" />
+      <rect x={standing ? -34 : spot.turn < 0 ? -56 : -36} y="-106" width={standing ? 68 : 92} height={standing ? 196 : 164} fill="transparent" />
       <g className="ag-lift">
         {standing ? (
           <HumanStanding look={look} turn={spot.turn} motion={motion} begin={begin} />
@@ -274,19 +317,43 @@ function Person({
   );
 }
 
-function headTop(spot: Spot): number {
-  const hip = spot.kind === 'stand' ? spot.y - 84 * spot.scale : spot.y;
-  return hip - 104 * spot.scale;
+function useLook(persona: PersonaSummary, category: Category): HumanLook {
+  const detail = usePersona(persona.id).data;
+  return useMemo(
+    () => humanLookFor({ ...persona, profile: detail?.profile as Record<string, unknown> | undefined, category }),
+    [persona, detail, category],
+  );
+}
+
+/** What someone is into, as a short tag under their feet. */
+function tagOf(look: HumanLook, persona: PersonaSummary): string {
+  const first = persona.name.split(' ')[0];
+  const into = look.interests[0];
+  if (into) return `${first} · ${into}`;
+  return persona.occupation ? `${first} · ${short(persona.occupation, 22).toLowerCase()}` : first;
+}
+
+function NameTag({ placed, category, view }: { placed: Placed; category: Category; view: View }) {
+  const look = useLook(placed.persona, category);
+  const pos = onScreen(view, placed.spot.x, headTop(placed.spot) - 3);
+  return (
+    <span
+      className="ag-pin pointer-events-none absolute z-[5] -translate-x-1/2 -translate-y-full rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[#1c2a3f] shadow-[0_2px_6px_rgba(0,0,0,0.1)] ring-1 ring-black/10"
+      style={pos}
+    >
+      {tagOf(look, placed.persona)}
+    </span>
+  );
 }
 
 /** Hover: a thought in their own words, and who they are. */
-function Thought({ placed }: { placed: Placed }) {
+function Thought({ placed, view }: { placed: Placed; view: View }) {
   const { persona, spot } = placed;
   const detail = usePersona(persona.id).data;
   return (
     <div
-      className="ag-bubble pointer-events-none absolute z-10 w-[250px] rounded-[14px] bg-white px-3.5 py-2.5 text-left shadow-[0_8px_24px_rgba(30,30,30,0.16)] ring-1 ring-black/10"
-      style={{ left: `${(spot.x / W) * 100}%`, top: `${(headTop(spot) / H) * 100}%`, transform: 'translate(-50%, -100%)' }}
+      className="ag-bubble pointer-events-none absolute z-10 w-[250px] -translate-x-1/2 -translate-y-full rounded-[14px] bg-white px-3.5 py-2.5 text-left shadow-[0_8px_24px_rgba(30,30,30,0.16)] ring-1 ring-black/10"
+      style={onScreen(view, spot.x, headTop(spot) - 16, 96)}
     >
       <p className="text-[13px] italic leading-[1.4] text-[#1c2a3f]">“{voiceOf(detail, persona, 120)}”</p>
       <p className="mt-1.5 text-[11.5px] font-medium text-[#5e6878]">
@@ -296,22 +363,20 @@ function Thought({ placed }: { placed: Placed }) {
   );
 }
 
-/** A short line said aloud, for the little exchanges between companions. */
-function Said({ placed, text }: { placed: Placed; text: string }) {
+/** A line said aloud to a companion. */
+function Said({ placed, text, view }: { placed: Placed; text: string; view: View }) {
   const { spot } = placed;
   const right = spot.turn < 0;
+  const pos = onScreen(view, spot.x + (right ? -10 : 10), headTop(spot) - 16, 64);
   return (
     <div
+      key={text}
       className={cn(
-        'ag-bubble pointer-events-none absolute z-10 max-w-[210px] rounded-[14px] bg-white px-3 py-1.5 text-[12px] leading-[1.35] text-[#1c2a3f]',
+        'ag-bubble ag-pin pointer-events-none absolute z-10 max-w-[230px] -translate-y-full rounded-[14px] bg-white px-3 py-1.5 text-[12.5px] leading-[1.35] text-[#1c2a3f]',
         'shadow-[0_4px_14px_rgba(0,0,0,0.12)] ring-1 ring-black/10',
-        right ? 'rounded-br-[4px]' : 'rounded-bl-[4px]',
+        right ? '-translate-x-full rounded-br-[4px]' : 'rounded-bl-[4px]',
       )}
-      style={{
-        left: `${((spot.x + (right ? -14 : 14)) / W) * 100}%`,
-        top: `${((headTop(spot) + 12) / H) * 100}%`,
-        transform: `translate(${right ? '-100%' : '0'}, -100%)`,
-      }}
+      style={pos}
     >
       {text}
     </div>
@@ -334,194 +399,233 @@ function Chips({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-function Card({ placed, onClose, onGroup }: { placed: Placed; onClose: () => void; onGroup: () => void }) {
+/** The panel beside a table: who's here, the chosen person, and ways to talk. */
+function TablePanel({
+  placed,
+  table,
+  category,
+  onPick,
+  onClose,
+  onGroup,
+}: {
+  placed: Placed;
+  table: Placed[];
+  category: Category;
+  onPick: (id: string) => void;
+  onClose: () => void;
+  onGroup: (ids: string[]) => void;
+}) {
   const navigate = useNavigate();
-  const { persona, spot } = placed;
+  const { persona } = placed;
   const detail = usePersona(persona.id).data;
+  const look = useLook(persona, category);
   const profile = (detail?.profile ?? {}) as Record<string, unknown>;
+  const prefs = (profile.preferences ?? {}) as Record<string, unknown>;
+  const loves = list(prefs.likes).slice(0, 3).map((g) => short(g, 40));
   const cares = list(profile.goals).slice(0, 2).map((g) => short(g, 44));
   const frustrated = list(profile.pains).slice(0, 2).map((p) => short(p, 44));
   const online = list(profile.media_diet).slice(0, 3).map((m) => short(m, 28));
-  const onRight = spot.x < W * 0.55;
-  const left = ((spot.x + (onRight ? 44 : -44)) / W) * 100;
   const active = persona.status === 'active';
+  const together = table.filter((p) => p.persona.status === 'active');
   return (
     <div
       role="dialog"
-      aria-label={persona.name}
+      aria-label={`${persona.name}'s table`}
       data-agora-card
-      className={cn(
-        'absolute top-1/2 z-20 max-h-[96%] w-[330px] -translate-y-1/2 overflow-y-auto rounded-[16px] bg-paper-white p-4 shadow-[0_16px_40px_rgba(0,0,0,0.2)] ring-1 ring-black/10',
-        !onRight && '-translate-x-full',
-      )}
-      style={{ left: `${left}%` }}
+      className="ag-bubble absolute top-3 right-3 bottom-3 z-20 flex w-[340px] flex-col overflow-y-auto rounded-[16px] bg-paper-white p-4 shadow-[0_16px_40px_rgba(0,0,0,0.2)] ring-1 ring-black/10"
     >
       <button
         type="button"
         onClick={onClose}
-        aria-label="Close"
-        className="absolute top-2.5 right-2.5 rounded-md p-1 text-smoke hover:bg-black/5 hover:text-ink-black"
+        className="inline-flex w-fit items-center gap-1 text-[12.5px] font-medium text-smoke hover:text-ink-black"
       >
-        <X size={15} />
+        <ArrowLeft size={13} aria-hidden="true" /> Back to the square
       </button>
-      <div className="flex items-center gap-3 pr-6">
-        <PersonaPortrait persona={{ ...persona, profile: detail?.profile as Record<string, unknown> | undefined }} size={56} />
+      {table.length > 1 ? (
+        <div className="mt-3 flex items-center gap-2">
+          <span className="text-[11px] font-medium tracking-[0.04em] text-smoke uppercase">At this table</span>
+          {table.map((p) => (
+            <button
+              key={p.persona.id}
+              type="button"
+              onClick={() => onPick(p.persona.id)}
+              aria-pressed={p.persona.id === persona.id}
+              className={cn(
+                'flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-0.5 text-[12.5px] ring-1',
+                p.persona.id === persona.id ? 'bg-ink-black text-paper-white ring-ink-black' : 'text-graphite ring-black/15 hover:ring-black/30',
+              )}
+            >
+              <PersonaPortrait persona={p.persona} size={22} />
+              {p.persona.name.split(' ')[0]}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="mt-3 flex items-center gap-3">
+        <PersonaPortrait persona={{ ...persona, profile: detail?.profile as Record<string, unknown> | undefined }} size={60} />
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[17px] font-semibold text-ink-black">{persona.name}</span>
           <span className="text-[13px] text-smoke">{[persona.age, persona.occupation].filter(Boolean).join(' · ')}</span>
-        </div>
-      </div>
-      {persona.segment_name ? (
-        <span className="mt-2 inline-block rounded-md bg-signal-blue/10 px-2 py-0.5 text-[12px] text-signal-blue">{persona.segment_name}</span>
-      ) : null}
-      <p className="mt-3 text-[14.5px] italic leading-[1.45] text-graphite">“{voiceOf(detail, persona, 200)}”</p>
-      <div className="mt-3 flex flex-col gap-2">
-        <span className="text-[12px] font-medium tracking-[0.03em] text-smoke uppercase">Talk one-to-one</span>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => navigate(`/personas/${persona.id}`)}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-ink-black px-3 py-2 text-[14px] font-medium text-paper-white hover:opacity-90"
-          >
-            <MessageCircle size={15} aria-hidden="true" /> Chat
-          </button>
-          {active ? (
-            <button
-              type="button"
-              onClick={() => navigate(`/personas/${persona.id}?call=1`)}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-paper-white px-3 py-2 text-[14px] font-medium text-ink-black ring-1 ring-black/15 hover:ring-black/30"
-            >
-              <Phone size={15} aria-hidden="true" /> Call
-            </button>
+          {look.interests.length ? (
+            <span className="text-[12.5px] text-graphite">Into {look.interests.join(', ')}</span>
           ) : null}
         </div>
+      </div>
+      <p className="mt-3 text-[14.5px] italic leading-[1.45] text-graphite">“{voiceOf(detail, persona, 200)}”</p>
+      <div className="mt-3 flex gap-2">
+        <button
+          type="button"
+          onClick={() => navigate(`/personas/${persona.id}`)}
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-ink-black px-3 py-2 text-[14px] font-medium text-paper-white hover:opacity-90"
+        >
+          <MessageCircle size={15} aria-hidden="true" /> Chat
+        </button>
         {active ? (
-          <>
-            <span className="mt-1 text-[12px] font-medium tracking-[0.03em] text-smoke uppercase">Or with others</span>
-            <button
-              type="button"
-              onClick={onGroup}
-              className="inline-flex items-center justify-center gap-1.5 rounded-[9px] bg-signal-blue/10 px-3 py-2 text-[14px] font-medium text-signal-blue hover:bg-signal-blue/15"
-            >
-              <Users size={15} aria-hidden="true" /> Start a group conversation
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => navigate(`/personas/${persona.id}?call=1`)}
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-paper-white px-3 py-2 text-[14px] font-medium text-ink-black ring-1 ring-black/15 hover:ring-black/30"
+          >
+            <Phone size={15} aria-hidden="true" /> Call
+          </button>
         ) : null}
       </div>
+      {active ? (
+        <button
+          type="button"
+          onClick={() => onGroup(together.length > 1 ? together.map((p) => p.persona.id) : [persona.id])}
+          className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-[9px] bg-signal-blue/10 px-3 py-2 text-[14px] font-medium text-signal-blue hover:bg-signal-blue/15"
+        >
+          <Users size={15} aria-hidden="true" />
+          {together.length > 1 ? `Join ${together.map((p) => p.persona.name.split(' ')[0]).join(' and ')}` : 'Start a group conversation'}
+        </button>
+      ) : (
+        <p className="mt-2 text-[12px] text-smoke">Still a draft: not yet checked, so calls and group talks are off.</p>
+      )}
+      <Chips title="Loves" items={loves} />
       <Chips title="Cares about" items={cares} />
       <Chips title="Frustrated by" items={frustrated} />
       <Chips title="Spends time on" items={online} />
-      {persona.calibration ? (
-        <div className="mt-3">
-          <CalibrationBadges calibration={persona.calibration} />
-        </div>
-      ) : null}
-      {!active ? <p className="mt-2 text-[12px] text-smoke">Still a draft: not yet calibrated.</p> : null}
     </div>
   );
 }
 
-// Now and then two companions trade a line or two, in their own words.
-function useExchange(seated: Placed[], paused: boolean): { by: string; text: string } | null {
-  const [said, setSaid] = useState<{ by: string; text: string } | null>(null);
+/** Pairs of companions talk in turn; anyone alone talks to the nearest free person. */
+function useConversations(seated: Placed[], profiles: Record<string, Record<string, unknown> | undefined>, paused: boolean, focusIds: string[]): Line | null {
+  const [line, setLine] = useState<Line | null>(null);
   const pairs = useMemo(() => {
-    const byIndex = new Map(seated.map((p) => [SPOTS.indexOf(p.spot), p]));
+    const active = seated.filter((p) => p.persona.status === 'active');
     const out: Array<[Placed, Placed]> = [];
-    seated.forEach((p) => {
-      const partner = p.spot.partner !== undefined ? byIndex.get(p.spot.partner) : undefined;
-      if (partner && SPOTS.indexOf(p.spot) < p.spot.partner! && p.persona.status === 'active') out.push([p, partner]);
-    });
+    const used = new Set<string>();
+    for (const p of active) {
+      if (used.has(p.persona.id)) continue;
+      const partner = p.spot.partner !== undefined ? active.find((q) => q.spot === SPOTS[p.spot.partner!]) : undefined;
+      const mate = partner && !used.has(partner.persona.id) ? partner : active.find((q) => q !== p && !used.has(q.persona.id));
+      if (!mate) continue;
+      used.add(p.persona.id);
+      used.add(mate.persona.id);
+      out.push([p, mate]);
+    }
     return out;
   }, [seated]);
-  const singles = useMemo(() => seated.filter((p) => p.persona.status === 'active'), [seated]);
-  const lines = useRef(new Map<string, string>());
-  const key = seated.map((p) => p.persona.id).join(',');
+  const focusKey = focusIds.join(',');
+  const ready = Object.keys(profiles).length;
 
   useEffect(() => {
-    if (paused || !singles.length) {
-      setSaid(null);
+    if (paused || !pairs.length) {
+      setLine(null);
+      return undefined;
+    }
+    // Zoomed in on a table: only that table talks.
+    const talking = focusIds.length
+      ? pairs.filter(([a, b]) => focusIds.includes(a.persona.id) || focusIds.includes(b.persona.id))
+      : pairs;
+    if (!talking.length) {
+      setLine(null);
       return undefined;
     }
     let round = 0;
+    let cancelled = false;
     const timers: number[] = [];
-    const speak = (who: Placed) => setSaid({ by: who.persona.id, text: lines.current.get(who.persona.id) ?? '…' });
-    const run = () => {
-      if (pairs.length) {
-        const [a, b] = pairs[round % pairs.length];
-        speak(a);
-        timers.push(window.setTimeout(() => speak(b), 3200));
-        timers.push(window.setTimeout(() => setSaid(null), 6400));
-      } else {
-        speak(singles[round % singles.length]);
-        timers.push(window.setTimeout(() => setSaid(null), 3600));
-      }
+    const play = () => {
+      if (cancelled) return;
+      const [a, b] = talking[round % talking.length];
+      const script = exchange(
+        { id: a.persona.id, profile: profiles[a.persona.id] },
+        { id: b.persona.id, profile: profiles[b.persona.id] },
+        Math.floor(round / talking.length),
+      );
       round += 1;
+      script.forEach((said, i) => timers.push(window.setTimeout(() => !cancelled && setLine(said), i * 3300)));
+      timers.push(window.setTimeout(() => !cancelled && setLine(null), script.length * 3300));
+      timers.push(window.setTimeout(play, script.length * 3300 + 2600));
     };
-    timers.push(window.setTimeout(run, 1400));
-    const every = window.setInterval(run, 9000);
+    timers.push(window.setTimeout(play, 1200));
     return () => {
+      cancelled = true;
       timers.forEach((t) => window.clearTimeout(t));
-      window.clearInterval(every);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, paused, pairs.length]);
+  }, [pairs, paused, focusKey, ready]);
 
-  return said ? { ...said, text: said.text } : null;
+  return line;
 }
 
-/** Registers what each person would say, once their profile has loaded. */
-function LineSource({ placed, onLine }: { placed: Placed; onLine: (id: string, text: string) => void }) {
-  const detail = usePersona(placed.persona.id).data;
-  const text = voiceOf(detail, placed.persona, 78);
-  useEffect(() => onLine(placed.persona.id, text), [placed.persona.id, text, onLine]);
+/** Registers each person's profile once it has loaded. */
+function ProfileSource({ id, onProfile }: { id: string; onProfile: (id: string, profile: Record<string, unknown>) => void }) {
+  const detail = usePersona(id).data;
+  useEffect(() => {
+    if (detail?.profile) onProfile(id, detail.profile as Record<string, unknown>);
+  }, [id, detail, onProfile]);
   return null;
 }
 
 /** The illustrated square of personas, above the full list. */
 export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
   const seated = useMemo(() => placeAll(personas.filter((p) => p.status === 'active' || p.status === 'draft')), [personas]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
-  const reduced = useReducedMotion();
-  const [lines, setLines] = useState<Record<string, string>>({});
-  const onLine = useMemo(
-    () => (id: string, text: string) => setLines((prev) => (prev[id] === text ? prev : { ...prev, [id]: text })),
+  const company = useStatus().data?.company;
+  const [profiles, setProfiles] = useState<Record<string, Record<string, unknown> | undefined>>({});
+  const onProfile = useMemo(
+    () => (id: string, profile: Record<string, unknown>) => setProfiles((prev) => (prev[id] === profile ? prev : { ...prev, [id]: profile })),
     [],
   );
+  const category = useMemo(() => {
+    const context = seated
+      .map((p) => [p.persona.segment_name, JSON.stringify(profiles[p.persona.id]?.behavior ?? ''), JSON.stringify(profiles[p.persona.id]?.context ?? '')].join(' '))
+      .join(' ');
+    return categoryOf(company, context);
+  }, [company, seated, profiles]);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  const reduced = useReducedMotion();
   const [group, setGroup] = useState<string[] | null>(null);
-  const exchange = useExchange(seated, Boolean(open || hover || group));
+
+  const focusPlaced = seated.find((s) => s.persona.id === focus);
+  const table = focusPlaced ? tableOf(focusPlaced, seated) : [];
+  const view = focusPlaced ? viewFor(table) : WIDE;
+  const line = useConversations(seated, profiles, Boolean(group || (hover && !focus)), table.map((p) => p.persona.id));
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!focus) return undefined;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(null);
-    };
-    const onDown = (event: MouseEvent) => {
-      const target = event.target as Element | null;
-      if (target?.closest('[data-agora-card]') || target?.closest('.ag-person')) return;
-      setOpen(null);
+      if (event.key === 'Escape') setFocus(null);
     };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', onDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('mousedown', onDown);
-    };
-  }, [open]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focus]);
 
   if (!seated.length) return null;
   const active = seated.filter((s) => s.persona.status === 'active').length;
-  const openPlaced = seated.find((s) => s.persona.id === open);
-  const hoverPlaced = seated.find((s) => s.persona.id === hover && s.persona.id !== open);
-  const speaking = exchange ? seated.find((s) => s.persona.id === exchange.by) : undefined;
+  const hoverPlaced = !focus ? seated.find((s) => s.persona.id === hover) : undefined;
+  const speaking = line ? seated.find((s) => s.persona.id === line.by) : undefined;
 
   return (
     <section className="flex flex-col gap-3" aria-label="The square: personas you can talk to">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-[15px] text-graphite">
-          <span className="font-semibold text-ink-black">Hover to hear what someone is thinking; click to talk to them.</span>{' '}
+          <span className="font-semibold text-ink-black">Click someone to walk over to their table.</span>{' '}
           {active} {active === 1 ? 'person is' : 'people are'} in the square
-          {seated.length > active ? `, plus ${seated.length - active} still being calibrated` : ''}.
+          {seated.length > active ? `, plus ${seated.length - active} still being checked` : ''}.
         </p>
         {active > 1 ? (
           <button
@@ -529,47 +633,66 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
             onClick={() => setGroup([])}
             className="inline-flex items-center gap-2 rounded-[10px] bg-ink-black px-4 py-2 text-[14px] font-medium text-paper-white hover:opacity-90"
           >
-            <Users size={15} aria-hidden="true" /> Join the conversation
+            <Users size={15} aria-hidden="true" /> Pick three to talk to
           </button>
         ) : null}
       </div>
       {seated.map((placed) => (
-        <LineSource key={placed.persona.id} placed={placed} onLine={onLine} />
+        <ProfileSource key={placed.persona.id} id={placed.persona.id} onProfile={onProfile} />
       ))}
       <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
         <div
           className="force-light relative min-w-[760px] overflow-hidden rounded-[16px] ring-1 ring-black/10"
           style={{ aspectRatio: `${W} / ${H}` }}
+          onMouseDown={(event) => {
+            const target = event.target as Element;
+            if (focus && !target.closest('[data-agora-card]') && !target.closest('.ag-person')) setFocus(null);
+          }}
         >
           <style>{STYLE}</style>
-          <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full" role="group" aria-label="People in the square">
-            <Backdrop />
-            {/* Further back first, so nearer people overlap them. */}
-            {[...seated]
-              .sort((a, b) => a.spot.y * a.spot.scale - b.spot.y * b.spot.scale)
-              .map((placed) => (
-                <Person
-                  key={placed.persona.id}
-                  placed={placed}
-                  selected={open === placed.persona.id}
-                  motion={!reduced}
-                  onOpen={() => setOpen(open === placed.persona.id ? null : placed.persona.id)}
-                  onHover={(on) => setHover(on ? placed.persona.id : null)}
-                />
-              ))}
-          </svg>
-          {hoverPlaced ? <Thought placed={hoverPlaced} /> : null}
-          {openPlaced ? (
-            <Card
-              placed={openPlaced}
-              onClose={() => setOpen(null)}
-              onGroup={() => {
-                setGroup([openPlaced.persona.id]);
-                setOpen(null);
+          <div
+            className="ag-stage absolute inset-0"
+            style={{ transform: `translate(${view.tx * 100}%, ${view.ty * 100}%) scale(${view.z})` }}
+          >
+            <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full" role="group" aria-label="People in the square">
+              <Backdrop />
+              {/* Further back first, so nearer people overlap them. */}
+              {[...seated]
+                .sort((a, b) => a.spot.y * a.spot.scale - b.spot.y * b.spot.scale)
+                .map((placed) => (
+                  <Person
+                    key={placed.persona.id}
+                    placed={placed}
+                    category={category}
+                    selected={focus === placed.persona.id}
+                    motion={!reduced}
+                    onOpen={() => setFocus(focus === placed.persona.id ? null : placed.persona.id)}
+                    onHover={(on) => setHover(on ? placed.persona.id : null)}
+                  />
+                ))}
+            </svg>
+          </div>
+          {seated
+            .filter((p) => p.persona.status === 'active')
+            .map((placed) => (
+              <NameTag key={placed.persona.id} placed={placed} category={category} view={view} />
+            ))}
+          {hoverPlaced ? <Thought placed={hoverPlaced} view={view} /> : null}
+          {speaking && line && !hoverPlaced ? <Said placed={speaking} text={line.text} view={view} /> : null}
+          {focusPlaced ? (
+            <TablePanel
+              placed={focusPlaced}
+              table={table}
+              category={category}
+              onPick={setFocus}
+              onClose={() => setFocus(null)}
+              onGroup={(ids) => {
+                setGroup(ids);
+                setFocus(null);
               }}
             />
           ) : null}
-          {active > 1 && !open ? (
+          {active > 1 && !focus ? (
             <button
               type="button"
               onClick={() => setGroup([])}
@@ -578,7 +701,6 @@ export function AgoraSquare({ personas }: { personas: PersonaSummary[] }) {
               <Users size={14} aria-hidden="true" /> Gather a group and talk with them
             </button>
           ) : null}
-          {speaking && exchange && !open && !hover ? <Said placed={speaking} text={lines[speaking.persona.id] ?? exchange.text} /> : null}
         </div>
       </div>
       {group ? (

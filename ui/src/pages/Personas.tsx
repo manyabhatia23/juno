@@ -1,7 +1,6 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Phone } from 'lucide-react';
 import {
-  CalibrationBadges,
   Card,
   EmptyState,
   ErrorState,
@@ -14,7 +13,9 @@ import {
   ValidityFrame,
 } from '../components/ui';
 import { usePersona, usePersonas, usePrimeStatus, useStatus } from '../lib/queries';
+import { AgoraDesk } from '../world/AgoraDesk';
 import { AgoraSquare } from '../world/AgoraSquare';
+import { PersonaSources } from '../world/PersonaSources';
 import { PersonaPortrait } from '../world/PersonaPortrait';
 import type { PersonaStatus, PersonaSummary } from '../lib/api';
 
@@ -66,14 +67,7 @@ function PersonaCard({ persona }: { persona: PersonaSummary }) {
         <StatusBadge status={persona.status} />
       </div>
 
-      <CalibrationBadges calibration={persona.calibration} />
-
-      {persona.sources && persona.sources.total > 0 ? (
-        <div className="flex flex-col gap-0.5 text-[12px] leading-[1.3] tracking-[-0.24px] text-smoke">
-          <span>Built from: {persona.sources.built_from}</span>
-          <span>Source quality: {persona.sources.tier_mix}</span>
-        </div>
-      ) : null}
+      <PersonaSources personaId={persona.id} />
     </>
   );
 
@@ -174,6 +168,7 @@ export default function Personas() {
   return (
     <PageShell>
       {allPersonas && allPersonas.length > 0 ? <AgoraSquare personas={allPersonas} /> : null}
+      <AgoraDesk />
 
       <PageTitle>All personas</PageTitle>
 
@@ -223,7 +218,7 @@ export default function Personas() {
         />
       ) : (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {data.map((persona) => (
+          {data.filter((persona) => persona.status !== 'retired').map((persona) => (
             <PersonaCard key={persona.id} persona={persona} />
           ))}
         </div>

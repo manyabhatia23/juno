@@ -3,7 +3,6 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { Phone } from 'lucide-react';
 import {
   Badge,
-  CalibrationBadges,
   Card,
   ErrorState,
   Eyebrow,
@@ -17,6 +16,7 @@ import { usePersona, useChat, useSavedChat } from '../lib/queries';
 import type { ChatResponse, ChatTurn, Persona } from '../lib/api';
 import { PersonaCall } from '../world/PersonaCall';
 import { PersonaPortrait } from '../world/PersonaPortrait';
+import { PersonaSources } from '../world/PersonaSources';
 
 // How many evidence chips to show under a reply before collapsing to "+N".
 const MAX_EVIDENCE_CHIPS = 6;
@@ -97,7 +97,7 @@ function HeaderCard({ persona, onCall }: { persona: Persona; onCall: () => void 
             {meta.join(', ')}
           </span>
         ) : null}
-        <CalibrationBadges calibration={persona.calibration} />
+        <PersonaSources personaId={persona.id} />
       </div>
       <PillButton variant="primary" onClick={onCall} className="ml-auto shrink-0">
         <Phone size={14} aria-hidden="true" /> Call

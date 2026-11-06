@@ -34,9 +34,11 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from agora.brand import BrandFetchError, candidate_sites, fetch_brand
+from agora.brand import BrandFetchError, candidate_sites, fetch_brand, icon_brand
 from agora.config import Config
+from agora.images import brand_portfolio, hunt_brand_images
 from agora.llm.base import LLM
+from agora.persona_api import register_persona_routes
 from agora.pipeline.ab_test import ab_test, render_ab_report
 from agora.pipeline.ask import ask_juno
 from agora.pipeline.collabs import draft_collabs, load_collabs
@@ -45,6 +47,7 @@ from agora.pipeline.interview import chat_reply
 from agora.pipeline.panel import reaction_wall, round_table
 from agora.pipeline.persona_report import draft_report, load_report, persona_transcripts
 from agora.pipeline.readiness import readiness_label, readiness_tier
+from agora.posts_api import register_post_routes
 from agora.sources.summary import persona_evidence_summary
 from agora.sources_api import register_source_routes
 from agora.store.ab_tests import ABTest, ABTestStore
@@ -809,6 +812,22 @@ def _quiet_brand(path: Path, company: str) -> None:
         _learn_brand(path, company)
 
 
+def _hunt_visuals(path: Path, company: str, urls: list[str], hunting: set[str]) -> None:
+    """Background picture hunt for the deck; stores whatever was found."""
+    try:
+        visuals = hunt_brand_images(company, urls)
+    except Exception:  # noqa: BLE001 - a failed hunt just means no pictures
+        visuals = {"portfolio": {}, "photos": [], "articles": []}
+    finally:
+        hunting.discard(str(path))
+    # A flaky second hunt never wipes out pictures found before.
+    before = _project_meta(path).get("visuals") or {}
+    for key in ("portfolio", "photos", "articles"):
+        if not visuals.get(key) and before.get(key):
+            visuals[key] = before[key]
+    _update_project_meta(path, visuals=visuals)
+
+
 def _update_project_meta(path: Path, **changes: Any) -> dict[str, Any]:
     """Merge ``changes`` into the project's UI notes and save them."""
     meta = {**_project_meta(path), **changes}
@@ -827,16 +846,28 @@ def _learn_brand(path: Path, company: str, website: str | None = None) -> dict[s
     try:
         brand = fetch_brand(sites)
     except BrandFetchError as error:
-        _update_project_meta(path, brand={"error": str(error), "website": website})
-        raise
+        # Many big sites refuse to be read. Fall back to the colour of the
+        # site's icon, trying the official website Wikidata lists first.
+        brand = None
+        listed = None if website else (brand_portfolio(company).get("website"))
+        for site in [s for s in (website or listed, *sites) if s]:
+            try:
+                brand = icon_brand(site)
+                break
+            except BrandFetchError:
+                continue
+        if brand is None:
+            _update_project_meta(path, brand={"error": str(error), "website": website})
+            raise
     _update_project_meta(path, brand=brand)
     return brand
 
 
 class AskRequest(BaseModel):
-    """Body for ``POST /api/ask``: one question for Juno."""
+    """Body for ``POST /api/ask``: one question for Juno, or for a room's agent."""
 
     question: str
+    room: str | None = None
 
 
 class BrandRequest(BaseModel):
@@ -1286,21 +1317,58 @@ def create_app(
         return _newest_first(result)
 
     # ------------------------------------------------------------------- deck
+    hunting: set[str] = set()
+
+    def _visuals(conn: Any) -> dict[str, Any] | None:
+        """Pictures for the deck; the first ask starts a background hunt."""
+        path = app.state.config.project_dir
+        visuals = _project_meta(path).get("visuals")
+        if visuals is None and str(path) not in hunting:
+            brief = BriefStore(conn).latest()
+            if brief is not None:
+                hunting.add(str(path))
+                company = brief.company.split(":")[0].strip()
+                urls = [e.url for e in EvidenceStore(conn).recent(30) if e.url]
+                threading.Thread(
+                    target=_hunt_visuals, args=(path, company, urls, hunting), daemon=True
+                ).start()
+        return visuals
+
     @app.get("/api/deck")
     def deck(conn: ConnDep) -> dict[str, Any]:
         """The latest research as slides with chart data (counted in code)."""
-        return build_deck(conn)
+        data = build_deck(conn, _visuals(conn))
+        meta = _project_meta(app.state.config.project_dir)
+        data["visuals_ready"] = meta.get("visuals") is not None
+        return data
+
+    @app.post("/api/deck/visuals")
+    def deck_visuals_refresh(conn: ConnDep) -> dict[str, Any]:
+        """Hunt for the company's pictures again (no model calls)."""
+        path = app.state.config.project_dir
+        brief = BriefStore(conn).latest()
+        if brief is None:
+            raise HTTPException(status_code=404, detail="no research yet")
+        if str(path) not in hunting:
+            hunting.add(str(path))
+            urls = [e.url for e in EvidenceStore(conn).recent(30) if e.url]
+            threading.Thread(
+                target=_hunt_visuals,
+                args=(path, brief.company.split(":")[0].strip(), urls, hunting),
+                daemon=True,
+            ).start()
+        return {"started": True}
 
     @app.get("/api/export/deck.pptx")
     def deck_pptx(conn: ConnDep) -> Response:
         """Cleo's PowerPoint of the deck, with native editable charts."""
-        data = build_deck(conn)
+        data = build_deck(conn, _project_meta(app.state.config.project_dir).get("visuals"))
         if not data["slides"]:
             raise HTTPException(status_code=404, detail="no research yet to present")
         name = _slugify(data["company"] or "agora") or "agora"
         brand = _project_meta(app.state.config.project_dir).get("brand") or {}
         return Response(
-            render_pptx(data, accent=brand.get("accent_text")),
+            render_pptx(data, accent=brand.get("accent_text"), fill=brand.get("accent")),
             media_type=PPTX_MEDIA_TYPE,
             headers={"Content-Disposition": f'attachment; filename="{name}-research.pptx"'},
         )
@@ -1539,7 +1607,7 @@ def create_app(
         if not question:
             raise HTTPException(status_code=400, detail="ask a question")
         try:
-            return ask_juno(build_llm(app.state.config, conn), conn, question)
+            return ask_juno(build_llm(app.state.config, conn), conn, question, room=body.room)
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 
@@ -1647,6 +1715,8 @@ def create_app(
 
     register_voice_routes(app)
     register_source_routes(app)
+    register_post_routes(app)
+    register_persona_routes(app, JOBS)
 
     # ---------------------------------------------------------- static / SPA
     dist_dir = _resolve_dist_dir()

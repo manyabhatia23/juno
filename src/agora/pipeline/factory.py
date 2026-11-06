@@ -165,6 +165,7 @@ def synthesize_personas(
     *,
     n: int,
     evidence: Sequence[Evidence] = (),
+    angle: str | None = None,
 ) -> list[Persona]:
     """Synthesize ``n`` grounded personas round-robin across segments.
 
@@ -186,6 +187,10 @@ def synthesize_personas(
         Number of personas to synthesize.
     evidence : Sequence of Evidence, optional
         Source snippets to ground personas; up to 6 are included in the call.
+    angle : str or None, optional
+        A focus the user asked for ("students who skip breakfast"). It is
+        passed as fenced data and shapes who the personas are; it never
+        overrides the evidence rules.
 
     Returns
     -------
@@ -226,6 +231,14 @@ def synthesize_personas(
         n=str(n),
         untrusted_rules=UNTRUSTED_RULES,
     )
+    if angle and angle.strip():
+        prompt += (
+            "\n\nThe user asked for the personas to be built around this angle. Choose "
+            "people and situations that fit it, staying within the segments and grounded "
+            "in the evidence; where the evidence does not cover the angle, say so in the "
+            "profile rather than inventing facts.\n"
+            + fence_data(angle.strip()[:400], "ANGLE")
+        )
     raw = llm.complete_json(prompt, role="analyst")
     if not isinstance(raw, list) or len(raw) < n:
         # The model returned a non-list or too few personas. Retry once,

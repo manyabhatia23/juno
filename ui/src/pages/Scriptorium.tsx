@@ -25,7 +25,7 @@ import {
   useStatus,
 } from '../lib/queries';
 import { Collabs } from '../world/Collabs';
-import { PostGrid } from '../world/NoraPosts';
+import { NoraFeedback, PostGrid } from '../world/NoraPosts';
 import { cloudTerms, WordCloud } from '../world/WordCloud';
 
 function capitalize(text: string): string {
@@ -82,8 +82,9 @@ function AskNora() {
         <Eyebrow>Ask Nora</Eyebrow>
       </div>
       <p className="text-[17px] text-graphite">
-        Nora reads your evidence for phrases customers actually used, then drafts Instagram ideas
-        aimed at one person. Each run uses AI credits and takes a minute or two.
+        Nora reads your evidence for phrases customers actually used, then writes finished
+        Instagram posts aimed at one person, each with a real, openly licensed photo from the web.
+        Each run uses AI credits and takes a minute or two.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <PillButton variant="ghost" disabled={job.busy} onClick={() => job.start(['language', 'build'])}>
@@ -106,7 +107,7 @@ function AskNora() {
           disabled={job.busy || !chosen}
           onClick={() => job.start(['concepts', 'generate', '--persona', chosen, '-n', '3'])}
         >
-          Draft 3 concepts
+          Write 3 posts
         </PillButton>
       </div>
       {job.busy ? <p className="text-[15px] italic text-smoke">Nora is writing…</p> : null}
@@ -215,11 +216,11 @@ export default function Scriptorium() {
 
       <section className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <Eyebrow>Concepts</Eyebrow>
-          <PageTitle as="h2">Ideas for the feed</PageTitle>
+          <Eyebrow>Posts</Eyebrow>
+          <PageTitle as="h2">Ready for the feed</PageTitle>
           <p className="max-w-[640px] text-[17px] text-graphite">
-            Instagram ideas aimed at one persona each. Open one to play it, swipe it, or send its
-            hook to Vera’s Observatory to test.
+            Finished posts, each aimed at one persona. Open one to download it, swap the photo, see
+            related posts from your research, or tell Nora what to change.
           </p>
         </div>
         {conceptsQ.isLoading ? (
@@ -227,9 +228,14 @@ export default function Scriptorium() {
         ) : conceptsQ.error ? (
           <ErrorState message="Concepts could not be loaded." onRetry={() => void conceptsQ.refetch()} />
         ) : concepts.length === 0 ? (
-          <p className="text-[17px] italic text-smoke">No concepts yet. Pick a persona above and ask Nora.</p>
+          <p className="text-[17px] italic text-smoke">No posts yet. Pick a persona above and ask Nora.</p>
         ) : (
-          <PostGrid concepts={concepts} brand={brand} phrases={byId} />
+          <div className="flex flex-col gap-5">
+            <PostGrid concepts={concepts} brand={brand} phrases={byId} />
+            <div className="w-full max-w-[880px]">
+              <NoraFeedback />
+            </div>
+          </div>
         )}
         {concepts.length > 0 ? (
           <div>
@@ -245,7 +251,8 @@ export default function Scriptorium() {
           <Eyebrow>Influencer collabs</Eyebrow>
           <PageTitle as="h2">Creators to work with</PageTitle>
           <p className="max-w-[640px] text-[17px] text-graphite">
-            The kinds of creators who already reach your personas, and what they could make together.
+            Real creators who already reach your personas, checked on Instagram, and what you could
+            make together.
           </p>
         </div>
         <Collabs />

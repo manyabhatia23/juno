@@ -53,6 +53,42 @@ function Forces({ slide }: { slide: DeckSlide }) {
   );
 }
 
+/** "Low price to High price" → ["Low price", "High price"]; else the axis name twice. */
+function axisEnds(axis: string | undefined): [string, string, string] {
+  const text = (axis ?? '').trim();
+  const m = /^(.*?)\s+(?:to|→|-|–|vs\.?)\s+(.*)$/i.exec(text);
+  if (m) return [m[1], m[2], text];
+  return ['Low', 'High', text];
+}
+
+interface Placed {
+  x: number;
+  y: number;
+  anchor: 'start' | 'end';
+}
+
+/** Put each label beside its dot, flipping and nudging so none overlap. */
+function placeLabels(dots: { x: number; y: number; label: string }[], width: number): Placed[] {
+  const placed: { x: number; y: number; w: number; anchor: 'start' | 'end' }[] = [];
+  const charW = 7.4;
+  return dots.map((d) => {
+    const w = d.label.length * charW;
+    const anchor: 'start' | 'end' = d.x + 14 + w > width - 8 ? 'end' : 'start';
+    let y = d.y + 4;
+    const left = (a: { x: number; w: number; anchor: string }) => (a.anchor === 'start' ? a.x : a.x - a.w);
+    const x = anchor === 'start' ? d.x + 13 : d.x - 13;
+    for (let step = 0; step < 12; step += 1) {
+      const clash = placed.find(
+        (p) => Math.abs(p.y - y) < 16 && left(p) < left({ x, w, anchor }) + w && left({ x, w, anchor }) < left(p) + p.w,
+      );
+      if (!clash) break;
+      y = clash.y + (step % 2 === 0 ? 17 : -17);
+    }
+    placed.push({ x, y, w, anchor });
+    return { x, y, anchor };
+  });
+}
+
 /** A labelled scatter: brand map (0–1 axes) or BCG (share × growth). */
 function Scatter({ slide }: { slide: DeckSlide }) {
   const points = slide.points ?? [];
@@ -61,41 +97,77 @@ function Scatter({ slide }: { slide: DeckSlide }) {
   const unit = xs.every((x) => x >= 0 && x <= 1) && ys.every((y) => y >= 0 && y <= 1);
   const [x0, x1] = unit ? [0, 1] : [Math.min(0, ...xs), Math.max(...xs) * 1.15 || 1];
   const [y0, y1] = unit ? [0, 1] : [Math.min(0, ...ys), Math.max(...ys) * 1.15 || 1];
-  const W = 720;
+  const W = 760;
   const H = 360;
-  const pad = 36;
+  const pad = 30;
   const sx = (x: number) => pad + ((x - x0) / (x1 - x0 || 1)) * (W - pad * 2);
   const sy = (y: number) => H - pad - ((y - y0) / (y1 - y0 || 1)) * (H - pad * 2);
   const [hover, setHover] = useState<string | null>(null);
+  const [xLow, xHigh, xName] = axisEnds(slide.x_axis);
+  const [yLow, yHigh, yName] = axisEnds(slide.y_axis);
+  const own = (label: string) =>
+    !!slide.highlight && label.toLowerCase().replace(/[^a-z0-9]/g, '') === slide.highlight.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const dots = points.map((p) => ({ ...p, x: sx(p.x), y: sy(p.y), raw: p }));
+  const labels = placeLabels(dots, W);
   return (
-    <figure className="flex flex-col gap-2">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${slide.title}: ${slide.x_axis} by ${slide.y_axis}`}>
-        <line x1={pad} y1={H - pad} x2={W - pad} y2={H - pad} stroke="currentColor" className="text-ink-black/30" />
-        <line x1={pad} y1={pad} x2={pad} y2={H - pad} stroke="currentColor" className="text-ink-black/30" />
-        {unit ? (
-          <>
-            <line x1={W / 2} y1={pad} x2={W / 2} y2={H - pad} stroke="currentColor" strokeDasharray="4 4" className="text-ink-black/15" />
-            <line x1={pad} y1={H / 2} x2={W - pad} y2={H / 2} stroke="currentColor" strokeDasharray="4 4" className="text-ink-black/15" />
-          </>
-        ) : null}
-        {points.map((p) => (
-          <g
-            key={p.label}
-            onMouseEnter={() => setHover(p.label)}
-            onMouseLeave={() => setHover(null)}
-            className="cursor-default"
-          >
-            <circle cx={sx(p.x)} cy={sy(p.y)} r={hover === p.label ? 9 : 7} className="fill-signal-blue" stroke="white" strokeWidth={2} />
-            <text x={sx(p.x) + 11} y={sy(p.y) + 4} className="fill-ink-black text-[13px]">
-              {p.label}
-              {hover === p.label ? ` (${p.x}, ${p.y})` : ''}
-            </text>
-          </g>
-        ))}
-      </svg>
-      <figcaption className="flex justify-between text-[13px] text-smoke">
-        <span>↑ {slide.y_axis}</span>
-        <span>{slide.x_axis} →</span>
+    <figure className="flex h-full flex-col gap-2">
+      <div className="flex min-h-0 flex-1 gap-2">
+        <div className="flex w-5 flex-col items-center justify-between py-6 text-[12px] text-smoke">
+          <span className="[writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{yHigh} ↑</span>
+          <span className="[writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{yLow}</span>
+        </div>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="xMidYMid meet"
+          className="h-full max-h-[400px] min-h-[240px] w-full"
+          role="img"
+          aria-label={`${slide.title}: ${xName} by ${yName}`}
+        >
+          <rect x={pad} y={pad} width={W - pad * 2} height={H - pad * 2} className="fill-ash-mist/60" rx="6" />
+          {unit ? (
+            <>
+              <line x1={W / 2} y1={pad} x2={W / 2} y2={H - pad} stroke="currentColor" strokeDasharray="4 4" className="text-ink-black/20" />
+              <line x1={pad} y1={H / 2} x2={W - pad} y2={H / 2} stroke="currentColor" strokeDasharray="4 4" className="text-ink-black/20" />
+            </>
+          ) : null}
+          <line x1={pad} y1={H - pad} x2={W - pad} y2={H - pad} stroke="currentColor" className="text-ink-black/40" />
+          <line x1={pad} y1={pad} x2={pad} y2={H - pad} stroke="currentColor" className="text-ink-black/40" />
+          {dots.map((d, i) => {
+            const mine = own(d.label);
+            const on = hover === d.label;
+            const label = labels[i];
+            return (
+              <g key={d.label} onMouseEnter={() => setHover(d.label)} onMouseLeave={() => setHover(null)}>
+                <circle cx={d.x} cy={d.y} r={18} fill="transparent" />
+                {Math.abs(label.y - 4 - d.y) > 6 ? (
+                  <line x1={d.x} y1={d.y} x2={label.x} y2={label.y - 4} stroke="currentColor" className="text-ink-black/30" />
+                ) : null}
+                <circle
+                  cx={d.x}
+                  cy={d.y}
+                  r={mine ? 10 : on ? 8 : 7}
+                  style={{ fill: mine ? 'var(--brand-fill, #1d3f6e)' : undefined }}
+                  className={mine ? undefined : 'fill-graphite'}
+                  stroke="white"
+                  strokeWidth={2}
+                />
+                <text
+                  x={label.x}
+                  y={label.y}
+                  textAnchor={label.anchor}
+                  className={cn('fill-ink-black text-[14px]', mine && 'font-semibold')}
+                >
+                  {d.label}
+                  {on ? ` (${d.raw.x}, ${d.raw.y})` : ''}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <figcaption className="flex justify-between pl-7 text-[12px] text-smoke">
+        <span>{xLow}</span>
+        <span>{xHigh} →</span>
       </figcaption>
     </figure>
   );

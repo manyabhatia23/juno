@@ -1360,8 +1360,21 @@ def test_brand_endpoints(seeded_client: TestClient, monkeypatch: pytest.MonkeyPa
         raise server.BrandFetchError("acme.example answered 403")
 
     monkeypatch.setattr(server, "fetch_brand", failing)
+    monkeypatch.setattr(server, "brand_portfolio", lambda company: {})
+
+    def no_icon(site: str) -> dict[str, object]:
+        raise server.BrandFetchError("no icon")
+
+    monkeypatch.setattr(server, "icon_brand", no_icon)
     response = seeded_client.post("/api/brand", json={})
     assert response.status_code == 422 and "403" in response.json()["detail"]
+
+    # A site that refuses to be read still gives its icon's colour.
+    monkeypatch.setattr(
+        server, "icon_brand", lambda site: {"website": site, "accent": "#ffbc0d", "from_icon": True}
+    )
+    body = seeded_client.post("/api/brand", json={}).json()
+    assert body["accent"] == "#ffbc0d" and body["from_icon"] is True
 
 
 def test_ask_juno_answers_with_checked_sources(
@@ -1382,6 +1395,51 @@ def test_ask_juno_answers_with_checked_sources(
     assert [s["id"] for s in body["sources"]] == ["evi_1"]
     assert "What worries buyers?" in llm.calls[0]["prompt"]
     assert seeded_client.post("/api/ask", json={"question": "  "}).status_code == 400
+
+
+def test_ask_room_agent_answers_and_offers_only_her_action(
+    seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A room's agent answers in her own voice; only her room's action survives."""
+    import json as _json
+
+    agora_reply = {
+        "answer": "They skew practical [E:evi_1].",
+        "room": "agora",
+        "action": {"kind": "rework_personas", "angle": "students on a budget"},
+    }
+    wrong_action = {
+        "answer": "Here is a thought.",
+        "room": None,
+        "action": {"kind": "rework_personas", "angle": "anything"},
+    }
+    llm = FakeLLM([_json.dumps(agora_reply), _json.dumps(wrong_action)])
+    monkeypatch.setattr(server, "build_llm", lambda config, conn: llm)
+    body = seeded_client.post(
+        "/api/ask", json={"question": "Make them younger", "room": "agora"}
+    ).json()
+    assert body["agent"] == "agora"
+    assert body["action"] == {"kind": "rework_personas", "angle": "students on a budget"}
+    assert "You are the Agora" in llm.calls[0]["prompt"]
+    assert "rework_personas" in llm.calls[0]["prompt"]
+    # Vera cannot rework personas: the action is dropped.
+    body = seeded_client.post(
+        "/api/ask", json={"question": "Rework them", "room": "observatory"}
+    ).json()
+    assert body["agent"] == "observatory" and body["action"] is None
+    assert "You are Vera" in llm.calls[1]["prompt"]
+    assert "Do not include an action" in llm.calls[1]["prompt"]
+
+
+def test_ask_unknown_room_falls_back_to_juno(
+    seeded_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json as _json
+
+    llm = FakeLLM([_json.dumps({"answer": "Hello.", "room": None})])
+    monkeypatch.setattr(server, "build_llm", lambda config, conn: llm)
+    body = seeded_client.post("/api/ask", json={"question": "Hi", "room": "attic"}).json()
+    assert body["agent"] == "atrium" and "You are Juno" in llm.calls[0]["prompt"]
 
 
 def test_ask_juno_needs_research(empty_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1418,10 +1476,24 @@ def test_collabs_checked_and_saved(
                     {"name": "Pricing", "evidence_id": "evi_1"},
                     {"name": "Invented Star", "evidence_id": "evi_1"},
                 ],
+                "creators": [
+                    {"name": "Real One", "instagram": "@real.one", "why": "Explains prices."},
+                    {"name": "Made Up", "instagram": "made_up_99", "why": "Invented."},
+                    {"name": "Real One again", "instagram": "https://instagram.com/real.one/"},
+                ],
             },
             {"archetype": ""},
         ]
     }
+    import agora.pipeline.collabs as collabs_module
+
+    def fake_verify(handle: str, project_dir: object = None) -> dict[str, object] | None:
+        if handle != "real.one":
+            return None
+        return {"handle": "real.one", "name": "Real One", "followers": "40K", "bio": "Money.",
+                "url": "https://www.instagram.com/real.one/", "photo": True}
+
+    monkeypatch.setattr(collabs_module, "verify_instagram", fake_verify)
     monkeypatch.setattr(server, "build_llm", lambda config, conn: FakeLLM([_json.dumps(reply)]))
     body = seeded_client.post("/api/collabs").json()
     assert len(body["ideas"]) == 1
@@ -1430,6 +1502,9 @@ def test_collabs_checked_and_saved(
     assert idea["persona_ids"] == ["per_active"] and idea["persona_names"] == ["Dana Reyes"]
     assert idea["evidence_ids"] == ["evi_1"] and "ev_made_up" not in idea["why"]
     assert [c["name"] for c in idea["named_creators"]] == ["Pricing"]
+    assert [c["handle"] for c in idea["creators"]] == ["real.one"]
+    assert idea["creators"][0]["why"] == "Explains prices." and idea["creators"][0]["verified"]
+    assert body["unverified_dropped"] == 1
     assert any("tiktok.com/search?q=pricing+tips" in s["url"] for s in idea["search"])
     assert any(s["url"].endswith("/tags/pricingtips/") for s in idea["search"])
     assert seeded_client.get("/api/collabs").json()["ideas"][0]["archetype"] == idea["archetype"]
