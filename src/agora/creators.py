@@ -336,6 +336,29 @@ def research_creator(
     return check_dossier(raw, results, order, handle, competitors)
 
 
+_CITE_TAG_RE = re.compile(r"</?cite\b[^>]*>", re.IGNORECASE)
+
+
+def _decite(value: Any) -> Any:
+    """Drop the search tool's <cite index=...> markup from every string."""
+    if isinstance(value, str):
+        return _CITE_TAG_RE.sub("", value)
+    if isinstance(value, list):
+        return [_decite(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _decite(v) for k, v in value.items()}
+    return value
+
+
+def _sentences_within(text: str, limit: int) -> str:
+    """Whole sentences up to ``limit`` characters (never a cut-off word)."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[: end + 1] if end > limit // 3 else cut.rsplit(" ", 1)[0] + "…"
+
+
 def check_dossier(
     raw: dict[str, Any],
     results: dict[str, dict[str, Any]],
@@ -344,6 +367,7 @@ def check_dossier(
     competitors: list[str],
 ) -> dict[str, Any]:
     """Keep only what the search results back up; compute what code can compute."""
+    raw = _decite(raw)
     found = {_norm_url(url): url for url in order}
 
     def page_text(url: str) -> str:
@@ -415,7 +439,7 @@ def check_dossier(
 
     def described(key: str) -> str | None:
         value = str(raw.get(key) or "").strip()
-        return value[:400] if value and order else None
+        return _sentences_within(value, 600) if value and order else None
 
     return {
         "checked_at": utcnow(),
@@ -428,9 +452,9 @@ def check_dossier(
         "followers": followers,
         "recent_posts": posts,
         "location": described("location"),
-        "platforms": [str(p).strip()[:20] for p in raw.get("platforms") or [] if str(p).strip()][
-            :4
-        ],
+        "platforms": [
+            str(p).split("(")[0].strip()[:24] for p in raw.get("platforms") or [] if str(p).strip()
+        ][:4],
         "engagement": engagement_rate(posts, followers["count"] if followers else None),
         "posts_per_week": posts_per_week(posts),
         "campaigns": sourced(raw.get("campaigns"), ("brand", "summary", "date"), 5),

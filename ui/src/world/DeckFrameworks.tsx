@@ -157,12 +157,9 @@ function Scatter({ slide }: { slide: DeckSlide }) {
   );
   const labels = placeLabels(dots, W);
   return (
-    <figure className="flex h-full flex-col gap-2">
+    <figure className="flex h-full flex-col gap-1">
+      <span className="text-[12px] text-smoke">↑ {yHigh}</span>
       <div className="flex min-h-0 flex-1 gap-2">
-        <div className="flex w-5 flex-col items-center justify-between py-6 text-[12px] text-smoke">
-          <span className="[writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{yHigh} ↑</span>
-          <span className="[writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{yLow}</span>
-        </div>
         <svg
           viewBox={`0 0 ${W} ${H}`}
           preserveAspectRatio="xMidYMid meet"
@@ -243,9 +240,9 @@ function Scatter({ slide }: { slide: DeckSlide }) {
           })}
         </svg>
       </div>
-      <figcaption className="flex flex-col gap-1.5 pl-7 text-[12px] text-smoke">
-        <span className="flex justify-between">
-          <span>{xLow}</span>
+      <figcaption className="flex flex-col gap-1.5 text-[12px] text-smoke">
+        <span className="flex justify-between gap-4">
+          <span>↓ {yLow} · ← {xLow}</span>
           <span>{xHigh} →</span>
         </span>
         {points.some((p) => p.assumed) ? (

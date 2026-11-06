@@ -849,3 +849,16 @@ def test_iso_dates_are_not_uncited_figures() -> None:
     )
     assert uncited_quantities(md) == []
     assert uncited_quantities("Sales rose 14% last year.") == ["14%"]
+
+
+def test_code_written_sections_are_not_scanned_for_figures() -> None:
+    """The Evidence Basis count is written by code, so it is never an uncited claim."""
+    from agora.pipeline.assumptions import uncited_quantities
+
+    md = (
+        "## Summary\n\nSales rose 3% [E:ev_1].\n\n"
+        "## Evidence Basis\n\nThis deliverable draws on 12 evidence rows.\n\n"
+        "## Sources\n\n- Report 2026 (id: ev_1) | 45 pages\n"
+    )
+    assert uncited_quantities(md) == []
+    assert uncited_quantities(md + "\n## Risks\n\nCosts may rise 40%.\n") == ["40%"]
