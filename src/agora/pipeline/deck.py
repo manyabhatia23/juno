@@ -127,7 +127,8 @@ _NOTE_ABOUT_SOURCES_RE = re.compile(
     r"\bnot reconciled\b|\bno evidence rows?\b|\bnone of the evidence\b|"
     r"\bevidence rows? contains? no\b|\bevidence supplied does not\b|"
     r"\bcannot be (?:assessed|determined|stated)\b|\babsence of evidence\b|"
-    r"\bshould not be read as\b|\bnot tied to any evidence\b|\bexcluded here\b|\banonymous, unquantified\b|^risk level\b",
+    r"\bshould not be read as\b|\bnot tied to any evidence\b|\bexcluded here\b|"
+    r"\banonymous, unquantified\b|^risk level\b",
     re.IGNORECASE,
 )
 
