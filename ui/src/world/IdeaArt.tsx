@@ -746,7 +746,7 @@ export interface IdeaArtProps {
 /** A sketch of the post's picture, 4:5, in the brand's colours. */
 export function IdeaArt({ text, category = 'food', brand, second, className, title, frame = null }: IdeaArtProps) {
   const main = brand || '#1d3f6e';
-  const p: Plate = { brand: main, second: second || '#e9c46a', tint: soften(main, 0.08) };
+  const p: Plate = { brand: main, second: second || soften(main, 0.45), tint: soften(main, 0.08) };
   const props: SceneProps = { p, category, text };
   const hero = frame ? null : sceneFor(text);
   return (

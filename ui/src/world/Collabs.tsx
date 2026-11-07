@@ -246,13 +246,17 @@ function shortNiche(idea: CollabWithCreators): string {
   return whole.split(/,|\s+and\s+|\s+creators?\b|\s+for\s+/i)[0].trim() || whole;
 }
 
+function matches(creator: Creator, idea: CollabWithCreators, tier: string, region: string): boolean {
+  return (tier === 'all' || tierOf(creator, idea) === tier) && (region === 'all' || creator.region === region);
+}
+
 /** A personality type: why it matters, its creators listed, and a click for more on each. */
-function TypeCard({ idea, tier, onOpen }: { idea: CollabWithCreators; tier: string; onOpen: (c: Creator) => void }) {
+function TypeCard({ idea, tier, region, onOpen }: { idea: CollabWithCreators; tier: string; region: string; onOpen: (c: Creator) => void }) {
   const [open, setOpen] = useState(false);
-  const creators = (idea.creators ?? []).filter((c) => tier === 'all' || tierOf(c, idea) === tier).slice(0, 3);
+  const creators = (idea.creators ?? []).filter((c) => matches(c, idea, tier, region));
   const summary = plain(idea.summary) || plain(idea.why).split(/(?<=[.!?])\s/).slice(0, 2).join(' ');
   return (
-    <article className="flex min-w-0 flex-col gap-4 rounded-[16px] p-6 shadow-glow [overflow-wrap:anywhere]" style={{ background: '#14233c', color: '#ffffff' }}>
+    <article className="flex h-full min-w-0 flex-col gap-4 rounded-[16px] p-6 shadow-glow [overflow-wrap:anywhere]" style={{ background: '#14233c', color: '#ffffff' }}>
       <div className="flex flex-col gap-1">
         {idea.platform ? <span className="text-[13px] opacity-70">{idea.platform}</span> : null}
         <h3 className="font-display text-[30px] leading-[1.1]" style={{ color: '#ffffff' }}>{shortNiche(idea)}</h3>
@@ -264,7 +268,7 @@ function TypeCard({ idea, tier, onOpen }: { idea: CollabWithCreators; tier: stri
               <CreatorPhoto creator={c} size={44} />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-[16px] leading-[1.2] font-semibold">{plain(c.name)}</span>
-                <span className="text-[13px] opacity-70">@{c.handle}</span>
+                <span className="text-[13px] opacity-70">{[c.platform, c.region, tierOf(c, idea)].filter(Boolean).join(' · ') || `@${c.handle}`}</span>
               </span>
               {c.dossier?.competitor_status === 'worked_with_competitor' ? <AlertTriangle size={15} className="shrink-0 text-[#ffb4a8]" aria-label="Competitor deal" /> : null}
               <ChevronRight size={16} className="shrink-0 opacity-60" aria-hidden="true" />
@@ -300,14 +304,38 @@ function TypeCard({ idea, tier, onOpen }: { idea: CollabWithCreators; tier: stri
 
 /** The top three personality types, those with the most named creators first. */
 function TopTypes({ ideas, tier, onOpen }: { ideas: CollabWithCreators[]; tier: string; onOpen: (creator: Creator, idea: CollabWithCreators) => void }) {
-  const count = (idea: CollabWithCreators) => (idea.creators ?? []).filter((c) => tier === 'all' || tierOf(c, idea) === tier).length;
+  // Someone can be famous in one country and unknown in another.
+  const [region, setRegion] = useState('all');
+  const regions = [...new Set(ideas.flatMap((idea) => (idea.creators ?? []).map((c) => c.region)).filter((r): r is string => Boolean(r)))];
+  const count = (idea: CollabWithCreators) => (idea.creators ?? []).filter((c) => matches(c, idea, tier, region)).length;
   const top = [...ideas].filter((idea) => count(idea) > 0).sort((a, b) => count(b) - count(a)).slice(0, 3);
-  if (!top.length) return <p className="text-[14px] italic text-smoke">No creators at this tier yet.</p>;
   return (
-    <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2 lg:grid-cols-3">
-      {top.map((idea) => (
-        <TypeCard key={idea.id} idea={idea} tier={tier} onOpen={(creator) => onOpen(creator, idea)} />
-      ))}
+    <div className="flex flex-col gap-4">
+      {regions.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by region">
+          <span className="text-[13px] text-smoke">Famous in</span>
+          {['all', ...regions].map((r) => (
+            <button
+              key={r}
+              type="button"
+              aria-pressed={region === r}
+              onClick={() => setRegion(r)}
+              className={cn('rounded-full px-3 py-1 text-[13px] transition-colors', region === r ? 'bg-ink-black text-paper-white' : 'bg-paper-white text-graphite shadow-hairline hover:text-ink-black')}
+            >
+              {r === 'all' ? 'Anywhere' : r}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {top.length ? (
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {top.map((idea) => (
+            <TypeCard key={idea.id} idea={idea} tier={tier} region={region} onOpen={(creator) => onOpen(creator, idea)} />
+          ))}
+        </div>
+      ) : (
+        <p className="text-[14px] italic text-smoke">No creators for this filter yet. Try “Suggest again”.</p>
+      )}
     </div>
   );
 }

@@ -109,6 +109,8 @@ export interface CreatorReach {
 }
 
 export interface Creator {
+  region?: string | null;
+  platform?: string | null;
   handle: string;
   name: string;
   followers: string | null;

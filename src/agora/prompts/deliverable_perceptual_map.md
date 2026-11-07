@@ -47,8 +47,12 @@ A map with two or three brands tells a client nothing. Include {{product_name}}
 and its 5 to 6 main direct competitors (6 to 7 points in all). Use competitors
 named in the evidence first. When the evidence names fewer, add the category's
 best-known direct rivals so the map is complete, and give each of those a
-`source` of `[assumption: placed by category knowledge, not evidence]`; code
-draws assumed placements differently so nobody mistakes them for findings.
+`source` of `[assumption: why, in plain words]` that says what was missing and what
+you went on instead, for example "no survey or pricing source names this brand on
+these axes, so it's placed from how it's sold at Sephora". Say so in that brand's
+line under `## Reading the map` too. Code draws assumed placements differently so
+nobody mistakes them for findings. If a survey is in the evidence, use it; if none
+is, say in `## Axes` that no customer survey sits behind this map.
 Spread the points honestly: do not stack brands on the same spot.
 
 ## Output format

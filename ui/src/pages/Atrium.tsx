@@ -207,7 +207,7 @@ function NoticeBoard({ company }: { company: string }) {
     });
   }
   return (
-    <div className={cn('force-light flex flex-col rounded-[16px] bg-[#efe6d3] ring-1 ring-[#d9caa9]', folded ? 'w-fit px-4 py-2.5 lg:ml-auto' : 'gap-4 p-5')} aria-label="Notice Board">
+    <div className={cn('force-light flex flex-col rounded-[16px] bg-[#e6f0f8] ring-1 ring-[#c5d9ea]', folded ? 'w-fit px-4 py-2.5 lg:ml-auto' : 'gap-4 p-5')} aria-label="Notice Board">
       <button type="button" onClick={toggle} aria-expanded={!folded} className="flex items-center justify-between gap-3 text-left">
         <span className={cn('font-display text-ink-black', folded ? 'text-[16px]' : 'text-[20px]')}>Notice Board</span>
         <ChevronDown size={16} className={cn('text-graphite transition-transform duration-200', !folded && 'rotate-180')} aria-hidden="true" />

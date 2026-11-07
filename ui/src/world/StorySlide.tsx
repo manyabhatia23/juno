@@ -13,6 +13,7 @@ import {
   Car,
   ChartColumn,
   Coffee,
+  Gift,
   Smartphone,
   Store,
   Truck,
@@ -68,6 +69,7 @@ export interface StoryData {
   rows?: StoryRow[];
   callout?: { label: string; text: string } | null;
   picture?: WebImage | null;
+  unpictured?: string[];
   source_list?: { id: string; label: string; url: string | null; domain?: string | null }[];
 }
 
@@ -269,8 +271,8 @@ export function StoryChart({ chart }: { chart: ChartSpec }) {
 
 function Callout({ callout }: { callout: { label: string; text: string } }) {
   return (
-    <div className="flex items-baseline gap-2.5 rounded-[16px] bg-[#1f1a17] px-7 py-4 text-[19px] leading-[1.45] text-white">
-      <span className="shrink-0 font-bold" style={{ color: 'var(--brand-2, #e9c46a)' }}>
+    <div className="flex items-baseline gap-2.5 rounded-[16px] bg-[color-mix(in_srgb,var(--brand-fill,#1f1a17)_70%,black)] px-7 py-4 text-[19px] leading-[1.45] text-white">
+      <span className="shrink-0 font-bold" style={{ color: 'var(--brand-2, #ffffff)' }}>
         {callout.label}:
       </span>
       <span>{callout.text}</span>
@@ -352,22 +354,36 @@ function Body({ slide }: { slide: DeckSlide & StoryData }) {
           </div>
         </div>
       );
-    case 'product':
+    case 'product': {
+      const pictured = (slide.products ?? []).slice(0, 4);
+      const named = (slide.unpictured ?? []).slice(0, Math.max(0, 4 - pictured.length));
       return (
         <div className="flex flex-col gap-6">
-          <ul className="grid gap-6" style={{ gridTemplateColumns: `repeat(${Math.min(Math.max((slide.products ?? []).length, 2), 4)}, minmax(0, 1fr))` }}>
-            {(slide.products ?? []).slice(0, 4).map((p) => (
-              <li key={p.name} className="flex flex-col gap-3">
+          <ul className="grid gap-6" style={{ gridTemplateColumns: `repeat(${Math.max(pictured.length + named.length, 2)}, minmax(0, 1fr))` }}>
+            {pictured.map((p) => (
+              <li key={p.name} className="flex min-w-0 flex-col gap-3">
                 <a href={p.source_url} target="_blank" rel="noreferrer" className="sl-pop flex h-[230px] items-center justify-center overflow-hidden rounded-[18px] bg-white p-4 ring-1 ring-ink-black/8">
                   {p.image ? <img src={p.image} alt={p.name} className="max-h-full max-w-full object-contain" /> : null}
                 </a>
-                <span className="text-[20px] font-bold text-ink-black">{p.name}</span>
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-[20px] font-bold text-ink-black">{p.name}</span>
+                  {p.photo_of ? <span className="text-[14px] text-smoke">Photo shows {p.photo_of}, the closest on its site</span> : null}
+                </span>
+              </li>
+            ))}
+            {named.map((name) => (
+              <li key={name} className="flex min-w-0 flex-col gap-3">
+                <span className={cn('flex h-[230px] items-center justify-center rounded-[18px]', TINT)} style={{ color: 'var(--color-brand, #1d3f6e)' }} aria-hidden="true">
+                  <Gift size={56} strokeWidth={1.3} />
+                </span>
+                <span className="text-[20px] font-bold text-ink-black">{name}</span>
               </li>
             ))}
           </ul>
           {supporting}
         </div>
       );
+    }
     case 'statement':
       return <div className="flex flex-col gap-8">{supporting}</div>;
     case 'plan':
@@ -432,7 +448,7 @@ function Eyebrow({ act, logo, tone = 'light' }: { act?: string; logo?: string | 
       {act ? (
         <span
           className="text-[14px] font-semibold tracking-[0.14em] uppercase"
-          style={{ color: tone === 'light' ? 'var(--color-brand, #1d3f6e)' : tone === 'dark' ? 'var(--brand-2, #e9c46a)' : 'inherit' }}
+          style={{ color: tone === 'light' ? 'var(--color-brand, #1d3f6e)' : tone === 'dark' ? 'var(--brand-2, #ffffff)' : 'inherit' }}
         >
           {act}
         </span>
@@ -463,7 +479,7 @@ function Takeaway({ callout, look = 'bar', order = 5 }: { callout?: { label: str
   if (look === 'glow') {
     return (
       <p className={cn(className, 'text-[22px] leading-[1.4] font-medium text-white')} style={style}>
-        <span className="font-bold" style={{ color: 'var(--brand-2, #e9c46a)' }}>{callout.label}: </span>
+        <span className="font-bold" style={{ color: 'var(--brand-2, #ffffff)' }}>{callout.label}: </span>
         {callout.text}
       </p>
     );
@@ -595,7 +611,7 @@ function DarkNumbers({ stats }: { stats: StoryStat[] }) {
     <div className="flex gap-10">
       {stats.slice(0, 3).map((s, i) => (
         <div key={s.value} {...rise(1 + i)} className="sl-rise flex min-w-0 flex-1 flex-col gap-2">
-          <span className="leading-none font-bold tracking-[-0.03em] tabular-nums" style={{ fontSize: size, color: 'var(--brand-2, #e9c46a)' }}>
+          <span className="leading-none font-bold tracking-[-0.03em] tabular-nums" style={{ fontSize: size, color: 'var(--brand-2, #ffffff)' }}>
             <CountUp value={s.value} />
           </span>
           <span className="text-[17px] leading-[1.35] text-white/75">{s.label}</span>

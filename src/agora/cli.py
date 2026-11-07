@@ -21,6 +21,7 @@ import sqlite3
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
+from datetime import date
 from pathlib import Path
 
 import requests
@@ -109,7 +110,7 @@ from agora.types import Brief, Deliverable, Evidence, Persona, Study, Theme, new
 
 DEFAULT_PROJECT = "./agora_project"
 MAX_PERSONA_RECENT_EVIDENCE = 12
-DEFAULT_DELIVERABLE_EVIDENCE = 12
+DEFAULT_DELIVERABLE_EVIDENCE = 30
 
 
 class CliError(Exception):
@@ -2630,6 +2631,49 @@ def _storyline(
     )
 
 
+def _cmd_map_research(args: argparse.Namespace) -> int:
+    """Look for real evidence behind the positioning map, then redraw it."""
+    config, conn = _open(args.project)
+    brief = BriefStore(conn).latest()
+    latest = DeliverableStore(conn).latest("perceptual_map")
+    if brief is None or latest is None:
+        raise CliError("no positioning map yet: run 'agora foundation' first")
+    company = brief.company.split(":")[0].strip()
+    where = f" in {args.market}" if args.market else ""
+    charts = (latest.meta or {}).get("chart_data") or {}
+    points = (charts.get("perceptual_map") or {}).get("points") or []
+    brands = [str(p.get("label")) for p in points if p.get("label")]
+    queries = [
+        f"{company} category consumer survey brand perception results {date.today().year}{where}",
+        *[f"{brand} prices brand image who buys it compared to rivals{where}" for brand in brands],
+    ]
+    for query in queries:
+        print(f"  searching: {query}")
+        try:
+            _ingest_web(config, conn, query, 6, brand=company)
+        except CliError as error:
+            print(f"  Web search failed, continuing: {error}")
+    print("Redrawing the map ...")
+    _run_deliverable_stage(
+        argparse.Namespace(
+            project=args.project,
+            kind="perceptual_map",
+            study_ids=None,
+            product=company,
+            no_gate=True,
+            personas="active",
+            # Rows that name these brands, so the map is drawn from what was just found.
+            evidence_query=f"{' '.join(brands)} survey price prices",
+            evidence_limit=50,
+            force=True,
+            brief_id=brief.id,
+            required_context=("brief", "evidence"),
+        )
+    )
+    print("Map redrawn.")
+    return 0
+
+
 def _cmd_storyline(args: argparse.Namespace) -> int:
     """Write (or rewrite) the client presentation as an argued storyline."""
     config, conn = _open(args.project)
@@ -3242,6 +3286,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--focus", default=None, help="one product category to market instead of the whole company"
     )
     storyline_parser.set_defaults(func=_cmd_storyline)
+
+    map_parser = commands.add_parser(
+        "map-research", help="find evidence behind the positioning map, then redraw it"
+    )
+    map_parser.add_argument("-p", "--project", default=DEFAULT_PROJECT)
+    map_parser.add_argument("--market", default=None, help="the market to look in")
+    map_parser.set_defaults(func=_cmd_map_research)
 
     deliverable_parser = commands.add_parser(
         "deliverable", help="generate and manage marketing deliverables"
