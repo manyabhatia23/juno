@@ -54,6 +54,7 @@ from agora.images import (
     logo_colours,
     logo_ink,
     product_palette,
+    wordmark_in_page,
 )
 from agora.llm.base import LLM
 from agora.persona_api import register_persona_routes
@@ -879,9 +880,26 @@ def _hunt_visuals(path: Path, company: str, urls: list[str], hunting: set[str]) 
         if not visuals.get(key) and before.get(key):
             visuals[key] = before[key]
     _colour_from_products(path, visuals.get("official") or {})
+    _logo_from_site(path, company)
     # Remembered even when the site gave nothing, so it isn't read on every visit.
     visuals["official"] = visuals.get("official") or {"version": OFFICIAL_VERSION}
     _update_project_meta(path, visuals=visuals)
+
+
+def _logo_from_site(path: Path, company: str) -> None:
+    """Swap a favicon for the brand's real wordmark, when its site names one."""
+    brand = _project_meta(path).get("brand") or {}
+    site = brand.get("website")
+    if not site:
+        return
+    # The shop's short name ("rhode") finds "rhode-footer-logo.png"; so does the company's.
+    with contextlib.suppress(BrandFetchError, requests.RequestException):
+        page = _site_get(site).text
+        for name in (brand.get("name"), company):
+            logo = wordmark_in_page(page, str(name or ""), site)
+            if logo:
+                _update_project_meta(path, brand={**brand, "logo": logo})
+                return
 
 
 def _colour_from_products(path: Path, official: dict[str, Any]) -> None:

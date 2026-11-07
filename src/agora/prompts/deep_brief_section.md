@@ -32,6 +32,9 @@ Write only the "{{section}}" section. Format rules:
   2. Use inline [n] citations for every claim drawn from the evidence, citing
      only numbers listed above. Never invent a citation number.
   3. Do not append a References or Sources list; citations are unified later.
+     Do not add confidence tables, "evidence gaps" lists or notes about what the
+     evidence lacks: write what is known, and leave gaps for the open-questions
+     section.
   4. Keep claims grounded in the evidence; do not speculate beyond it.
   5. Do not restate the executive summary or repeat what other sections cover;
      contribute only analysis specific to "{{section}}".

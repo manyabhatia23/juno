@@ -52,7 +52,8 @@ _FIGURE_RE = re.compile(
     r"|\b\d[\d,]*(?:\.\d+)?\s?(?:[kKmMbB]n?|billion|million|x|times)\b"
     r"|\b\d+\s+(?:in|out of)\s+\d+\b|\b\d{2,}[\d,]*\b"
 )
-_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+# Years and calendar dates aren't claims that need a source ("By 11/26").
+_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b|\b\d{1,2}/\d{1,2}\b")
 _HEDGE_RE = re.compile(
     r"\b(unclear|not evidenced|cannot be determined|no data|data is not available|"
     r"direction unclear|unknown)\b",

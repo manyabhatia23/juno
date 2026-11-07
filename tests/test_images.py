@@ -166,3 +166,14 @@ def test_a_shops_own_feed_gives_real_lines(monkeypatch) -> None:
     found = images.official_range("https://shop.example")
     assert [line["name"] for line in found["lines"]] == ["Lip", "Skin"]
     assert found["hero"]["name"] == "tint a" and found["read_from"] == "store"
+
+
+def test_finds_the_real_wordmark_and_skips_product_shots() -> None:
+    page = (
+        '<img src="//x.example/files/eye-prep-rhode-logo-product-card_320x.jpg">'
+        '<img src="//x.example/files/rhode-footer-logo_320x.png?v=1">'
+        '<img src="//x.example/files/afterpay-logo.svg">'
+    )
+    found = images.wordmark_in_page(page, "rhode", "https://x.example/")
+    assert found == "https://x.example/files/rhode-footer-logo_320x.png?v=1"
+    assert images.wordmark_in_page(page, "kosas", "https://x.example/") is None

@@ -29,7 +29,8 @@ argue it well. Think like a consultant who knows the category:
    them?", "What do Reddit users say about McDonald's prices in 2026?"). For
    each, give a short web search query and, when the answer lives in customer
    talk, the domains to search (reddit.com, x.com, tiktok.com, instagram.com).
-   Ask for at most {{max_needs}}.
+   Ask for at most {{max_needs}}. Always include one about the brand's most
+   recent collaborations and partnerships: who with, when, and how they did.
 5. Outline 9 to 12 slides, each with an argument as its title (a claim or a
    question, not a topic label: "Reach isn't the problem. Visits are." rather
    than "Market penetration").

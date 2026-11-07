@@ -2427,6 +2427,7 @@ def foundation_queries(
             f"{company} marketing campaigns advertising social media influencers",
             f"{company} consumer trends demographics who buys",
             f"{company} news controversy brand perception",
+            f"{company} recent collaborations partnerships limited edition drops",
             # So PESTLE and five forces have real material for every line.
             f"{company} regulation government policy tariffs lawsuits",
             f"{company} sustainability environment technology investment",
@@ -2507,7 +2508,7 @@ def _cmd_foundation(args: argparse.Namespace) -> int:
             deep=True,
             perspectives=3,
             turns=3,
-            dedupe=False,
+            dedupe=True,
             quiet=True,
         )
     )
