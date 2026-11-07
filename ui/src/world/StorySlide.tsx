@@ -866,7 +866,7 @@ export function StorySlide({ slide, logo, number, total }: { slide: DeckSlide & 
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-10">
             {lead ? (
               <div {...rise(1)} className="sl-rise flex flex-col justify-center gap-3 rounded-[20px] px-9 py-8" style={{ ...rise(1).style, background: 'var(--brand-fill, #1d3f6e)', color: 'var(--brand-ink, #fff)' }}>
-                <h3 className="text-[32px] leading-[1.15] font-bold">{lead.heading}</h3>
+                <h3 className="text-[32px] leading-[1.15] font-bold" style={{ color: 'inherit' }}>{lead.heading}</h3>
                 <p className="text-[20px] leading-[1.4] opacity-95">{lead.body}</p>
               </div>
             ) : null}
@@ -911,7 +911,7 @@ export function StorySlide({ slide, logo, number, total }: { slide: DeckSlide & 
               <div className="mt-3 grid gap-10" style={{ gridTemplateColumns: `repeat(${Math.min(cards.length, 3)}, minmax(0, 1fr))` }}>
                 {cards.slice(0, 3).map((c, i) => (
                   <div key={c.heading} {...rise(2 + i)} className="sl-rise flex flex-col gap-1.5 border-t border-current/40 pt-3">
-                    <h3 className="text-[21px] font-bold">{c.heading}</h3>
+                    <h3 className="text-[21px] font-bold" style={{ color: 'inherit' }}>{c.heading}</h3>
                     <p className="text-[17px] leading-[1.4] opacity-90">{c.body}</p>
                   </div>
                 ))}
