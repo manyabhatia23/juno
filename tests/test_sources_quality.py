@@ -159,3 +159,12 @@ def test_ingest_web_logs_drops_and_stores_tiers(
     assert "source quality: official 1, news 2" in out
     stored = EvidenceStore(connect(project / "agora.db")).recent(10)
     assert sorted(e.meta["tier"] for e in stored) == ["news", "news", "official"]
+
+
+def test_coupon_and_deal_pages_are_never_evidence() -> None:
+    from agora.sources.quality import classify_url
+
+    assert classify_url("https://couponfollow.com/site/rhodeskin.com") == "low"
+    assert classify_url("https://rhode.tenereteam.com/coupons") == "low"
+    assert classify_url("https://www.groupon.com/coupons/blog/sephora-sales-calendar") == "low"
+    assert classify_url("https://www.forbes.com/sites/x/rhode-black-friday") != "low"
