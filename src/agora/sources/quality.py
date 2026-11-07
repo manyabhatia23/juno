@@ -122,8 +122,14 @@ def classify_domain(domain: str, *, brand: str | None = None) -> str:
     return UNRATED
 
 
+# Coupon and deal listings exist to sell clicks: never evidence, whatever the site.
+_COUPON_URL_RE = re.compile(r"/coupons?(?:/|$|-)|promo-codes?|discount-codes?|coupon", re.I)
+
+
 def classify_url(url: str | None, *, brand: str | None = None) -> str:
     """Return the tier for ``url`` (see module docstring for the tier names)."""
+    if url and _COUPON_URL_RE.search(url):
+        return "low"
     return classify_domain(domain_of(url), brand=brand)
 
 
