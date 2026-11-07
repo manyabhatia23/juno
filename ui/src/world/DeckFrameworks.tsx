@@ -194,7 +194,7 @@ function Scatter({ slide, stacked = false }: { slide: DeckSlide; stacked?: boole
               )}
               <span className="min-w-0 text-[14px] leading-[1.4] text-graphite">
                 <span className="font-semibold text-ink-black">{p.label}</span>
-                {p.assumed ? <span className="text-smoke"> (placed by judgement)</span> : null}: {reasons[p.label]}
+                {p.assumed ? <span className="text-smoke"> (partly by judgement)</span> : null}: {reasons[p.label]}
               </span>
             </button>
           </li>
@@ -272,11 +272,11 @@ function Scatter({ slide, stacked = false }: { slide: DeckSlide; stacked?: boole
                       cx={d.x}
                       cy={d.y}
                       r={mine ? 24 : on ? 23 : 20}
-                      className="fill-paper-white"
+                      // Slightly darker than white, so pale logos still show.
+                      style={{ fill: '#e9ebee', ...(mine ? {} : { color: on ? 'rgba(15,29,51,0.8)' : 'rgba(15,29,51,0.55)' }) }}
                       stroke={mine ? 'var(--brand-fill, #1d3f6e)' : 'currentColor'}
                       strokeWidth={mine || on ? 3 : 1.5}
                       strokeDasharray={d.raw.assumed && !mine ? '3 2' : undefined}
-                      style={mine ? undefined : { color: on ? 'rgba(15,29,51,0.7)' : 'rgba(15,29,51,0.35)' }}
                     />
                     <image href={logo} x={d.x - (mine ? 16 : 13)} y={d.y - (mine ? 16 : 13)} width={mine ? 32 : 26} height={mine ? 32 : 26} preserveAspectRatio="xMidYMid meet" />
                   </g>
@@ -305,19 +305,22 @@ function Scatter({ slide, stacked = false }: { slide: DeckSlide; stacked?: boole
             );
           })}
         </svg>
+        {slide.survey_note ? (
+          <p className="shrink-0 text-[13px] text-graphite">{slide.survey_note}: positions come from prices and press, not from asking customers.</p>
+        ) : null}
         {points.some((p) => p.assumed) ? (
           <span className="flex shrink-0 flex-wrap items-center gap-4 text-[13px] text-smoke">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-graphite" /> placed from the sources
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full border-2 border-dashed border-graphite" /> placed by category knowledge, not evidence
+              <span className="h-2.5 w-2.5 rounded-full border-2 border-dashed border-graphite" /> partly by judgement: no source for one of the axes
             </span>
           </span>
         ) : null}
         {slide.takeaway ? (
-          <p className="shrink-0 rounded-[14px] bg-[#1f1a17] px-5 py-3 text-[15px] leading-[1.45] text-white">
-            <span className="font-bold" style={{ color: 'var(--brand-2, #e9c46a)' }}>What it tells us: </span>
+          <p className="shrink-0 rounded-[14px] bg-[color-mix(in_srgb,var(--brand-fill,#1f1a17)_70%,black)] px-5 py-3 text-[15px] leading-[1.45] text-white">
+            <span className="font-bold" style={{ color: 'var(--brand-2, #ffffff)' }}>What it tells us: </span>
             {slide.takeaway}
           </p>
         ) : null}

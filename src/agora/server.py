@@ -53,18 +53,21 @@ from agora.images import (
     hunt_brand_images,
     logo_colours,
     logo_ink,
+    product_palette,
 )
 from agora.llm.base import LLM
 from agora.persona_api import register_persona_routes
 from agora.pipeline.ab_test import ab_test, render_ab_report
 from agora.pipeline.ask import ask_juno
-from agora.pipeline.collabs import draft_collabs, load_collabs
+from agora.pipeline.collabs import add_small_creators, draft_collabs, load_collabs
 from agora.pipeline.deck import build_deck, product_lines, render_docx, render_pptx
 from agora.pipeline.interview import chat_reply
 from agora.pipeline.panel import reaction_wall, round_table
 from agora.pipeline.persona_report import draft_report, load_report, persona_transcripts
 from agora.pipeline.readiness import readiness_label, readiness_tier
+from agora.pipeline.storyline import find_facts
 from agora.posts_api import register_post_routes
+from agora.sources.quality import apply_quality_policy
 from agora.sources.summary import persona_evidence_summary
 from agora.sources_api import register_source_routes
 from agora.store.ab_tests import ABTest, ABTestStore
@@ -875,9 +878,39 @@ def _hunt_visuals(path: Path, company: str, urls: list[str], hunting: set[str]) 
     for key in ("portfolio", "photos", "articles", "logos"):
         if not visuals.get(key) and before.get(key):
             visuals[key] = before[key]
+    _colour_from_products(path, visuals.get("official") or {})
     # Remembered even when the site gave nothing, so it isn't read on every visit.
     visuals["official"] = visuals.get("official") or {"version": OFFICIAL_VERSION}
     _update_project_meta(path, visuals=visuals)
+
+
+def _colour_from_products(path: Path, official: dict[str, Any]) -> None:
+    """A brand whose website is all neutrals takes its colours from its products."""
+    brand = _project_meta(path).get("brand") or {}
+    if brand.get("palette_from") != "site" or not official.get("items"):
+        return
+    # The two most common product colours, with the room to carry white text.
+    pair = brand_pair(product_palette(official["items"]))
+    if not pair:
+        return
+    channels = lambda hex_: [int(hex_[i : i + 2], 16) for i in (1, 3, 5)]  # noqa: E731
+    deep = "#{:02x}{:02x}{:02x}".format(*(int(c * 0.82) for c in channels(pair[0])))
+    # The second colour sits on the first, so it's lifted to stay readable.
+    light = (
+        "#{:02x}{:02x}{:02x}".format(*(int(c + (255 - c) * 0.55) for c in channels(pair[1])))
+        if len(pair) > 1
+        else None
+    )
+    _update_project_meta(
+        path,
+        brand={
+            **brand,
+            "accent": deep,
+            "accent_text": readable_on_white(deep),
+            "accent2": light,
+            "palette_from": "products",
+        },
+    )
 
 
 def _update_project_meta(path: Path, **changes: Any) -> dict[str, Any]:
@@ -1769,6 +1802,38 @@ def create_app(
         )
         return _project_row(path)
 
+    @app.post("/api/research/look-up")
+    def research_look_up(body: AskRequest, conn: ConnDep) -> dict[str, Any]:
+        """Any agent can check a fact on the web: search, keep what's found, then answer."""
+        config = app.state.config
+        brief = BriefStore(conn).latest()
+        company = brief.company.split(":")[0].strip() if brief else ""
+
+        def search(question: str, domains: list[str] | None) -> list[Any]:
+            found = search_web(
+                question,
+                limit=6,
+                model=config.api_model_for("analyst"),
+                allowed_domains=domains,
+                question=True,
+            )
+            return apply_quality_policy(found, brand=company)[0]
+
+        if web_search_requirements_error() is None:
+            find_facts(conn, [{"question": body.question, "domains": []}], search)
+        try:
+            return ask_juno(build_llm(config, conn), conn, body.question, room=body.room)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.post("/api/map/research")
+    def map_research() -> dict[str, Any]:
+        """Find evidence behind the positioning map and redraw it (uses AI credits)."""
+        path = app.state.config.project_dir
+        market = _project_meta(path).get("market")
+        argv = ["map-research", *(["--market", market] if market else [])]
+        return {"job_id": JOBS.create(argv, path)["id"]}
+
     @app.get("/api/range-lines")
     def range_lines(company: str) -> dict[str, Any]:
         """A company's product lines, to offer as a focus. Free: no model, no credits."""
@@ -1797,6 +1862,26 @@ def create_app(
     def collabs() -> dict[str, Any]:
         """Nora's saved creator-collaboration ideas for the active company."""
         return load_collabs(app.state.config.project_dir)
+
+    @app.post("/api/collabs/small")
+    def collabs_small(conn: ConnDep) -> dict[str, Any]:
+        """Add micro and nano creators, only those web coverage names (uses AI credits)."""
+        config = app.state.config
+        if web_search_requirements_error() is not None:
+            raise HTTPException(status_code=422, detail="needs an API key for web search")
+
+        def search(question: str) -> list[Any]:
+            return search_web(
+                question, limit=6, model=config.api_model_for("analyst"), question=True
+            )
+
+        return add_small_creators(
+            build_llm(config, conn),
+            conn,
+            config.project_dir,
+            search,
+            _project_meta(config.project_dir).get("market"),
+        )
 
     @app.post("/api/collabs")
     def collabs_draft(conn: ConnDep) -> dict[str, Any]:
@@ -1885,7 +1970,7 @@ def create_app(
         _remember_active(path)
         meta = _project_meta(path)
         # Colours guessed by an older version are read again from the logo (free).
-        if (meta.get("brand") or {}).get("palette_from") not in ("logo", "site"):
+        if (meta.get("brand") or {}).get("palette_from") not in ("logo", "site", "products"):
             db = connect(path / "agora.db")
             try:
                 latest = BriefStore(db).latest()

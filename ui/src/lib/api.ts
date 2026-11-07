@@ -599,7 +599,7 @@ export interface DeckSlide {
   /** Headline: the recommended route, set apart. */
   callout?: string | null;
   /** Portfolio: product lines with photos. */
-  products?: { name: string; description?: string | null; image: string | null; source_url: string }[];
+  products?: { name: string; description?: string | null; image: string | null; source_url: string; photo_of?: string | null }[];
   source_url?: string | null;
   /** Scatter: the company's own point, drawn in its colour. */
   highlight?: string;
@@ -614,6 +614,7 @@ export interface DeckSlide {
   quote?: { text: string; who?: string | null; source?: string | null } | null;
   /** Story: a small line-art spot drawing (app, store, drive-thru, family…). */
   illustration?: string | null;
+  survey_note?: string | null;
   /** Moments: the dates coming up, worked out in code. */
   market?: string | null;
   /** Range: product-line categories with a photo and a few item names. */

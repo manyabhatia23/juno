@@ -52,6 +52,13 @@ social media: the type of creator, and real, named creators of that type.
   persona; if the only fit is unknown, choose a different niche. Every handle is
   checked, so give only handles you are confident exist; do not guess spellings.
   Never state follower counts or engagement rates.
+  After those leads, add up to 3 micro or nano creators in the niche who are
+  rising and real, from the coverage where possible, because they show it
+  working for ordinary people. Leave these out rather than guess a name.
+  Give each creator `platform` (where they're biggest: Instagram, TikTok or
+  YouTube) and `region` (the country they're best known in, e.g. "US", "India").
+  Include creators famous in the client's market first; add others only if they
+  really reach it.
 - Where it fits, tie a `hooks` idea to one of the dates above.
 - `tier_job` says what this niche's creators do in the plan, in a few words
   ("lead the story", "show first tries", "host it with friends").
@@ -75,6 +82,6 @@ Return one JSON object:
 "tier_job": "lead the story", "platform": "YouTube", "follower_range": "100k to 500k",
 "persona_ids": ["per_..."], "why": "... [E:ev_...]", "formats": ["Reels"],
 "hooks": ["..."], "search_terms": ["..."],
-"creators": [{"name": "...", "instagram": "handle", "tier": "mid", "why": "..."}],
+"creators": [{"name": "...", "instagram": "handle", "tier": "mid", "platform": "TikTok", "region": "US", "why": "..."}],
 "named_creators": [{"name": "...", "evidence_id": "ev_..."}]}]}
 Return JSON only, with no extra text or fences.

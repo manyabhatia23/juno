@@ -424,10 +424,9 @@ def build_deck(
                         for e in cited
                     ],
                     "products": _product_shots(item.get("products") or [], official_site),
-                    # Named products with no picture on the site still get said.
-                    "cards": item.get("cards")
-                    or [
-                        {"heading": name, "body": ""}
+                    # Named products with no picture on the site still get a tile.
+                    "unpictured": [
+                        name
                         for name in item.get("products") or []
                         if not _product_shots([name], official_site)
                     ],
@@ -600,8 +599,9 @@ def build_deck(
             }
         )
 
+    # The storyline is a snapshot of the company; tests live in Vera's room.
     tests = ABTestStore(conn).list()
-    if tests:
+    if tests and not story:
         test = tests[0]
         results = test.result.get("results") or []
         texts = {chr(65 + i): text for i, text in enumerate(test.variants)}
@@ -638,10 +638,10 @@ def build_deck(
         ordered = [t for t in (*TIER_ORDER, UNRATED) if tiers.get(t)]
         rank = {t: i for i, t in enumerate((*TIER_ORDER, UNRATED))}
         # Best sources first: official, then news and trade press, then the rest.
-        ranked = sorted(
+        ranked = _varied_sources(sorted(
             [e for e in evidence if e.url],
             key=lambda e: rank.get(evidence_tier(e, brand=company), 99),
-        )
+        ))
         slides.append(
             {
                 "kind": "chart",
@@ -804,37 +804,52 @@ def product_lines(products: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+# Words that say what kind of pack something is, not which product it is.
+_PACK_WORDS = {"the", "a", "kit", "set", "trio", "duo", "pair", "mini", "pack", "bundle", "edit"}
+
+
 def _product_shots(names: list[str], official: dict[str, Any]) -> list[dict[str, Any]]:
     """Pictures from the company's own site for the products a slide names.
 
-    The site's own wording often differs ("Peptide Lip Tint Set" against "the
-    lip tint set"), so every word of the shorter name must appear in the longer.
+    The site's wording often differs ("Peptide Lip Tint Set" against "the lip
+    tint set"). Limited sets may not be listed at all: those show the site's
+    closest product, and ``photo_of`` says which one it really is.
     """
-    key = lambda text: re.sub(r"[^a-z0-9]", "", text.lower())  # noqa: E731
-    words = lambda text: set(re.findall(r"[a-z0-9]+", text.lower())) - {"the", "a"}  # noqa: E731
-    items = [p for p in official.get("items") or [] if p.get("name")]
-    catalog = {key(p["name"]): p for p in items}
+    words = lambda text: set(re.findall(r"[a-z0-9]+", text.lower())) - _PACK_WORDS  # noqa: E731
+    items = [p for p in official.get("items") or [] if p.get("name") and p.get("image")]
     shots = []
     for name in names:
-        found = catalog.get(key(name)) or next(
-            (
-                p
-                for p in items
-                if p.get("image")
-                and words(name)
-                and (words(name) <= words(p["name"]) or words(p["name"]) <= words(name))
-            ),
-            None,
+        wanted = words(name)
+        # Exact names first: "Peptide Lip Tint Set" is "the peptide lip tint set".
+        full = lambda text: set(re.findall(r"[a-z0-9]+", text.lower())) - {"the", "a"}  # noqa: E731
+        scored = sorted(
+            items,
+            key=lambda p: (not full(name) <= full(p["name"]), -len(wanted & words(p["name"]))),
         )
-        if found and found.get("image"):
+        found = scored[0] if scored and wanted & words(scored[0]["name"]) else None
+        if found:
+            # A "trio" isn't the single product it's named after: say what's pictured.
             shots.append(
                 {
-                    "name": found["name"],
+                    "name": name,
                     "image": found["image"],
                     "source_url": found.get("source_url"),
+                    "photo_of": None if full(name) <= full(found["name"]) else found["name"],
                 }
             )
     return shots
+
+
+def _varied_sources(rows: list[Any], per_site: int = 2) -> list[Any]:
+    """The best sources, at most a couple from any one site, so a list isn't all
+    one company's filings. Anything held back follows the varied ones."""
+    seen: Counter[str] = Counter()
+    first, rest = [], []
+    for row in rows:
+        site = domain_of(getattr(row, "url", None)) or getattr(row, "source_type", "")
+        seen[site] += 1
+        (first if seen[site] <= per_site else rest).append(row)
+    return first + rest
 
 
 def _axis_words(axis: Any) -> str:
@@ -892,7 +907,7 @@ _FORMS = {
     "statement": ["statement"],
     "quote": ["quote"],
     "chart": ["chart"],
-    "product": ["product", "panel_cards"],
+    "product": ["product"],
     "plan": ["timeline", "steps", "columns", "spotlight"],
     "rows": ["ledger", "panel_rows", "dark_rows"],
     "stats_cards": ["panel", "band", "hero", "dark", "side_numbers"],
@@ -910,7 +925,7 @@ def _shape(slide: dict[str, Any]) -> str:
         return "quote"
     if layout == "chart" and slide.get("chart"):
         return "chart"
-    if layout == "product" and slide.get("products"):
+    if layout == "product" and (slide.get("products") or slide.get("unpictured")):
         return "product"
     if layout == "plan" and slide.get("cards"):
         return "plan"
@@ -1018,14 +1033,15 @@ def _map_reading(markdown: str, points: list[dict[str, Any]]) -> dict[str, Any]:
         key = re.sub(r"[^a-z0-9]", "", point["label"].lower())
         for line in lines:
             if key and key in re.sub(r"[^a-z0-9]", "", clean(line).lower())[:60]:
-                text = clean(line)
-                # "**Brand**: why" -> "why"
-                text = re.sub(rf"^\W*{re.escape(point['label'])}\s*", "", text)
+                # "**Brand** (x 0.4, y 0.8): why", tags kept so figures can be checked.
+                text = re.sub(r"[*_]", "", line)
+                text = re.sub(rf"^\W*{re.escape(point['label'])}\s*", "", text, flags=re.I)
                 text = re.sub(r"^\([^)]*\)\s*", "", text).lstrip(":-– ")
-                # A brand placed by judgement keeps its reason in the assumption note.
-                note = re.search(r"\[assumption:\s*([^\]]+)\]", line, re.I)
-                reason = flagged(text, 150).strip(" .")
-                reason = reason or (note.group(1).strip() if note else "")
+                text = re.sub(r"^assumption\W+", "", text, flags=re.I)
+                sentences = [flagged(part) for part in split_sentences(text)[:2]]
+                reason = " ".join(part for part in sentences if part).strip()
+                if point.get("assumed") and point.get("why"):
+                    reason = point["why"]
                 if reason:
                     reasons[point["label"]] = reason[:1].upper() + reason[1:]
                 break
@@ -1041,7 +1057,11 @@ def _map_reading(markdown: str, points: list[dict[str, Any]]) -> dict[str, Any]:
         if len(takeaway) + len(sentence) > 260:
             break
         takeaway = f"{takeaway} {sentence}".strip()
-    return {"reasons": reasons, "takeaway": takeaway}
+    # A map is only as firm as what's behind it, so it says so.
+    survey = "No customer survey sits behind this map" if re.search(
+        r"no customer survey", markdown, re.I
+    ) else None
+    return {"reasons": reasons, "takeaway": takeaway, "survey_note": survey}
 
 
 def _scatter(data: dict[str, Any], x_key: str, y_key: str) -> list[dict[str, Any]]:
@@ -1056,11 +1076,17 @@ def _scatter(data: dict[str, Any], x_key: str, y_key: str) -> list[dict[str, Any
         label = str(point.get("label") or point.get("name") or "").strip()
         if label:
             entry: dict[str, Any] = {"label": label[:40], "x": x, "y": y}
-            if "source" in point and not re.search(
-                r"\b(?:E:\s*\w+|evi?_\w+)", str(point.get("source") or "")
+            cited = str(point.get("source") or "")
+            if "source" in point and (
+                "assumption" in cited.lower() or not re.search(r"\b(?:E:\s*\w+|evi?_\w+)", cited)
             ):
                 # Placed by judgement, not by a cited source: drawn hollow.
                 entry["assumed"] = True
+                note = re.search(r"assumption:\s*([^\]]+)", str(point.get("source") or ""), re.I)
+                if note:
+                    # Row ids mean nothing to a reader: "price from E:ev_1; ..." -> "...".
+                    why = re.sub(r"[^;,]*\bE:\s*\w+[;,]?\s*", "", note.group(1)).strip(" ;,")
+                    entry["why"] = why or note.group(1).strip()
             points.append(entry)
     return points
 

@@ -441,16 +441,48 @@ def competitor_logos(names: list[str]) -> dict[str, str]:
     logos: dict[str, str] = {}
     for name in names[:8]:
         found = brand_portfolio(name, max_products=0)
-        if found.get("logo"):
-            logos[name] = found["logo"]
+        logo = found.get("logo")
+        # A parent company's logo (Laneige's owner) isn't this brand's.
+        if not logo or _squash(name) not in _squash(unquote(logo)):
+            logo = site_logo(name) or logo
+        if logo:
+            logos[name] = logo
         time.sleep(0.5)  # be gentle with Wikidata
     return logos
+
+
+def site_logo(name: str) -> str | None:
+    """A newer brand's icon from its own website, when Wikidata doesn't know it.
+
+    The site is guessed from the name and kept only if its page names the brand.
+    """
+    key = _squash(name)
+    if not key:
+        return None
+    site = f"https://www.{key}.com/"
+    try:
+        _check_public(site)
+        page = _get(site)
+        if key not in _squash(page.text[:60_000]):
+            return None
+    except (BrandFetchError, requests.RequestException):
+        return None
+    best: tuple[int, str] | None = None
+    for tag in re.finditer(r"<link\b[^>]*>", page.text[:200_000], re.I):
+        attrs = _attrs(tag.group(0))
+        if "icon" not in (attrs.get("rel") or "").lower() or not attrs.get("href"):
+            continue
+        size = max((int(n) for n in re.findall(r"\d+", attrs.get("sizes") or "")), default=32)
+        size += 500 if "apple" in (attrs.get("rel") or "") else 0
+        if best is None or size > best[0]:
+            best = (size, urljoin(page.url, attrs["href"]))
+    return best[1] if best else f"https://www.google.com/s2/favicons?domain={key}.com&sz=128"
 
 
 # ------------------------------------------------------------------ the brand's own site
 
 # Bumped when the reader improves, so older projects read their site again.
-OFFICIAL_VERSION = 3
+OFFICIAL_VERSION = 4
 # Sites that refuse scripts are read from the Wayback Machine's public copy.
 WAYBACK = "https://web.archive.org/web/{stamp}id_/{url}"
 _RANGE_LINK_RE = re.compile(
@@ -656,9 +688,48 @@ def store_feed_range(website: str) -> dict[str, Any]:
         "page": website,
         "read_from": "store",
         "lines": [{"name": name, "items": items} for name, items in biggest][:8],
-        "items": every[:60],
+        "items": every[:300],
         "hero": biggest[0][1][0],
     }
+
+
+def product_palette(items: list[dict[str, Any]], samples: int = 40) -> list[str]:
+    """The colours of what a brand actually sells, most common first.
+
+    For brands whose website is all neutrals: their products carry the look
+    (Rhode's nudes and roses, not its grey page text).
+    """
+    import colorsys
+    import io
+    from collections import Counter, defaultdict
+
+    from PIL import Image
+
+    groups: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
+    products_with: Counter[int] = Counter()
+    step = max(1, len(items) // samples)
+    for item in items[::step][:samples]:
+        try:
+            raw = requests.get(item["image"], timeout=10).content
+            pixels = Image.open(io.BytesIO(raw)).convert("RGB").resize((40, 40)).tobytes()
+        except (requests.RequestException, OSError, KeyError, ValueError):
+            continue
+        here: Counter[int] = Counter()
+        for i in range(0, len(pixels), 3):
+            pixel = (pixels[i], pixels[i + 1], pixels[i + 2])
+            hue, light, sat = colorsys.rgb_to_hls(*(c / 255 for c in pixel))
+            if sat > 0.2 and 0.2 < light < 0.8:
+                bin_ = int(hue * 18)
+                here[bin_] += 1
+                groups[bin_].append(pixel)
+        # Counted by how many products wear it, so one odd product can't set the look.
+        products_with.update(k for k, n in here.items() if n >= 48)
+    return [
+        "#{:02x}{:02x}{:02x}".format(
+            *(sum(p[i] for p in groups[k]) // len(groups[k]) for i in range(3))
+        )
+        for k, _ in products_with.most_common(3)
+    ]
 
 
 def official_range(

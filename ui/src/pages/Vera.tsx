@@ -33,10 +33,10 @@ function RankingTable({ result }: { result: ABResult }) {
           <tr className="text-smoke">
             <th className="py-2 pr-3 font-medium">Rank</th>
             <th className="py-2 pr-3 font-medium">Variant</th>
-            <th className="py-2 pr-3 font-medium">Mean</th>
-            <th className="py-2 pr-3 font-medium">Spread</th>
+            <th className="py-2 pr-3 font-medium">Score /5</th>
+            <th className="py-2 pr-3 font-medium">Disagreement</th>
             <th className="py-2 pr-3 font-medium">Would share</th>
-            <th className="py-2 font-medium">Alienates</th>
+            <th className="py-2 font-medium">Puts off</th>
           </tr>
         </thead>
         <tbody>
@@ -119,6 +119,10 @@ function ResultView({ result }: { result: ABResult }) {
         </p>
       </div>
       <RankingTable result={result} />
+      <p className="text-[13px] leading-[1.5] text-graphite">
+        <span className="font-semibold text-ink-black">How to read this: </span>
+        Score is how likely customers say they are to act on it, from 1 (puts me off) to 5 (I’d act on it). Disagreement is how split they are: 0 means they all agree, and above 1 means it divides people. Would share is how many would pass it on. Puts off is anyone who scored it 2 or lower.
+      </p>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         {result.results.map((row) => (
           <VariantCard key={row.letter} row={row} />

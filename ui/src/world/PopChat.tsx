@@ -20,6 +20,7 @@ import {
   AGENT_NAMES,
   askLine,
   doneLine,
+  lastAnswer,
   parseTask,
   splitMentions,
   startTask,
@@ -370,7 +371,8 @@ export function PopChat() {
   function finishTask(where: SceneKind, line: Line, failure?: string) {
     const agent = line.from as SceneKind;
     updateLine(where, line.id, { taskState: failure ? 'failed' : 'done' });
-    const text = failure ? `That didn’t work: ${failure}` : doneLine(line.task as Task);
+    const task = line.task as Task;
+    const text = failure ? `That didn’t work: ${failure}` : task.kind === 'lookup' && lastAnswer ? lastAnswer : doneLine(task);
     push(where, { id: `d${Date.now()}`, from: agent, text, go: failure || agent === 'atrium' ? undefined : (agent as SceneKind) });
     void client.invalidateQueries();
     ting();
@@ -406,7 +408,7 @@ export function PopChat() {
       return;
     }
     updateLine(where, line.id, { taskState: 'running' });
-    startTask(line.task as Task, line.said ?? '').then(
+    startTask(line.task as Task, line.said ?? '', line.from as SceneKind).then(
       (jobId) => {
         if (jobId) {
           updateLine(where, line.id, { jobId });

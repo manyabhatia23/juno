@@ -13,7 +13,8 @@ export type Task =
   | { kind: 'creators' }
   | { kind: 'revise'; feedback: string }
   | { kind: 'abtest'; variants: string[] }
-  | { kind: 'report' };
+  | { kind: 'report' }
+  | { kind: 'lookup'; question: string };
 
 export const AGENT_NAMES: { name: string; room: SceneKind; does: string }[] = [
   { name: 'Athena', room: 'library', does: 'Research and the presentation' },
@@ -47,6 +48,10 @@ export function splitMentions(text: string): Message[] {
 /** The job a message asks for, or null when it's a question to answer. */
 export function parseTask(room: SceneKind, text: string): Task | null {
   const said = text.trim();
+  // Every agent can go and check something for herself.
+  if (room !== 'atrium' && /^(please\s+)?(check|confirm|verify|fact.?check|look up|look into|find out|research)\b/i.test(said)) {
+    return { kind: 'lookup', question: said };
+  }
   // A plain question gets an answer; "can you write…?" is still a request.
   if (said.endsWith('?') && !/^(can|could|would|will) you\b/i.test(said)) return null;
   if (room === 'library' && /\b(update|redo|refresh|re-?run|rewrite|rebuild|research)\b/i.test(said)) {
@@ -78,6 +83,8 @@ export function parseTask(room: SceneKind, text: string): Task | null {
 
 export function askLine(task: Task): string {
   switch (task.kind) {
+    case 'lookup':
+      return 'I’ll search the web for that, add what I find to the sources, and tell you.';
     case 'research':
       return task.horizon === 'immediate'
         ? 'I’ll research this again and rewrite the presentation as a plan for the next 90 days.'
@@ -101,6 +108,8 @@ export function askLine(task: Task): string {
 
 export function doneLine(task: Task): string {
   switch (task.kind) {
+    case 'lookup':
+      return 'Done. I added what I found to the sources.';
     case 'research':
       return 'Done. The presentation is updated.';
     case 'rework':
@@ -118,6 +127,9 @@ export function doneLine(task: Task): string {
   }
 }
 
+/** What the agent found on the last look-up, said back when it finishes. */
+export let lastAnswer: string | null = null;
+
 const DONE = new Set(['done', 'finished', 'succeeded', 'success', 'completed']);
 const FAILED = new Set(['failed', 'error', 'cancelled', 'canceled']);
 
@@ -133,8 +145,18 @@ export async function waitForJob(id: string): Promise<void> {
 }
 
 /** Start a task. Returns a job id for long ones; short ones finish before returning. */
-export async function startTask(task: Task, say: string): Promise<string | null> {
+export async function startTask(task: Task, say: string, room?: SceneKind): Promise<string | null> {
   switch (task.kind) {
+    case 'lookup': {
+      const res = await fetch('/api/research/look-up', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: task.question, room: room === 'atrium' ? null : room }),
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      lastAnswer = ((await res.json()) as { answer: string }).answer;
+      return null;
+    }
     case 'research': {
       const project = await api.updateResearch(task.horizon);
       return project.job_id ?? null;

@@ -48,7 +48,7 @@ COLLABS_FILE = "collabs.json"
 _E_RE = re.compile(r"\[E:\s*([A-Za-z0-9_]+)\]")
 _EVIDENCE_ROWS = 25
 _PLATFORMS = {"instagram": "Instagram", "tiktok": "TikTok", "youtube": "YouTube"}
-_CREATORS_PER_IDEA = 3
+_CREATORS_PER_IDEA = 6
 
 
 _TIERS = ("nano", "micro", "mid", "macro", "mega")
@@ -136,6 +136,8 @@ def _suggested(raw: dict[str, Any]) -> list[dict[str, str]]:
                     "name": plain(creator.get("name"), 80),
                     "why": plain(creator.get("why"), 200),
                     "tier": tier if tier in _TIERS else None,
+                    "region": plain(creator.get("region"), 30),
+                    "platform": plain(creator.get("platform"), 20),
                 }
             )
         if len(out) >= _CREATORS_PER_IDEA:
@@ -185,6 +187,7 @@ def draft_collabs(
         for query in (
             f"{company} influencer partnership creators campaign this year{where}",
             f"most popular creators people talk about {company} category {where}".strip(),
+            f"rising micro and nano creators in the {company} category{where}",
         ):
             try:
                 talked_about += [f"{r.title or ''}: {r.text[:500]}" for r in search(query)]
@@ -250,6 +253,8 @@ def draft_collabs(
                     **profile,
                     "why": suggestion["why"],
                     "tier": suggestion.get("tier"),
+                    "region": suggestion.get("region"),
+                    "platform": suggestion.get("platform"),
                     "evidence_id": mentioned,
                     "verified": bool(profile.get("verified_by")),
                 }
@@ -281,6 +286,93 @@ def draft_collabs(
     unconfirmed = sum(1 for i in ideas for c in i["creators"] if not c["verified"])
     data = {"created_at": utcnow(), "ideas": ideas, "unconfirmed": unconfirmed}
     return fill_photos(Path(project_dir), data)
+
+
+def add_small_creators(
+    llm: LLM,
+    conn: sqlite3.Connection,
+    project_dir: Path,
+    search: Callable[[str], list[Any]],
+    market: str | None = None,
+) -> dict[str, Any]:
+    """Add micro and nano creators to the saved ideas, only those coverage names.
+
+    Smaller creators are where a model's memory is least reliable, so names must
+    come from a web search and appear in its text; code checks that.
+    """
+    data = load_collabs(project_dir)
+    ideas = data.get("ideas") or []
+    brief = BriefStore(conn).latest()
+    if not ideas or brief is None:
+        return data
+    where = f" in {market}" if market else ""
+    rows: list[Any] = []
+    for idea in ideas[:3]:
+        niche = idea.get("niche") or idea.get("archetype")
+        for query in (
+            f"best {niche} micro influencers under 100k followers{where}",
+            f"rising small {niche} creators to watch{where}",
+        ):
+            try:
+                rows += search(query)
+            except Exception:  # noqa: BLE001 - one failed search shouldn't stop the rest
+                continue
+    if not rows:
+        return data
+    texts = [f"{r.title or ''} ({r.url or ''})\n{r.text[:2500]}" for r in rows]
+    written = llm.complete_json(
+        render_prompt(
+            "collab_small",
+            company=brief.company.split(":")[0].strip(),
+            untrusted_rules=UNTRUSTED_RULES,
+            types=fence_data(
+                "\n".join(f"{i['id']}: {i.get('niche') or i.get('archetype')}" for i in ideas[:3]),
+                "TYPES",
+            ),
+            coverage=fence_data("\n\n".join(texts), "COVERAGE"),
+        ),
+        role="writer",
+        required_keys=("types",),
+    )
+    corpus = " ".join(texts).lower()
+    by_id = {idea["id"]: idea for idea in ideas}
+    for found in written.get("types") or []:
+        idea = by_id.get(found.get("id")) if isinstance(found, dict) else None
+        if idea is None:
+            continue
+        for creator in (found.get("creators") or [])[:3]:
+            name = plain(creator.get("name"), 80) if isinstance(creator, dict) else ""
+            # Checked in code: the name really is in what the search returned.
+            # A lone first name ("Ale") can't be checked against anything.
+            if len(name.split()) < 2 or name.lower() not in corpus:
+                continue
+            handle = clean_handle(str(creator.get("instagram") or "")) or re.sub(
+                r"[^a-z0-9_.]", "", name.lower()
+            )
+            if any(c["handle"] == handle for c in idea.get("creators") or []):
+                continue
+            tier = str(creator.get("tier") or "").strip().lower()
+            source = next((r.url for r in rows if name.lower() in (r.text or "").lower()), None)
+            idea.setdefault("creators", []).append(
+                {
+                    "handle": handle,
+                    "name": name,
+                    "followers": None,
+                    "bio": None,
+                    "url": source or f"https://www.instagram.com/{handle}/",
+                    "photo": False,
+                    "verified_by": None,
+                    "why": plain(creator.get("why"), 200),
+                    "tier": tier if tier in ("micro", "nano") else "micro",
+                    "region": plain(creator.get("region"), 30),
+                    "platform": plain(creator.get("platform"), 20),
+                    "evidence_id": None,
+                    "verified": False,
+                    "found_in": source,
+                }
+            )
+    (Path(project_dir) / "collabs.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return data
 
 
 def fill_photos(project_dir: Path, data: dict[str, Any] | None = None) -> dict[str, Any]:

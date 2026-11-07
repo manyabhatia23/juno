@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from agora.pipeline.deck import _axis_words, bullets, clean, sections, shorten, vary_slides
+from agora.pipeline.deck import (
+    _axis_words,
+    _map_reading,
+    bullets,
+    clean,
+    sections,
+    shorten,
+    vary_slides,
+)
 
 
 def test_clean_drops_citations_and_assumptions() -> None:
@@ -314,3 +322,15 @@ def test_now_next_later_only_on_the_final_plan() -> None:
     ]
     vary_slides(slides)
     assert [s["cards"][0]["tag"] for s in slides] == [None, None, "Now"]
+
+
+def test_a_map_reason_survives_figures_and_says_why_a_brand_was_judged() -> None:
+    markdown = (
+        "## Reading the map\n"
+        "- **Acme** (x 0.4, y 0.8): Price averages $28 [E:ev_1]. It sells out often [E:ev_2].\n"
+        "- **Beta** (x 0.5, y 0.5): Assumption. Nothing names it.\n"
+    )
+    points = [{"label": "Acme"}, {"label": "Beta", "assumed": True, "why": "no price source"}]
+    reasons = _map_reading(markdown, points)["reasons"]
+    assert reasons["Acme"].startswith("Price averages $28")
+    assert reasons["Beta"] == "No price source"
