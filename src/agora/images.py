@@ -451,6 +451,26 @@ def competitor_logos(names: list[str]) -> dict[str, str]:
     return logos
 
 
+def wordmark_in_page(page: str, name: str, base_url: str) -> str | None:
+    """The brand's real logo file named on its own page ("rhode-footer-logo.png").
+
+    Better than a favicon: it's the actual wordmark. Product shots and payment
+    badges with "logo" in their names are skipped.
+    """
+    key = _squash(name)
+    found = re.findall(r"""[^"'\s,]*logo[^"'\s,]*\.(?:png|svg|webp)(?:\?[^"'\s,]*)?""", page, re.I)
+    usable = [
+        url
+        for url in dict.fromkeys(found)
+        if key in _squash(url.rsplit("/", 1)[-1])
+        and not re.search(r"product|card|afterpay|klarna|payment|favicon|\bicon\b", url, re.I)
+    ]
+    if not usable:
+        return None
+    sized = next((u for u in usable if "_320x" in u), usable[0])
+    return urljoin(base_url, sized)
+
+
 def site_logo(name: str) -> str | None:
     """A newer brand's icon from its own website, when Wikidata doesn't know it.
 

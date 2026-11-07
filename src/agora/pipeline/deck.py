@@ -689,6 +689,9 @@ def build_deck(
     vary_slides(slides)
     logos = visuals.get("logos") or {}
     squash = {re.sub(r"[^a-z0-9]", "", k.lower()): v for k, v in logos.items()}
+    # The company on its own map, whichever spelling the map uses.
+    if portfolio.get("logo"):
+        squash[re.sub(r"[^a-z0-9]", "", company.lower())] = portfolio["logo"]
     for number, slide in enumerate(slides, start=1):
         slide["number"] = number
         slide["act"] = slide.get("act") or _ACTS.get(slide["kind"], "")

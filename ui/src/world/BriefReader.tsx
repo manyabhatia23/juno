@@ -16,7 +16,27 @@ interface Section {
   body: string;
 }
 
-function split(markdown: string): { intro: string; sections: Section[] } {
+// Notes the writer left for itself, not findings: "how sure am I" tables and
+// lists of what's missing. The open questions keep their own section at the end.
+const WRITER_NOTES = /^(confidence summary|evidence (gaps|limits)\b.*|what remains unverified)$/i;
+
+/** The brief as a reader should see it: no writer's notes, and tables that hold together. */
+function tidy(markdown: string): string {
+  const kept: string[] = [];
+  let skipLevel = 0;
+  for (const line of markdown.split('\n')) {
+    const heading = /^(#{3,6})\s+(.*)$/.exec(line);
+    const anyHeading = /^(#{1,6})\s/.exec(line);
+    if (skipLevel && anyHeading && anyHeading[1].length <= skipLevel) skipLevel = 0;
+    if (heading && WRITER_NOTES.test(heading[2].trim())) skipLevel = heading[1].length;
+    if (!skipLevel) kept.push(line);
+  }
+  // A blank line between table rows breaks the table into raw text.
+  return kept.join('\n').replace(/^(\|.*\|)\s*\n\s*\n(?=\|)/gm, '$1\n');
+}
+
+function split(raw: string): { intro: string; sections: Section[] } {
+  const markdown = tidy(raw);
   const parts = markdown.split(/^## +/m);
   const intro = parts[0].replace(/^# .*$/m, '').trim();
   const sections = parts.slice(1).map((part, i) => {
@@ -110,6 +130,7 @@ function useVisuals(sections: Section[], deck: Deck | undefined): Map<string, Se
     const people = slides.find((s) => s.kind === 'people');
     const chart = slides.find((s) => s.kind === 'chart');
     let mapped = false;
+    let peopleShown = false;
     for (const [index, section] of sections.entries()) {
       // The opening section's numbers are already "At a glance".
       if (index === 0) continue;
@@ -123,7 +144,9 @@ function useVisuals(sections: Section[], deck: Deck | undefined): Map<string, Se
         out.set(section.id, { wide: true, node: <Visual title={scatter.title}><FrameworkSlide slide={scatter} stacked /></Visual> });
         continue;
       }
-      if (/customer|segment|consumer|audience|who /.test(t) && people) {
+      // Once: the first section about customers, not every one that mentions them.
+      if (/customer|segment|consumer|audience|who /.test(t) && people && !peopleShown) {
+        peopleShown = true;
         out.set(section.id, { node: <Visual title="Who the customers are"><People slide={people} /></Visual> });
         continue;
       }

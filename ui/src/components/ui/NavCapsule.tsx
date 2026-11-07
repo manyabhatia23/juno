@@ -5,9 +5,9 @@ import { JunoLogo } from '../../world/JunoLogo';
 import { ThemeToggle } from '../../world/theme';
 
 /**
- * The top bar, kept quiet: Juno's logo, then "Juno" (home) and the other
- * rooms as plain words with a thin underline on the one you're in, and the
- * light/dark switch. Everything else lives in the rooms themselves.
+ * The top bar, kept quiet: Juno's mark, then "Juno" (home) and the other rooms
+ * as plain words with a thin underline on the one you're in, and the light/dark
+ * switch. The name appears once, as the first tab.
  */
 export function NavCapsule() {
   const { pathname } = useLocation();
@@ -19,7 +19,7 @@ export function NavCapsule() {
         className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-4 px-4 pt-1.5 sm:h-12 sm:flex-nowrap sm:pt-0 md:px-6"
       >
         <NavLink to="/" className="flex shrink-0 items-center" aria-label="Juno home">
-          <JunoLogo className="max-sm:[&>span:last-child]:hidden" />
+          <JunoLogo className="[&>span:last-child]:hidden" />
         </NavLink>
         <ul
           className={cn(
@@ -57,7 +57,6 @@ export function NavCapsule() {
             );
           })}
         </ul>
-        <span className="h-4 w-px shrink-0 bg-gilt max-sm:hidden" aria-hidden="true" />
         <span className="max-sm:ml-auto">
           <ThemeToggle />
         </span>

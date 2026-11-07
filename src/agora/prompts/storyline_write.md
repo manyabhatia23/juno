@@ -41,6 +41,17 @@ under 9 words, ledes under 22 words, card headings under 6 words, card bodies
 under 24 words, labels under 8 words, table cells under 16 words, quotes
 under 30 words. Do not write more cards or rows than the form allows.
 
+Include what the brand has done lately: one slide on its recent collaborations
+and partnerships, named and dated, saying what the plan should learn from them.
+Skip it only if the evidence names none.
+
+A quote must prove its slide's title, in the words of the people the title is
+about: a line from a founder can't show that customers are annoyed. If no such
+quote exists, use another form.
+
+The risks slide names any live legal or regulatory dispute in the evidence, such
+as a trademark suit. Every card and plan step has its own heading.
+
 Change the form as you go: no two slides in a row may use the same form, and
 no form more than three times. Show each number big only once in the deck, the
 first time it matters; later slides refer to it in words. Use "plan" for one

@@ -155,6 +155,10 @@ textarea:focus-visible,
 .sl-kids > * > *:nth-child(3) { animation-delay: 80ms; }
 .sl-kids > * > *:nth-child(n+4) { animation-delay: 120ms; }
 
+/* The Notice Board: beige in light mode, light blue against the dark. */
+.notice-board { background: #efe6d3; --tw-ring-color: #d9caa9; }
+:root[data-theme='dark'] .notice-board { background: #e6f0f8; --tw-ring-color: #c5d9ea; }
+
 /* Passing through a door on the atrium: the arch swells and the page whitens. */
 @keyframes door-through {
   0% { transform: none; }

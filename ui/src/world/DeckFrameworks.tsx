@@ -278,7 +278,7 @@ function Scatter({ slide, stacked = false }: { slide: DeckSlide; stacked?: boole
                       strokeWidth={mine || on ? 3 : 1.5}
                       strokeDasharray={d.raw.assumed && !mine ? '3 2' : undefined}
                     />
-                    <image href={logo} x={d.x - (mine ? 16 : 13)} y={d.y - (mine ? 16 : 13)} width={mine ? 32 : 26} height={mine ? 32 : 26} preserveAspectRatio="xMidYMid meet" />
+                    <image href={logo} x={d.x - (mine ? 20 : 13)} y={d.y - (mine ? 20 : 13)} width={mine ? 40 : 26} height={mine ? 40 : 26} preserveAspectRatio="xMidYMid meet" />
                   </g>
                 ) : d.raw.assumed && !mine ? (
                   <circle cx={d.x} cy={d.y} r={on ? 8 : 7} className="fill-paper-white stroke-graphite" strokeWidth={2} strokeDasharray="3 2" />
