@@ -1,4 +1,18 @@
-# Juno
+<h1 align="center">Juno</h1>
+
+<p align="center"><strong>Hear what your customers think before you spend a dollar.</strong></p>
+
+<p align="center">
+  <img src="docs/juno-tour.gif" alt="A tour of Juno: the atrium, the rooms, Athena's deck and the Agora" width="900">
+</p>
+
+<p align="center">
+  <a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">Watch the one-minute tour</a>
+  &nbsp;·&nbsp;
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white">
+  <img alt="React + TypeScript" src="https://img.shields.io/badge/React-TypeScript-3178C6?logo=react&logoColor=white">
+  <img alt="Built with Claude" src="https://img.shields.io/badge/AI-Claude-D97757">
+</p>
 
 Juno is an AI marketing team that does the early research and planning an agency would do for a brand. Enter any company and choose a market, and a team of six AI agents researches it, builds a client-ready strategy deck, creates customer personas you can talk to, and turns the strategy into content.
 
@@ -162,3 +176,7 @@ Parts of the research method are adapted from open-source work, with full licenc
 - **Marketing skill libraries** ([coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills), MIT; [OpenClaudia/openclaudia-skills](https://github.com/OpenClaudia/openclaudia-skills), MIT; [aaron-he-zhu/aaron-marketing-skills](https://github.com/aaron-he-zhu/aaron-marketing-skills), Apache-2.0). Deliverable templates and quality gate rules are adapted from them.
 
 Each adapted prompt in `src/agora/prompts/` notes its source.
+
+## Licence
+
+Copyright © 2026 Manya. All rights reserved. The code is published for reading and reference; please ask before reusing it.
