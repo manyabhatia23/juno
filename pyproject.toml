@@ -12,6 +12,7 @@ dependencies = [
     "requests>=2.31",
     "python-dotenv>=1.0",
     "markitdown[docx,pdf,pptx,xlsx]>=0.1",
+    "scipy>=1.11",
 ]
 
 [project.scripts]
@@ -29,7 +30,8 @@ dev = [
 ]
 ui = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
 api = ["anthropic>=0.40"]
-validation = ["scipy>=1.11"]
+# SciPy is now a core dependency; the extra is kept so older install commands still work.
+validation = []
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agora"]
