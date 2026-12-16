@@ -297,3 +297,38 @@ def test_truncated_response_fails_fast_and_is_not_cached(
         client.complete_json("write a long deliverable", role="writer")
     assert len(module._state["calls"]) == 1  # type: ignore[attr-defined]
     assert conn.execute("SELECT COUNT(*) FROM llm_cache").fetchone()[0] == 0
+
+
+def test_complete_with_images_sends_image_blocks_and_caches(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, conn: sqlite3.Connection
+) -> None:
+    """Images go first as base64 blocks, the text last, and the reply is cached by image too."""
+    from agora.llm.base import supports_vision
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    module = _make_fake_anthropic(responses=['{"answers": {"rating": 4}}', "second"])
+    _install_fake(monkeypatch, module)
+    client = AnthropicClient(_config(tmp_path), conn=conn)
+    assert supports_vision(client)
+    assert not supports_vision(ClaudeCLI(_config(tmp_path), conn=conn))
+
+    image = {"media_type": "image/png", "data": "QUJD"}
+    result = client.complete_with_images("rate it", [image], system="be you", role="respondent")
+    assert result == '{"answers": {"rating": 4}}'
+    content = module._state["calls"][0]["messages"][0]["content"]  # type: ignore[attr-defined]
+    assert content[0] == {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/png", "data": "QUJD"},
+    }
+    assert content[1] == {"type": "text", "text": "rate it"}
+    assert module._state["calls"][0]["model"] == "claude-haiku-5-5"  # type: ignore[attr-defined]
+
+    # Same prompt with the same image is a cache hit; a different image is not.
+    again = client.complete_with_images("rate it", [image], system="be you", role="respondent")
+    assert again == result
+    assert len(module._state["calls"]) == 1  # type: ignore[attr-defined]
+    other = client.complete_with_images(
+        "rate it", [{"media_type": "image/png", "data": "REVG"}], system="be you", role="respondent"
+    )
+    assert other == "second"
+    assert len(module._state["calls"]) == 2  # type: ignore[attr-defined]

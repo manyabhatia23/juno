@@ -34,6 +34,7 @@ so repeated calls sharing a system prefix earn the cached-read discount.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sqlite3
 import threading
@@ -148,13 +149,13 @@ class AnthropicClient:
             raise LLMError(f"anthropic API call failed: {outcome['error']}") from outcome["error"]
         return outcome["response"]
 
-    def _invoke(self, prompt: str, system: str | None, model: str) -> str:
+    def _invoke(self, prompt: str | list[dict[str, Any]], system: str | None, model: str) -> str:
         """Run one Anthropic Messages API call and return the response text.
 
         Parameters
         ----------
-        prompt : str
-            User prompt text.
+        prompt : str or list of dict
+            User prompt text, or a list of content blocks (images then text).
         system : str or None
             System prompt text. When present it is sent as a single text block
             tagged ``cache_control: {type: 'ephemeral'}`` for prompt caching.
@@ -242,6 +243,72 @@ class AnthropicClient:
             self._cache_put(key, model, result)
             return result
 
+        assert last_error is not None
+        raise last_error
+
+    def complete_with_images(
+        self,
+        prompt: str,
+        images: list[dict[str, str]],
+        *,
+        system: str | None = None,
+        role: str = "default",
+    ) -> str:
+        """Return the text completion for ``prompt`` shown alongside images.
+
+        Parameters
+        ----------
+        prompt : str
+            User prompt text, sent after the images.
+        images : list of dict
+            Each ``{"media_type": "image/png", "data": "<base64>"}``. Sent
+            as image content blocks so the model sees the pictures.
+        system : str or None, optional
+            System prompt text, sent as a cached system block.
+        role : str, optional
+            Role used to resolve the API model via ``Config.api_model_for``.
+
+        Returns
+        -------
+        str
+            The completion text. Cached like a text call, with the image
+            bytes folded into the cache key.
+        """
+        model = self.config.api_model_for(role)
+        digest = hashlib.sha256()
+        for image in images:
+            digest.update(image.get("media_type", "").encode("utf-8"))
+            digest.update(image.get("data", "").encode("utf-8"))
+        key = _cache_key(model, system, f"{prompt}\n<<images {digest.hexdigest()}>>")
+        cached = self._cache_get(key)
+        if cached is not None:
+            return cached
+        content: list[dict[str, Any]] = [
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": image["media_type"],
+                    "data": image["data"],
+                },
+            }
+            for image in images
+        ]
+        content.append({"type": "text", "text": prompt})
+        last_error: LLMError | None = None
+        attempts = 1 + len(_RETRY_DELAYS_S)
+        for attempt in range(attempts):
+            try:
+                result = self._invoke(content, system, model)
+            except LLMTruncatedError:
+                raise
+            except LLMError as exc:
+                last_error = exc
+                if attempt < len(_RETRY_DELAYS_S):
+                    time.sleep(_RETRY_DELAYS_S[attempt])
+                continue
+            self._cache_put(key, model, result)
+            return result
         assert last_error is not None
         raise last_error
 

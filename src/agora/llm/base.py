@@ -104,6 +104,19 @@ class FakeLLM:
                 raise AssertionError(f"FakeLLM exhausted; last prompt: {prompt[:120]!r}")
             return self.responses.pop(0)
 
+    def complete_with_images(
+        self,
+        prompt: str,
+        images: list[dict[str, str]],
+        *,
+        system: str | None = None,
+        role: str = "default",
+    ) -> str:
+        """Record the images on the call, then answer like ``complete``."""
+        text = self.complete(prompt, system=system, role=role)
+        self.calls[-1]["images"] = [dict(image) for image in images]
+        return text
+
     def complete_json(
         self,
         prompt: str,
@@ -115,3 +128,8 @@ class FakeLLM:
         value = extract_json(self.complete(prompt, system=system, role=role))
         check_required_keys(value, required_keys)
         return value
+
+
+def supports_vision(llm: Any) -> bool:
+    """True when the backend can show images to the model (the API client can; the CLI cannot)."""
+    return callable(getattr(llm, "complete_with_images", None))

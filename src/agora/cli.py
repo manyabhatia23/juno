@@ -1428,6 +1428,37 @@ def _cmd_experiment_sample(args: argparse.Namespace) -> int:
     return 0 if sample.status == "ready" else 1
 
 
+def _cmd_experiment_run(args: argparse.Namespace) -> int:
+    """Run a draft experiment: every respondent judges every variant in isolation."""
+    from agora.pipeline.experiment import estimate_run, respondent_ids, run_experiment
+    from agora.store.experiments import ExperimentStore
+
+    config, conn = _open(args.project)
+    experiment = ExperimentStore(conn).get(args.experiment_id)
+    if experiment is None:
+        raise CliError(f"experiment not found: {args.experiment_id}")
+    llm = build_llm(config, conn)
+    try:
+        count = len(respondent_ids(conn, experiment))
+    except ValueError as error:
+        raise CliError(str(error)) from error
+    from agora.llm.base import supports_vision
+
+    estimate = estimate_run(experiment, count, config, vision=supports_vision(llm))
+    usd = "unknown" if estimate["usd"] is None else f"${estimate['usd']:.2f}"
+    print(
+        f"Running experiment {experiment.id}: {count} respondents, {estimate['calls']} "
+        f"sessions, roughly {usd} at list prices as of {estimate['as_of']}."
+    )
+    try:
+        experiment = run_experiment(
+            llm, conn, experiment, project_dir=config.project_dir, config=config, progress=print
+        )
+    except (ValueError, LLMError) as error:
+        raise CliError(str(error)) from error
+    return 0 if experiment.status == "complete" else 1
+
+
 def _cmd_abtest(args: argparse.Namespace) -> int:
     """Test 2 to 5 message variants against the persona panel (Vera)."""
     config, conn = _open(args.project)
@@ -3290,6 +3321,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--angle", default=None, help="a focus to build the respondents around"
     )
     experiment_sample.set_defaults(func=_cmd_experiment_sample)
+    experiment_run = experiment_sub.add_parser(
+        "run", parents=[common], help="run a draft experiment (uses AI credits)"
+    )
+    experiment_run.add_argument("--experiment-id", required=True, help="the experiment to run")
+    experiment_run.set_defaults(func=_cmd_experiment_run)
 
     # study
     study_parser = commands.add_parser("study", help="run studies and reports")

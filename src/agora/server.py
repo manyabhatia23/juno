@@ -119,6 +119,7 @@ _ALLOWED_JOB_PREFIXES: tuple[tuple[str, ...], ...] = (
     ("concepts", "generate"),
     ("foundation",),
     ("experiment", "sample"),
+    ("experiment", "run"),
 )
 
 _PATH_VALUED_FLAGS = {"--questions", "--research-questions", "--file"}

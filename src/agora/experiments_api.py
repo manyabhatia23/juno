@@ -9,12 +9,21 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from agora.llm.base import supports_vision
 from agora.pipeline import objectives as obj
+from agora.pipeline.experiment import (
+    estimate_run,
+    planned_calls,
+    respondent_ids,
+    save_variant_image,
+    variant_image_dir,
+)
 from agora.pipeline.objectives import build_experiment, validate_experiment
 from agora.pipeline.sample import compatible_samples, estimate_sample
 from agora.pipeline.stats import ALTERNATIVES, DESIGNS
@@ -206,6 +215,123 @@ def register_experiment_routes(app: FastAPI, jobs: Any) -> None:
         if not removed:
             raise HTTPException(status_code=404, detail=f"experiment not found: {experiment_id}")
         return {"deleted": experiment_id}
+
+    @app.get("/api/experiments/{experiment_id}/estimate")
+    def experiment_estimate(experiment_id: str) -> dict[str, Any]:
+        """Calls, cost and whether images will be seen, before a run starts."""
+        from agora.server import build_llm
+
+        db = conn()
+        try:
+            experiment = ExperimentStore(db).get(experiment_id)
+            if experiment is None:
+                raise HTTPException(
+                    status_code=404, detail=f"experiment not found: {experiment_id}"
+                )
+            problems = validate_experiment(experiment)
+            try:
+                count = len(respondent_ids(db, experiment))
+                audience_problem = None
+            except ValueError as error:
+                count = 0
+                audience_problem = str(error)
+            try:
+                vision = supports_vision(build_llm(app.state.config, db))
+            except Exception:  # noqa: BLE001 - no backend configured yet
+                vision = False
+        finally:
+            db.close()
+        estimate = estimate_run(experiment, count, app.state.config, vision=vision)
+        estimate["problems"] = problems + ([audience_problem] if audience_problem else [])
+        estimate["ready"] = not estimate["problems"] and experiment.status == "draft"
+        estimate["status"] = experiment.status
+        return estimate
+
+    @app.post("/api/experiments/{experiment_id}/run")
+    def experiment_run(experiment_id: str) -> dict[str, Any]:
+        """Start a draft experiment in the background (uses AI credits)."""
+        db = conn()
+        try:
+            experiment = ExperimentStore(db).get(experiment_id)
+            if experiment is None:
+                raise HTTPException(
+                    status_code=404, detail=f"experiment not found: {experiment_id}"
+                )
+            if experiment.status != "draft":
+                raise HTTPException(
+                    status_code=409, detail=f"experiment is {experiment.status}, not a draft"
+                )
+            problems = validate_experiment(experiment)
+            try:
+                count = len(respondent_ids(db, experiment))
+            except ValueError as error:
+                problems.append(str(error))
+                count = 0
+        finally:
+            db.close()
+        if problems:
+            raise HTTPException(status_code=400, detail=" ".join(problems))
+        for job in jobs.list():
+            argv = job.get("argv") or []
+            if job.get("status") == "running" and argv[:4] == [
+                "experiment",
+                "run",
+                "--experiment-id",
+                experiment_id,
+            ]:
+                return {
+                    "job_id": job["id"],
+                    "already_running": True,
+                    "calls": planned_calls(experiment, count),
+                }
+        record = jobs.create(["experiment", "run", "--experiment-id", experiment_id], project())
+        return {
+            "job_id": record["id"],
+            "already_running": False,
+            "calls": planned_calls(experiment, count),
+        }
+
+    @app.post("/api/experiments/{experiment_id}/variants/{letter}/image")
+    async def variant_image_upload(
+        experiment_id: str, letter: str, file: Annotated[UploadFile, File()]
+    ) -> dict[str, Any]:
+        """Attach a creative image to a variant of a draft experiment."""
+        letter = letter.upper()
+        db = conn()
+        try:
+            store = ExperimentStore(db)
+            experiment = store.get(experiment_id)
+            if experiment is None:
+                raise HTTPException(
+                    status_code=404, detail=f"experiment not found: {experiment_id}"
+                )
+            if experiment.status != "draft":
+                raise HTTPException(
+                    status_code=409, detail="the plan is frozen; images cannot change"
+                )
+            variants = experiment.design.get("variants") or []
+            target = next((v for v in variants if v.get("letter") == letter), None)
+            if target is None:
+                raise HTTPException(status_code=404, detail=f"no variant {letter}")
+            try:
+                target["image"] = save_variant_image(
+                    project(), experiment_id, letter, await file.read()
+                )
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
+            store.save(experiment)
+        finally:
+            db.close()
+        return experiment_payload(experiment)
+
+    @app.get("/api/experiments/{experiment_id}/variants/{letter}/image")
+    def variant_image(experiment_id: str, letter: str) -> FileResponse:
+        """Serve a variant's stored creative image."""
+        folder = variant_image_dir(project(), experiment_id)
+        matches = sorted(folder.glob(f"{letter.upper()}.*")) if folder.is_dir() else []
+        if not matches:
+            raise HTTPException(status_code=404, detail="no image for this variant")
+        return FileResponse(str(matches[0]))
 
     @app.get("/api/experiments/{experiment_id}/responses")
     def list_responses(experiment_id: str) -> list[dict[str, Any]]:
