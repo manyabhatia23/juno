@@ -187,6 +187,48 @@ CREATE TABLE IF NOT EXISTS concepts(
   phrase_ids TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS experiments(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  objective TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  hypothesis TEXT NOT NULL DEFAULT '{}',
+  design TEXT NOT NULL DEFAULT '{}',
+  audience TEXT NOT NULL DEFAULT '{}',
+  execution TEXT NOT NULL DEFAULT '{}',
+  result TEXT NOT NULL DEFAULT '{}',
+  markdown TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS experiment_responses(
+  id TEXT PRIMARY KEY,
+  experiment_id TEXT NOT NULL,
+  persona_id TEXT NOT NULL,
+  variant TEXT NOT NULL,
+  session INTEGER NOT NULL DEFAULT 0,
+  repeat INTEGER NOT NULL DEFAULT 0,
+  measures TEXT NOT NULL DEFAULT '{}',
+  reason TEXT NOT NULL DEFAULT '',
+  raw TEXT NOT NULL DEFAULT '{}',
+  error TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS samples(
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  persona_ids TEXT NOT NULL DEFAULT '[]',
+  segments TEXT NOT NULL DEFAULT '[]',
+  calibration TEXT NOT NULL DEFAULT 'none',
+  angle TEXT,
+  status TEXT NOT NULL DEFAULT 'building',
+  created_at TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_experiment_responses_experiment
+  ON experiment_responses(experiment_id, persona_id, variant);
 CREATE INDEX IF NOT EXISTS idx_concepts_persona ON concepts(persona_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_panels_kind ON panels(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_chats_persona ON chats(persona_id, created_at);

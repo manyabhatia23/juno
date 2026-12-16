@@ -47,6 +47,7 @@ from agora.brand import (
 from agora.brand import _get as _site_get
 from agora.config import Config
 from agora.connectors.web import search_web, web_search_requirements_error
+from agora.experiments_api import register_experiment_routes
 from agora.images import (
     OFFICIAL_VERSION,
     brand_portfolio,
@@ -846,9 +847,9 @@ def _map_brands(path: Path) -> list[str]:
     """The brands on the latest positioning map, for their logos."""
     conn = connect(path / "agora.db")
     try:
-        found = DeliverableStore(conn).latest("perceptual_map") or DeliverableStore(
-            conn
-        ).latest("competitive_landscape")
+        found = DeliverableStore(conn).latest("perceptual_map") or DeliverableStore(conn).latest(
+            "competitive_landscape"
+        )
     finally:
         conn.close()
     charts = ((found.meta or {}).get("chart_data") or {}) if found else {}
@@ -2028,6 +2029,7 @@ def create_app(
     register_source_routes(app)
     register_post_routes(app)
     register_persona_routes(app, JOBS)
+    register_experiment_routes(app)
 
     # ---------------------------------------------------------- static / SPA
     dist_dir = _resolve_dist_dir()

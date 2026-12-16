@@ -251,3 +251,59 @@ class Validation:
     project_id: str = ""
     created_at: str = field(default_factory=utcnow)
     meta: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Experiment:
+    """One of Vera's experiments: objective, hypotheses, design, audience and result.
+
+    The five steps of the workflow map onto the JSON fields. ``hypothesis``
+    holds the research objective's statistical framing (null and alternative
+    statements, the primary metric, alpha, the practical threshold, power and
+    any custom KPIs with their monetary values). ``design`` holds the variants
+    and whether every respondent sees every variant (``"paired"``) or one
+    each (``"independent"``). ``audience`` says which synthetic respondents
+    take part. ``execution`` records what the run did (calls, cost, vision),
+    and ``result`` holds the analysis computed in code at the end of the run.
+
+    Once the status leaves ``"draft"`` the hypothesis, design and audience are
+    frozen: the store refuses to change them, so a result can never drift
+    from the plan it was registered against.
+    """
+
+    id: str
+    name: str
+    objective: str
+    status: str = "draft"
+    hypothesis: dict[str, Any] = field(default_factory=dict)
+    design: dict[str, Any] = field(default_factory=dict)
+    audience: dict[str, Any] = field(default_factory=dict)
+    execution: dict[str, Any] = field(default_factory=dict)
+    result: dict[str, Any] = field(default_factory=dict)
+    markdown: str = ""
+    created_at: str = field(default_factory=utcnow)
+    updated_at: str = field(default_factory=utcnow)
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Sample:
+    """A reusable synthetic audience: the respondents built for experiments.
+
+    Sample personas are stored in ``personas`` with ``status="sample"`` so
+    the square, panels and quick tests (which read ``"active"``) never see
+    them. ``segments`` records the quota each segment was given,
+    ``calibration`` the gate that was run (``"none"``, ``"light"`` or
+    ``"full"``), and ``persona_ids`` the respondents that passed.
+    """
+
+    id: str
+    label: str
+    size: int
+    persona_ids: list[str] = field(default_factory=list)
+    segments: list[dict[str, Any]] = field(default_factory=list)
+    calibration: str = "none"
+    angle: str | None = None
+    status: str = "building"
+    created_at: str = field(default_factory=utcnow)
+    meta: dict[str, Any] = field(default_factory=dict)
