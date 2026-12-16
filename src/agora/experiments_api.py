@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from agora.llm.base import supports_vision
@@ -24,6 +24,7 @@ from agora.pipeline.experiment import (
     save_variant_image,
     variant_image_dir,
 )
+from agora.pipeline.experiment_report import TRADITIONAL_DEFAULTS, analyse
 from agora.pipeline.objectives import build_experiment, validate_experiment
 from agora.pipeline.sample import compatible_samples, estimate_sample
 from agora.pipeline.stats import ALTERNATIVES, DESIGNS
@@ -41,6 +42,18 @@ class SampleBody(BaseModel):
     segments: list[dict[str, Any]] = Field(default_factory=list)
     calibration: str = Field(default="none", max_length=10)
     angle: str | None = Field(default=None, max_length=400)
+
+
+class AnalyseBody(BaseModel):
+    """Filters and overrides for re-analysing stored responses (no model calls)."""
+
+    variants: list[str] | None = None
+    segment_ids: list[str] | None = None
+    persona_ids: list[str] | None = None
+    metric: str | None = Field(default=None, max_length=40)
+    alpha: float | None = Field(default=None, gt=0, lt=1)
+    threshold: float | None = Field(default=None, ge=0)
+    assumptions: dict[str, float] = Field(default_factory=dict)
 
 
 class ExperimentBody(BaseModel):
@@ -94,6 +107,7 @@ def sample_payload(sample: Sample) -> dict[str, Any]:
 def catalogue() -> dict[str, Any]:
     """Everything the wizard needs to draw step one without a model call."""
     return {
+        "assumptions": dict(TRADITIONAL_DEFAULTS),
         "objectives": [
             {
                 "key": key,
@@ -332,6 +346,59 @@ def register_experiment_routes(app: FastAPI, jobs: Any) -> None:
         if not matches:
             raise HTTPException(status_code=404, detail="no image for this variant")
         return FileResponse(str(matches[0]))
+
+    @app.post("/api/experiments/{experiment_id}/analyse")
+    def experiment_analyse(experiment_id: str, body: AnalyseBody) -> dict[str, Any]:
+        """Recompute the analysis from stored responses with filters; never calls the model."""
+        db = conn()
+        try:
+            experiment = ExperimentStore(db).get(experiment_id)
+            if experiment is None:
+                raise HTTPException(
+                    status_code=404, detail=f"experiment not found: {experiment_id}"
+                )
+            if experiment.status not in ("complete", "failed"):
+                raise HTTPException(
+                    status_code=409, detail=f"experiment is {experiment.status}; no results yet"
+                )
+            try:
+                return analyse(
+                    db,
+                    experiment,
+                    config=app.state.config,
+                    variants=body.variants,
+                    segment_ids=body.segment_ids,
+                    persona_ids=body.persona_ids,
+                    metric=body.metric,
+                    alpha=body.alpha,
+                    threshold=body.threshold,
+                    assumptions=body.assumptions,
+                )
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            db.close()
+
+    @app.get("/api/export/experiments/{experiment_id}.docx")
+    def experiment_docx(experiment_id: str) -> Response:
+        """Cleo's Word copy of an experiment report."""
+        from agora.pipeline.deck import render_docx
+
+        db = conn()
+        try:
+            experiment = ExperimentStore(db).get(experiment_id)
+        finally:
+            db.close()
+        if experiment is None:
+            raise HTTPException(status_code=404, detail=f"experiment not found: {experiment_id}")
+        if not experiment.markdown:
+            raise HTTPException(status_code=409, detail="this experiment has no report yet")
+        filename = f"experiment-{experiment.id}.docx"
+        return Response(
+            render_docx(experiment.name, experiment.markdown),
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.get("/api/experiments/{experiment_id}/responses")
     def list_responses(experiment_id: str) -> list[dict[str, Any]]:

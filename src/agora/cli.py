@@ -1456,6 +1456,12 @@ def _cmd_experiment_run(args: argparse.Namespace) -> int:
         )
     except (ValueError, LLMError) as error:
         raise CliError(str(error)) from error
+    if experiment.status == "complete":
+        from agora.pipeline.experiment_report import finalize
+
+        finalize(conn, experiment, config=config)
+        decision = experiment.result.get("decision") or {}
+        print(f"Analysis saved. {decision.get('reason', '')}".strip())
     return 0 if experiment.status == "complete" else 1
 
 
