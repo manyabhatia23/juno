@@ -28,7 +28,7 @@ Each agent has its own room in the app.
 | **Athena** | Research | Researches the brand and writes the strategy deck: the argument, a positioning map, SWOT, PESTLE, Porter's Five Forces and a calendar of dates to plan around. |
 | **Agora** | Customers | Builds customer personas from the research. They walk around a town square, look up when you hover, and you can chat or call them one on one. |
 | **Nora** | Content | Turns the strategy into carousel posts, reel storyboards and a shortlist of real creators, with a budget split by creator tier. |
-| **Vera** | Testing | Tests two to five ideas against the personas before any money is spent, and ranks them. |
+| **Vera** | Testing | Quick A/B tests that rank two to five ideas, and full experiments: an objective and hypothesis, variants with images, a synthetic audience of at least 30, isolated sessions, and statistics computed in code with a dashboard that separates what the respondents said, whether it could be chance, and whether it matters. |
 | **Cleo** | Reports | Collects every deck, persona report and test result in one place. |
 
 In The Group Chat you can @mention an agent to ask for a change. She updates her page and you get a ping when the work is done.
@@ -41,6 +41,7 @@ In The Group Chat you can @mention an agent to ask for a change. She updates her
 - **Personas have to pass a test first.** Before a persona goes into the square it is checked for staying in character and for pushing back on a deliberately bad idea. Personas that just agree are rejected.
 - **The brand looks like itself.** Colours, fonts and the logo are read from the company's own website, and product images only come from the brand's own site.
 - **Dates are worked out in code.** Holidays and cultural moments for the plan are calculated, not guessed.
+- **Experiments are pre-registered.** The objective, primary metric, alpha and practical threshold are frozen when a run starts. Every filter or metric change afterwards is recomputed from the stored answers and labelled exploratory, a highest-scoring variant is never called a winner unless the statistics support it, and an inconclusive result stays inconclusive.
 
 ## Architecture
 
@@ -87,8 +88,9 @@ src/agora/
   pipeline/     The agents' work: deep_brief.py (multi-perspective research),
                 storyline.py (Athena's deck), factory.py and calibration.py
                 (personas), posts.py, collabs.py, collab_plan.py (Nora),
-                ab_test.py (Vera), persona_report.py (Cleo), ask.py (The Group
-                Chat), gates.py (quality gate)
+                ab_test.py, objectives.py, sample.py, experiment.py,
+                experiment_report.py and stats.py (Vera), persona_report.py
+                (Cleo), ask.py (The Group Chat), gates.py (quality gate)
   connectors/   Where evidence comes from: web search, Reddit, YouTube,
                 Bluesky, Mastodon, Instagram, GitHub, Hacker News, files,
                 client exports
@@ -161,11 +163,16 @@ agora chat -p ~/agora-projects/rhode-skin <persona_id>
 
 # Vera: rank message variants with the personas
 agora abtest -p ~/agora-projects/rhode-skin --variant "First idea" --variant "Second idea"
+
+# Vera: build an audience sample, then run an experiment designed in the app.
+# Both print the number of model calls and the estimated cost before they start.
+agora experiment sample -p ~/agora-projects/rhode-skin --size 30 --calibration none
+agora experiment run -p ~/agora-projects/rhode-skin --experiment-id <experiment_id>
 ```
 
 ## Limitations
 
-The personas are simulated customers. They're useful for testing ideas and spotting questions to ask, but they don't replace talking to real people. AI personas tend to soften strong opinions and drift towards agreeing. The calibration test catches the worst cases, and every study report states these limits.
+The personas are simulated customers. They're useful for testing ideas and spotting questions to ask, but they don't replace talking to real people. AI personas tend to soften strong opinions and drift towards agreeing. The calibration test catches the worst cases, and every study report states these limits. Experiment results are simulated outcomes with real statistics on top: the tests say whether the synthetic sample could have produced a difference by chance, not whether real customers would behave the same way. Nothing is validated against real data unless a validation study says so, and the cost comparison against panel research is about money and time, not evidence quality.
 
 ## Credits
 

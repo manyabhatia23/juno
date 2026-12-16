@@ -42,7 +42,7 @@ const ALPHAS = [0.01, 0.05, 0.1];
 
 function verdictVariantFor(classification: Classification | null | undefined): BadgeVariant {
   if (!classification) return 'neutral';
-  if (classification.statistical && classification.practical !== false) return 'blue-tint';
+  if (classification.statistical && classification.practical !== 'not_meaningful') return 'blue-tint';
   if (classification.inconclusive || classification.statistical === null) return 'outline';
   return 'neutral';
 }
@@ -415,7 +415,7 @@ function Dashboard({ experimentId, registered }: { experimentId: string; registe
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
           <span className="w-20 text-[12px] text-smoke">Alpha</span>
-          <SelectInput className="max-w-[140px]" value={String(alpha)} onChange={(e) => setAlpha(Number(e.target.value))}>
+          <SelectInput className="w-[200px]" value={String(alpha)} onChange={(e) => setAlpha(Number(e.target.value))}>
             {ALPHAS.map((a) => (
               <option key={a} value={String(a)}>
                 {a}{a === registered.plan.alpha ? ' (registered)' : ''}

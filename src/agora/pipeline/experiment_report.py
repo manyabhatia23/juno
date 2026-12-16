@@ -440,11 +440,12 @@ def _hypothesis_result(comparison: dict[str, Any] | None, alpha: float, k: int) 
         test = comparison["selection"]["pairwise"]
     reject = bool(p < alpha)
     label = stats.TEST_LABELS.get(test, test)
+    p_text = "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
     statement = (
-        f"{label}: p = {p:.3f}, below alpha {alpha:g}, so the null hypothesis of no "
+        f"{label}: {p_text}, below alpha {alpha:g}, so the null hypothesis of no "
         "difference is rejected."
         if reject
-        else f"{label}: p = {p:.3f}, not below alpha {alpha:g}, so the null hypothesis of no "
+        else f"{label}: {p_text}, not below alpha {alpha:g}, so the null hypothesis of no "
         "difference is not rejected."
     )
     return {

@@ -387,7 +387,7 @@ export interface EffectSize {
 
 export interface Classification {
   statistical: boolean | null;
-  practical: boolean | null | string;
+  practical: 'meaningful' | 'not_meaningful' | 'uncertain' | 'not_assessed';
   inconclusive: boolean;
   verdict: string;
 }

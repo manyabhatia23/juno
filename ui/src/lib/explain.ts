@@ -126,13 +126,13 @@ export function readings(classification: Classification | null | undefined): {
         ? 'Unlikely to be chance at the chosen alpha.'
         : 'Could be chance: not statistically significant.';
   const practical =
-    classification.practical === 'not_assessed' || classification.practical === null
+    classification.practical === 'not_assessed'
       ? 'No practical threshold was set.'
-      : classification.practical === true
+      : classification.practical === 'meaningful'
         ? 'Clears the threshold you said would matter.'
-        : classification.practical === false
+        : classification.practical === 'not_meaningful'
           ? 'Too small to matter at the threshold you set.'
-          : 'The interval straddles the threshold.';
+          : 'The interval straddles the threshold, so the sample cannot say.';
   return {
     simulated: 'What the synthetic respondents said, taken at face value.',
     statistical,
