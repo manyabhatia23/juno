@@ -27,6 +27,8 @@ export interface PersonaCounts {
   active: number;
   draft: number;
   rejected: number;
+  // Respondents built for experiments; never part of the square or panels.
+  sample?: number;
 }
 
 export interface Status {
@@ -70,7 +72,7 @@ export interface Calibration {
   notes?: string;
 }
 
-export type PersonaStatus = 'active' | 'draft' | 'rejected' | 'retired';
+export type PersonaStatus = 'active' | 'draft' | 'rejected' | 'retired' | 'sample';
 
 export interface PersonaSummary {
   id: string;
@@ -189,6 +191,411 @@ interface PanelBase {
 export type Panel =
   | (PanelBase & { kind: 'table'; result: PanelTurn[] })
   | (PanelBase & { kind: 'wall'; result: WallResult });
+
+// ---------------------------------------------------------------------------
+// Vera's experiments (/experiments, /samples). Every number is computed
+// server-side in code from stored responses; the dashboard never calls a model.
+// ---------------------------------------------------------------------------
+
+export type ExperimentStatus = 'draft' | 'running' | 'complete' | 'failed';
+export type MetricType = 'binary' | 'continuous';
+export type DesignKind = 'paired' | 'independent';
+
+export interface MeasureSpec {
+  key: string;
+  label: string;
+  type: MetricType;
+  scale: [number, number] | null;
+  question: string | null;
+  unit: string;
+  custom?: boolean;
+}
+
+export interface ObjectiveSpec {
+  key: string;
+  label: string;
+  description: string;
+  primary: string;
+  measures: string[];
+  caveat: string | null;
+}
+
+export interface ExperimentCatalogue {
+  assumptions: Record<string, number>;
+  objectives: ObjectiveSpec[];
+  measures: Record<string, MeasureSpec>;
+  designs: DesignKind[];
+  directions: string[];
+  calibration_modes: string[];
+  audience_sources: string[];
+  min_respondents: number;
+  default_respondents: number;
+  sample_presets: number[];
+  min_variants: number;
+  max_variants: number;
+  max_repeats: number;
+}
+
+export interface CustomKpi {
+  key: string;
+  label: string;
+  type: MetricType;
+  question: string;
+  scale?: [number, number] | null;
+  unit?: string;
+}
+
+export interface ExperimentHypothesis {
+  primary_metric: string;
+  alpha: number;
+  power: number;
+  direction: string;
+  threshold: number | null;
+  kpis: CustomKpi[];
+  values: Record<string, number>;
+  statements?: { null: string; alternative: string } | null;
+}
+
+export interface ExperimentVariant {
+  letter: string;
+  name: string;
+  text: string;
+  image: string | null;
+  image_description: string;
+  cost_per_mille: number | null;
+}
+
+export interface ExperimentDesign {
+  kind: DesignKind;
+  variants: ExperimentVariant[];
+  repeats: number;
+  seed: number;
+  randomise_order: boolean;
+}
+
+export interface ExperimentAudience {
+  source: 'sample' | 'active' | 'ids';
+  size: number;
+  calibration: string;
+  segments: { name: string; share: number }[];
+  persona_ids: string[];
+  sample_id: string | null;
+  angle: string | null;
+}
+
+export interface ExperimentExecution {
+  started_at: string | null;
+  finished_at: string | null;
+  respondents: number;
+  calls_planned: number;
+  calls_failed: number;
+  vision: boolean;
+  vision_note: string | null;
+  assignment: Record<string, string[]>;
+  measures: string[];
+  estimate: RunEstimate | null;
+  error?: string;
+}
+
+export interface ExperimentSummary {
+  id: string;
+  name: string;
+  objective: string;
+  status: ExperimentStatus;
+  hypothesis: ExperimentHypothesis;
+  design: ExperimentDesign;
+  audience: ExperimentAudience;
+  execution: ExperimentExecution | null;
+  created_at: string;
+  updated_at: string;
+  problems: string[];
+}
+
+export interface Experiment extends ExperimentSummary {
+  result: Analysis | null;
+  markdown: string | null;
+}
+
+export interface ExperimentBody {
+  name: string;
+  objective: string;
+  hypothesis: Partial<ExperimentHypothesis>;
+  design: Partial<Omit<ExperimentDesign, 'variants'>> & { variants: Partial<ExperimentVariant>[] };
+  audience: Partial<ExperimentAudience>;
+}
+
+export interface CostEstimate {
+  calls: number;
+  usd: number | null;
+  lines: { role: string; calls: number; model: string; usd: number | null }[];
+  as_of: string;
+  source: string;
+  note: string;
+}
+
+export interface RunEstimate extends CostEstimate {
+  respondents: number;
+  vision: boolean;
+  has_images: boolean;
+  problems: string[];
+  ready: boolean;
+  status: ExperimentStatus;
+}
+
+export interface RunStarted {
+  job_id: string;
+  already_running: boolean;
+  calls: number;
+}
+
+export interface Sample {
+  id: string;
+  label: string;
+  size: number;
+  persona_ids: string[];
+  count: number;
+  segments: { name: string; share: number }[];
+  calibration: string;
+  angle: string | null;
+  status: 'building' | 'ready' | 'failed';
+  created_at: string;
+  meta: Record<string, unknown>;
+}
+
+export interface SampleBody {
+  label: string;
+  size: number;
+  segments: { name: string; share: number }[];
+  calibration: string;
+  angle: string | null;
+}
+
+export interface AnalyseBody {
+  variants?: string[] | null;
+  segment_ids?: string[] | null;
+  persona_ids?: string[] | null;
+  metric?: string | null;
+  alpha?: number | null;
+  threshold?: number | null;
+  assumptions?: Record<string, number>;
+}
+
+export interface EffectSize {
+  name: string;
+  value: number | null;
+}
+
+export interface Classification {
+  statistical: boolean | null;
+  practical: boolean | null | string;
+  inconclusive: boolean;
+  verdict: string;
+}
+
+export interface VariantSummary {
+  letter: string;
+  n: number;
+  estimate: number | null;
+  ci: [number, number] | null;
+  rank: number | null;
+  mean?: number | null;
+  sd?: number | null;
+  rate?: number | null;
+  successes?: number;
+  spread?: number | null;
+}
+
+export interface PairResult {
+  a: string;
+  b: string;
+  n: number | number[];
+  estimate: number | null;
+  ci: [number, number] | null;
+  bootstrap_ci: [number, number] | null;
+  effect_size: EffectSize | null;
+  p_value: number | null;
+  adjusted_p: number | null;
+  classification: Classification;
+  test: Record<string, unknown>;
+  companion: Record<string, unknown> | null;
+}
+
+export interface VsControl {
+  variant: string;
+  control: string;
+  estimate: number | null;
+  ci: [number, number] | null;
+  p_value: number | null;
+  adjusted_p: number | null;
+  classification: Classification;
+}
+
+export interface Decision {
+  highest: string | null;
+  winner: string | null;
+  status: 'supported' | 'partial' | 'inconclusive' | 'no_difference';
+  reason: string;
+}
+
+export interface Comparison {
+  selection: {
+    pairwise: string;
+    companion: string | null;
+    omnibus: string | null;
+    correction: string | null;
+    rationale: string;
+  };
+  alpha: number;
+  threshold: number | null;
+  control: string;
+  higher_is_better: boolean;
+  variants: VariantSummary[];
+  omnibus: { test: string; p_value: number | null; statistic?: number | null } | null;
+  pairwise: PairResult[];
+  vs_control: VsControl[];
+  decision: Decision;
+}
+
+export interface DistributionPoint {
+  value: number;
+  label: string;
+  count: number;
+}
+
+export interface SegmentRow {
+  segment_id: string;
+  segment: string;
+  cells: Record<string, { n: number; estimate: number | null }>;
+}
+
+export interface MetricAnalysis {
+  key: string;
+  label: string;
+  type: MetricType;
+  scale: [number, number] | null;
+  unit: string | null;
+  custom: boolean;
+  primary: boolean;
+  comparison: Comparison | null;
+  distribution: Record<string, DistributionPoint[]>;
+  by_segment: SegmentRow[];
+}
+
+export interface RespondentVariant {
+  measures: Record<string, number[]>;
+  reasons: string[];
+  errors: number;
+  repeats: number;
+}
+
+export interface RespondentRow {
+  persona_id: string;
+  name: string;
+  segment_id: string | null;
+  segment: string | null;
+  age: number | null;
+  occupation: string | null;
+  order: string[];
+  variants: Record<string, RespondentVariant>;
+}
+
+export interface ProfitLine {
+  measure: string;
+  label: string;
+  rate: number | null;
+  value_per_outcome: number;
+  value: number | null;
+  ci: [number, number] | null;
+  gross: number | null;
+  cost: number;
+  break_even_rate: number | null;
+}
+
+export interface ProfitRow {
+  letter: string;
+  gross_per_mille: number | null;
+  cost_per_mille: number;
+  net_per_mille: number | null;
+  ci: [number, number] | null;
+  lines: ProfitLine[];
+  rank: number | null;
+}
+
+export interface Profitability {
+  valued_measures: string[];
+  per_mille: boolean;
+  variants: ProfitRow[];
+  best: string | null;
+  note: string;
+}
+
+export interface CostBenefit {
+  juno: {
+    usd: number | null;
+    lines: { item: string; calls: number; usd: number | null }[];
+    respondents: number;
+    time: string;
+    prices_as_of: string;
+  };
+  traditional: {
+    respondents: number;
+    panel_only_usd: number;
+    full_service_low_usd: number;
+    full_service_high_usd: number;
+    fielding_days: number;
+    assumptions: Record<string, number>;
+    sources: { figure: string; note: string; url: string; as_of: string }[];
+  };
+  note: string;
+}
+
+export interface Analysis {
+  experiment_id: string;
+  name: string;
+  objective: string;
+  objective_caveat: string | null;
+  status: ExperimentStatus;
+  plan: {
+    primary_metric: string;
+    alpha: number;
+    threshold: number | null;
+    direction: string;
+    design: DesignKind;
+    variants: string[];
+    statements: { null: string; alternative: string } | null;
+    power: number | null;
+  };
+  view: {
+    variants: string[];
+    segment_ids: string[];
+    persona_ids: string[];
+    metric: string;
+    alpha: number;
+    threshold: number | null;
+  };
+  exploratory: boolean;
+  exploratory_reasons: string[];
+  respondents_total: number;
+  respondents_in_view: number;
+  respondents: RespondentRow[];
+  variants: Record<string, ExperimentVariant>;
+  metrics: Record<string, MetricAnalysis>;
+  primary: string;
+  hypothesis_result: {
+    test: string | null;
+    test_label?: string;
+    p_value: number | null;
+    reject_null: boolean | null;
+    statement: string;
+  };
+  decision: Decision;
+  ranking: { by: string; label: string; order: string[] };
+  profitability: Profitability | null;
+  cost_benefit: CostBenefit;
+  execution: ExperimentExecution | null;
+  validation: { validated: boolean; note: string };
+  simulation_note: string;
+}
 
 // Vera A/B tests (/abtest). Every number is computed server-side in code.
 export interface ABObjection {
@@ -720,6 +1127,29 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function put<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    return parseError(res);
+  }
+  return (await res.json()) as T;
+}
+
+async function del<T>(path: string): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    return parseError(res);
+  }
+  return (await res.json()) as T;
+}
+
 // ---------------------------------------------------------------------------
 // Endpoint wrappers
 // ---------------------------------------------------------------------------
@@ -730,7 +1160,13 @@ export const exportUrls = {
   brief: `${BASE}/export/brief.docx`,
   personaReport: `${BASE}/export/persona-report.docx`,
   deliverable: (id: string) => `${BASE}/export/deliverables/${encodeURIComponent(id)}.docx`,
+  experiment: (id: string) => `${BASE}/export/experiments/${encodeURIComponent(id)}.docx`,
 };
+
+/** Where a variant's uploaded creative is served from. */
+export function variantImageUrl(experimentId: string, letter: string): string {
+  return `${BASE}/experiments/${encodeURIComponent(experimentId)}/variants/${encodeURIComponent(letter)}/image`;
+}
 
 export const api = {
   getStatus: (): Promise<Status> => get<Status>('/status'),
@@ -752,6 +1188,41 @@ export const api = {
   listABTests: (): Promise<ABTestSummary[]> => get<ABTestSummary[]>('/abtest'),
   getABTest: (id: string): Promise<ABTest> => get<ABTest>(`/abtest/${encodeURIComponent(id)}`),
   runABTest: (req: ABTestRequest): Promise<ABTest> => post<ABTest>('/abtest', req),
+
+  getExperimentCatalogue: (): Promise<ExperimentCatalogue> =>
+    get<ExperimentCatalogue>('/experiments/catalogue'),
+  listExperiments: (): Promise<ExperimentSummary[]> => get<ExperimentSummary[]>('/experiments'),
+  getExperiment: (id: string): Promise<Experiment> =>
+    get<Experiment>(`/experiments/${encodeURIComponent(id)}`),
+  createExperiment: (body: ExperimentBody): Promise<Experiment> =>
+    post<Experiment>('/experiments', body),
+  updateExperiment: (id: string, body: ExperimentBody): Promise<Experiment> =>
+    put<Experiment>(`/experiments/${encodeURIComponent(id)}`, body),
+  deleteExperiment: (id: string): Promise<{ deleted: string }> =>
+    del<{ deleted: string }>(`/experiments/${encodeURIComponent(id)}`),
+  getRunEstimate: (id: string): Promise<RunEstimate> =>
+    get<RunEstimate>(`/experiments/${encodeURIComponent(id)}/estimate`),
+  runExperiment: (id: string): Promise<RunStarted> =>
+    post<RunStarted>(`/experiments/${encodeURIComponent(id)}/run`, {}),
+  analyseExperiment: (id: string, body: AnalyseBody): Promise<Analysis> =>
+    post<Analysis>(`/experiments/${encodeURIComponent(id)}/analyse`, body),
+  uploadVariantImage: async (id: string, letter: string, file: File): Promise<Experiment> => {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(variantImageUrl(id, letter), { method: 'POST', body: form });
+    if (!res.ok) return parseError(res);
+    return (await res.json()) as Experiment;
+  },
+  listSamples: (): Promise<Sample[]> => get<Sample[]>('/samples'),
+  getSample: (id: string): Promise<Sample> => get<Sample>(`/samples/${encodeURIComponent(id)}`),
+  createSample: (body: SampleBody): Promise<{ sample: Sample; job_id: string }> =>
+    post<{ sample: Sample; job_id: string }>('/samples', body),
+  getSampleEstimate: (size: number, calibration: string): Promise<CostEstimate> =>
+    get<CostEstimate>(`/samples/estimate?size=${size}&calibration=${encodeURIComponent(calibration)}`),
+  listCompatibleSamples: (size: number, calibration: string, angle: string | null): Promise<Sample[]> =>
+    get<Sample[]>(
+      `/samples/compatible?size=${size}&calibration=${encodeURIComponent(calibration)}${angle ? `&angle=${encodeURIComponent(angle)}` : ''}`,
+    ),
 
   listPanels: (): Promise<Panel[]> => get<Panel[]>('/panel'),
   runPanelTable: (req: PanelTableRequest): Promise<Panel> => post<Panel>('/panel/table', req),

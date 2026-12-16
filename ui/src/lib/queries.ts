@@ -11,6 +11,8 @@ import {
 import { useEffect, useRef } from 'react';
 import {
   api,
+  type Analysis,
+  type AnalyseBody,
   type ABTest,
   type ABTestRequest,
   type ABTestSummary,
@@ -23,8 +25,13 @@ import {
   type Concept,
   type CreateJobResponse,
   type Deck,
+  type CostEstimate,
   type Deliverable,
   type DeliverableSummary,
+  type Experiment,
+  type ExperimentBody,
+  type ExperimentCatalogue,
+  type ExperimentSummary,
   type Job,
   type JunoAnswer,
   type LanguagePhrase,
@@ -42,6 +49,10 @@ import {
   type Pulse,
   type PulseSummary,
   type Report,
+  type RunEstimate,
+  type RunStarted,
+  type Sample,
+  type SampleBody,
   type SavedChat,
   type SourceList,
   type Status,
@@ -89,6 +100,17 @@ export const keys = {
   concepts: ['concepts'] as const,
   jobs: ['jobs'] as const,
   job: (id: string) => ['jobs', id] as const,
+  experimentCatalogue: ['experiments', 'catalogue'] as const,
+  experiments: ['experiments'] as const,
+  experiment: (id: string) => ['experiments', id] as const,
+  runEstimate: (id: string) => ['experiments', id, 'estimate'] as const,
+  analysis: (id: string, body: AnalyseBody) => ['experiments', id, 'analysis', body] as const,
+  samples: ['samples'] as const,
+  sample: (id: string) => ['samples', id] as const,
+  sampleEstimate: (size: number, calibration: string) =>
+    ['samples', 'estimate', size, calibration] as const,
+  compatibleSamples: (size: number, calibration: string, angle: string | null) =>
+    ['samples', 'compatible', size, calibration, angle ?? ''] as const,
 };
 
 export function useStatus(): UseQueryResult<Status> {
@@ -510,3 +532,163 @@ export function usePrimeWatcher(): PrimeStatus | undefined {
   return data;
 }
 
+
+// ---------------------------------------------------------------------------
+// Vera's experiments
+// ---------------------------------------------------------------------------
+
+const EXPERIMENT_POLL_MS = 3_000;
+
+export function useExperimentCatalogue(): UseQueryResult<ExperimentCatalogue> {
+  return useQuery({
+    queryKey: keys.experimentCatalogue,
+    queryFn: api.getExperimentCatalogue,
+    staleTime: Infinity,
+  });
+}
+
+export function useExperiments(): UseQueryResult<ExperimentSummary[]> {
+  return useQuery({
+    queryKey: keys.experiments,
+    queryFn: api.listExperiments,
+    staleTime: STALE_SHORT,
+    // Keep a running experiment's card fresh while the job works.
+    refetchInterval: (query) =>
+      query.state.data?.some((e) => e.status === 'running') ? EXPERIMENT_POLL_MS : false,
+  });
+}
+
+export function useExperiment(id: string | null): UseQueryResult<Experiment> {
+  return useQuery({
+    queryKey: keys.experiment(id ?? ''),
+    queryFn: () => api.getExperiment(id ?? ''),
+    enabled: Boolean(id),
+    staleTime: STALE_SHORT,
+    refetchInterval: (query) =>
+      query.state.data?.status === 'running' ? EXPERIMENT_POLL_MS : false,
+  });
+}
+
+export function useCreateExperiment(): UseMutationResult<Experiment, Error, ExperimentBody> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.createExperiment,
+    onSuccess: () => void client.invalidateQueries({ queryKey: keys.experiments }),
+  });
+}
+
+export function useUpdateExperiment(
+  id: string,
+): UseMutationResult<Experiment, Error, ExperimentBody> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExperimentBody) => api.updateExperiment(id, body),
+    onSuccess: (experiment) => {
+      client.setQueryData(keys.experiment(id), experiment);
+      void client.invalidateQueries({ queryKey: keys.experiments });
+      void client.invalidateQueries({ queryKey: keys.runEstimate(id) });
+    },
+  });
+}
+
+export function useDeleteExperiment(): UseMutationResult<{ deleted: string }, Error, string> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.deleteExperiment,
+    onSuccess: () => void client.invalidateQueries({ queryKey: keys.experiments }),
+  });
+}
+
+export function useRunEstimate(id: string | null): UseQueryResult<RunEstimate> {
+  return useQuery({
+    queryKey: keys.runEstimate(id ?? ''),
+    queryFn: () => api.getRunEstimate(id ?? ''),
+    enabled: Boolean(id),
+    staleTime: STALE_SHORT,
+  });
+}
+
+export function useRunExperiment(id: string): UseMutationResult<RunStarted, Error, void> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.runExperiment(id),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.experiment(id) });
+      void client.invalidateQueries({ queryKey: keys.experiments });
+    },
+  });
+}
+
+export function useUploadVariantImage(
+  id: string,
+): UseMutationResult<Experiment, Error, { letter: string; file: File }> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ letter, file }) => api.uploadVariantImage(id, letter, file),
+    onSuccess: (experiment) => {
+      client.setQueryData(keys.experiment(id), experiment);
+      void client.invalidateQueries({ queryKey: keys.runEstimate(id) });
+    },
+  });
+}
+
+/** Recompute the analysis from stored responses. Never calls a model. */
+export function useAnalysis(
+  id: string | null,
+  body: AnalyseBody,
+  enabled = true,
+): UseQueryResult<Analysis> {
+  return useQuery({
+    queryKey: keys.analysis(id ?? '', body),
+    queryFn: () => api.analyseExperiment(id ?? '', body),
+    enabled: Boolean(id) && enabled,
+    staleTime: STALE_MEDIUM,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useSamples(): UseQueryResult<Sample[]> {
+  return useQuery({
+    queryKey: keys.samples,
+    queryFn: api.listSamples,
+    staleTime: STALE_SHORT,
+    refetchInterval: (query) =>
+      query.state.data?.some((s) => s.status === 'building') ? EXPERIMENT_POLL_MS : false,
+  });
+}
+
+export function useCreateSample(): UseMutationResult<
+  { sample: Sample; job_id: string },
+  Error,
+  SampleBody
+> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.createSample,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.samples });
+      void client.invalidateQueries({ queryKey: keys.jobs });
+    },
+  });
+}
+
+export function useSampleEstimate(size: number, calibration: string): UseQueryResult<CostEstimate> {
+  return useQuery({
+    queryKey: keys.sampleEstimate(size, calibration),
+    queryFn: () => api.getSampleEstimate(size, calibration),
+    staleTime: STALE_MEDIUM,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useCompatibleSamples(
+  size: number,
+  calibration: string,
+  angle: string | null,
+): UseQueryResult<Sample[]> {
+  return useQuery({
+    queryKey: keys.compatibleSamples(size, calibration, angle),
+    queryFn: () => api.listCompatibleSamples(size, calibration, angle),
+    staleTime: STALE_SHORT,
+  });
+}

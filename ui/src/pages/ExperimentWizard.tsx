@@ -1,0 +1,733 @@
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  Badge,
+  Card,
+  ErrorState,
+  Eyebrow,
+  FilterPill,
+  PageShell,
+  PageTitle,
+  PillButton,
+  SelectInput,
+  Skeleton,
+  TextArea,
+  TextInput,
+} from '../components/ui';
+import { cn } from '../lib/cn';
+import { formatMoney } from '../lib/explain';
+import {
+  useCompatibleSamples,
+  useCreateExperiment,
+  useCreateSample,
+  useExperiment,
+  useExperimentCatalogue,
+  useRunEstimate,
+  useRunExperiment,
+  useSampleEstimate,
+  useSamples,
+  useUploadVariantImage,
+  useUpdateExperiment,
+} from '../lib/queries';
+import {
+  variantImageUrl,
+  type CustomKpi,
+  type Experiment,
+  type ExperimentBody,
+  type ExperimentCatalogue,
+  type MeasureSpec,
+} from '../lib/api';
+
+const STEPS = ['Objective', 'Variants', 'Audience', 'Review and run'] as const;
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const ALPHAS = [0.01, 0.05, 0.1];
+
+interface VariantDraft {
+  name: string;
+  text: string;
+  image_description: string;
+  cost_per_mille: string;
+}
+
+interface Draft {
+  name: string;
+  objective: string;
+  primary_metric: string;
+  direction: string;
+  alpha: number;
+  threshold: string;
+  kpis: CustomKpi[];
+  values: Record<string, string>;
+  kind: 'paired' | 'independent';
+  variants: VariantDraft[];
+  repeats: number;
+  seed: number;
+  source: 'sample' | 'active';
+  size: number;
+  calibration: string;
+  angle: string;
+  sample_id: string | null;
+}
+
+function emptyVariant(): VariantDraft {
+  return { name: '', text: '', image_description: '', cost_per_mille: '' };
+}
+
+function fromExperiment(experiment: Experiment | undefined, catalogue: ExperimentCatalogue): Draft {
+  const h = experiment?.hypothesis;
+  const d = experiment?.design;
+  const a = experiment?.audience;
+  return {
+    name: experiment?.name ?? '',
+    objective: experiment?.objective ?? catalogue.objectives[0]?.key ?? 'clicks',
+    primary_metric: h?.primary_metric ?? '',
+    direction: h?.direction ?? 'two-sided',
+    alpha: h?.alpha ?? 0.05,
+    threshold: h?.threshold === null || h?.threshold === undefined ? '' : String(h.threshold),
+    kpis: h?.kpis ?? [],
+    values: Object.fromEntries(Object.entries(h?.values ?? {}).map(([k, v]) => [k, String(v)])),
+    kind: d?.kind ?? 'paired',
+    variants: d?.variants?.length
+      ? d.variants.map((v) => ({
+          name: v.name ?? '',
+          text: v.text ?? '',
+          image_description: v.image_description ?? '',
+          cost_per_mille: v.cost_per_mille === null || v.cost_per_mille === undefined ? '' : String(v.cost_per_mille),
+        }))
+      : [emptyVariant(), emptyVariant()],
+    repeats: d?.repeats ?? 1,
+    seed: d?.seed ?? 0,
+    source: a?.source === 'active' ? 'active' : 'sample',
+    size: a?.size ?? catalogue.default_respondents,
+    calibration: a?.calibration ?? 'none',
+    angle: a?.angle ?? '',
+    sample_id: a?.sample_id ?? null,
+  };
+}
+
+function toBody(draft: Draft, existing: Experiment | undefined): ExperimentBody {
+  const number = (text: string): number | null => {
+    const value = Number(text);
+    return text.trim() === '' || Number.isNaN(value) ? null : value;
+  };
+  return {
+    name: draft.name,
+    objective: draft.objective,
+    hypothesis: {
+      primary_metric: draft.primary_metric || undefined,
+      direction: draft.direction,
+      alpha: draft.alpha,
+      threshold: number(draft.threshold),
+      kpis: draft.kpis,
+      values: Object.fromEntries(
+        Object.entries(draft.values)
+          .map(([k, v]) => [k, number(v)] as const)
+          .filter((pair): pair is readonly [string, number] => pair[1] !== null && pair[1] > 0),
+      ),
+    },
+    design: {
+      kind: draft.kind,
+      repeats: draft.repeats,
+      seed: draft.seed,
+      variants: draft.variants.map((v, index) => ({
+        letter: LETTERS[index],
+        name: v.name,
+        text: v.text,
+        image_description: v.image_description,
+        cost_per_mille: number(v.cost_per_mille),
+        image: existing?.design.variants[index]?.image ?? null,
+      })),
+    },
+    audience: {
+      source: draft.source,
+      size: draft.size,
+      calibration: draft.calibration,
+      angle: draft.angle.trim() || null,
+      sample_id: draft.source === 'sample' ? draft.sample_id : null,
+    },
+  };
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <Eyebrow>{label}</Eyebrow>
+      {children}
+      {hint ? <span className="text-[12px] leading-[1.4] text-smoke">{hint}</span> : null}
+    </label>
+  );
+}
+
+function Steps({ current, onPick, reachable }: { current: number; onPick: (step: number) => void; reachable: number }) {
+  return (
+    <ol className="flex flex-wrap gap-2" aria-label="Steps">
+      {STEPS.map((label, index) => (
+        <li key={label}>
+          <FilterPill selected={index === current} disabled={index > reachable} onClick={() => onPick(index)}>
+            {index + 1}. {label}
+          </FilterPill>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// ---------------------------------------------------------------- step one
+
+function ObjectiveStep({
+  draft,
+  set,
+  catalogue,
+}: {
+  draft: Draft;
+  set: (patch: Partial<Draft>) => void;
+  catalogue: ExperimentCatalogue;
+}) {
+  const objective = catalogue.objectives.find((o) => o.key === draft.objective) ?? catalogue.objectives[0];
+  const measures: MeasureSpec[] = [
+    ...objective.measures.map((key) => catalogue.measures[key]).filter(Boolean),
+    ...draft.kpis.map((k) => ({ key: k.key, label: k.label, type: k.type, scale: k.scale ?? null, question: k.question, unit: k.unit ?? 'outcomes', custom: true })),
+  ];
+  const primary = measures.find((m) => m.key === (draft.primary_metric || objective.primary)) ?? measures[0];
+  const [kpi, setKpi] = useState<CustomKpi>({ key: '', label: '', type: 'binary', question: '', scale: [1, 5], unit: '' });
+  const binaryMeasures = measures.filter((m) => m.type === 'binary');
+
+  function addKpi() {
+    const key = kpi.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    if (!key || !kpi.question.trim()) return;
+    const next: CustomKpi = {
+      key,
+      label: kpi.label.trim(),
+      type: kpi.type,
+      question: kpi.question.trim(),
+      scale: kpi.type === 'continuous' ? kpi.scale ?? [1, 5] : null,
+      unit: kpi.unit?.trim() || undefined,
+    };
+    set({ kpis: [...draft.kpis.filter((k) => k.key !== key), next] });
+    setKpi({ key: '', label: '', type: 'binary', question: '', scale: [1, 5], unit: '' });
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Field label="Name" hint="Something you will recognise in a month.">
+        <TextInput value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Spring hook test" />
+      </Field>
+      <div className="flex flex-col gap-2">
+        <Eyebrow>Objective</Eyebrow>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          {catalogue.objectives.map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              aria-pressed={o.key === draft.objective}
+              onClick={() => set({ objective: o.key, primary_metric: o.primary })}
+              className={cn(
+                'flex flex-col gap-1 rounded-[14px] px-4 py-3 text-left ring-1 transition-colors',
+                o.key === draft.objective ? 'bg-ink-black text-paper-white ring-ink-black' : 'bg-paper-white text-ink-black ring-ink-black/15 hover:ring-ink-black/40',
+              )}
+            >
+              <span className="text-[15px] font-semibold">{o.label}</span>
+              <span className={cn('text-[13px] leading-[1.4]', o.key === draft.objective ? 'text-paper-white/80' : 'text-graphite')}>{o.description}</span>
+            </button>
+          ))}
+        </div>
+        {objective.caveat ? <p className="text-[13px] leading-[1.45] text-graphite">{objective.caveat}</p> : null}
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Field label="Primary metric" hint="The one number the hypothesis is about. Everything else is secondary.">
+          <SelectInput value={primary?.key ?? ''} onChange={(e) => set({ primary_metric: e.target.value })}>
+            {measures.map((m) => (
+              <option key={m.key} value={m.key}>
+                {m.label}
+              </option>
+            ))}
+          </SelectInput>
+        </Field>
+        <Field label="Direction">
+          <SelectInput value={draft.direction} onChange={(e) => set({ direction: e.target.value })}>
+            <option value="two-sided">Any difference (two-sided)</option>
+            <option value="greater">A specific variant does better (one-sided)</option>
+          </SelectInput>
+        </Field>
+        <Field label="Alpha" hint="The chance of a false finding you will accept. 0.05 is the convention.">
+          <SelectInput value={String(draft.alpha)} onChange={(e) => set({ alpha: Number(e.target.value) })}>
+            {ALPHAS.map((a) => (
+              <option key={a} value={String(a)}>
+                {a}
+              </option>
+            ))}
+          </SelectInput>
+        </Field>
+        <Field
+          label="Smallest difference that matters"
+          hint={primary?.type === 'binary' ? 'As a share, e.g. 0.05 for five percentage points. Leave empty to skip the practical test.' : `In ${primary?.label ?? 'metric'} units. Leave empty to skip the practical test.`}
+        >
+          <TextInput inputMode="decimal" value={draft.threshold} onChange={(e) => set({ threshold: e.target.value })} placeholder="optional" />
+        </Field>
+      </div>
+      {binaryMeasures.length ? (
+        <div className="flex flex-col gap-2">
+          <Eyebrow>What an outcome is worth (optional, for profitability)</Eyebrow>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {binaryMeasures.map((m) => (
+              <Field key={m.key} label={m.label}>
+                <TextInput
+                  inputMode="decimal"
+                  value={draft.values[m.key] ?? ''}
+                  onChange={(e) => set({ values: { ...draft.values, [m.key]: e.target.value } })}
+                  placeholder="$ per outcome"
+                />
+              </Field>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <Card radius={22} glow={false} className="flex flex-col gap-3 bg-ash-mist">
+        <Eyebrow>Add your own KPI</Eyebrow>
+        {draft.kpis.length ? (
+          <ul className="flex flex-wrap gap-2">
+            {draft.kpis.map((k) => (
+              <li key={k.key}>
+                <Badge variant="blue-tint">
+                  {k.label} ({k.type === 'binary' ? 'yes/no' : `${k.scale?.[0]} to ${k.scale?.[1]}`})
+                  <button type="button" className="ml-2 text-smoke hover:text-ink-black" onClick={() => set({ kpis: draft.kpis.filter((x) => x.key !== k.key) })} aria-label={`Remove ${k.label}`}>
+                    ×
+                  </button>
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <TextInput value={kpi.label} onChange={(e) => setKpi({ ...kpi, label: e.target.value })} placeholder="Label, e.g. Would sign up" />
+          <SelectInput value={kpi.type} onChange={(e) => setKpi({ ...kpi, type: e.target.value as CustomKpi['type'] })}>
+            <option value="binary">Yes or no</option>
+            <option value="continuous">Scale</option>
+          </SelectInput>
+          <TextInput className="md:col-span-2" value={kpi.question} onChange={(e) => setKpi({ ...kpi, question: e.target.value })} placeholder="The question each respondent answers" />
+          {kpi.type === 'continuous' ? (
+            <div className="flex gap-2">
+              <TextInput inputMode="numeric" value={String(kpi.scale?.[0] ?? 1)} onChange={(e) => setKpi({ ...kpi, scale: [Number(e.target.value) || 0, kpi.scale?.[1] ?? 5] })} placeholder="from" />
+              <TextInput inputMode="numeric" value={String(kpi.scale?.[1] ?? 5)} onChange={(e) => setKpi({ ...kpi, scale: [kpi.scale?.[0] ?? 1, Number(e.target.value) || 5] })} placeholder="to" />
+            </div>
+          ) : (
+            <TextInput value={kpi.unit ?? ''} onChange={(e) => setKpi({ ...kpi, unit: e.target.value })} placeholder="Unit, e.g. sign-ups (optional)" />
+          )}
+        </div>
+        <div className="flex justify-end">
+          <PillButton variant="ghost" onClick={addKpi} disabled={!kpi.label.trim() || !kpi.question.trim()}>
+            Add KPI
+          </PillButton>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- step two
+
+function VariantsStep({
+  draft,
+  set,
+  catalogue,
+  experiment,
+}: {
+  draft: Draft;
+  set: (patch: Partial<Draft>) => void;
+  catalogue: ExperimentCatalogue;
+  experiment: Experiment | undefined;
+}) {
+  const upload = useUploadVariantImage(experiment?.id ?? '');
+  function patchVariant(index: number, patch: Partial<VariantDraft>) {
+    set({ variants: draft.variants.map((v, i) => (i === index ? { ...v, ...patch } : v)) });
+  }
+  function onFile(index: number, event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file || !experiment) return;
+    upload.mutate({ letter: LETTERS[index], file });
+    event.target.value = '';
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <Eyebrow>Design</Eyebrow>
+        <div className="flex flex-wrap gap-2">
+          <FilterPill selected={draft.kind === 'paired'} onClick={() => set({ kind: 'paired' })}>
+            Everyone judges every variant
+          </FilterPill>
+          <FilterPill selected={draft.kind === 'independent'} onClick={() => set({ kind: 'independent' })}>
+            Each person judges one variant
+          </FilterPill>
+        </div>
+        <p className="text-[13px] leading-[1.45] text-graphite">
+          {draft.kind === 'paired'
+            ? 'Each variant is shown in its own session, in a shuffled order, so nothing leaks between them. Paired tests need fewer people to see a difference.'
+            : 'Respondents are split evenly across variants within each segment, like a classic split test. Independent groups need a bigger sample.'}
+        </p>
+      </div>
+      <div className="flex flex-col gap-4">
+        {draft.variants.map((variant, index) => {
+          const letter = LETTERS[index];
+          const stored = experiment?.design.variants[index]?.image;
+          return (
+            <Card key={letter} radius={22} className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[15px] font-semibold text-ink-black">Variant {letter}</span>
+                {draft.variants.length > catalogue.min_variants ? (
+                  <button type="button" className="text-[12px] text-smoke hover:text-ink-black" onClick={() => set({ variants: draft.variants.filter((_, i) => i !== index) })}>
+                    Remove
+                  </button>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <Field label="Name">
+                  <TextInput value={variant.name} onChange={(e) => patchVariant(index, { name: e.target.value })} placeholder={`Variant ${letter}`} />
+                </Field>
+                <Field label="Cost per 1,000 exposures (optional)">
+                  <TextInput inputMode="decimal" value={variant.cost_per_mille} onChange={(e) => patchVariant(index, { cost_per_mille: e.target.value })} placeholder="$" />
+                </Field>
+              </div>
+              <Field label="Copy" hint="The caption, headline or script exactly as a customer would read it.">
+                <TextArea rows={3} value={variant.text} onChange={(e) => patchVariant(index, { text: e.target.value })} />
+              </Field>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-[160px_1fr]">
+                <div className="flex flex-col gap-2">
+                  <Eyebrow>Image</Eyebrow>
+                  {stored && experiment ? (
+                    <img
+                      src={`${variantImageUrl(experiment.id, letter)}?v=${encodeURIComponent(experiment.updated_at)}`}
+                      alt={variant.image_description || `Variant ${letter} creative`}
+                      className="h-[120px] w-[160px] rounded-[12px] object-cover shadow-hairline"
+                    />
+                  ) : (
+                    <div className="flex h-[120px] w-[160px] items-center justify-center rounded-[12px] bg-ash-mist text-[12px] text-smoke">No image</div>
+                  )}
+                  <label className="text-[12px] text-signal-blue">
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => onFile(index, e)} disabled={!experiment || upload.isPending} />
+                    <span className={cn('cursor-pointer', !experiment && 'cursor-not-allowed opacity-50')}>{experiment ? (stored ? 'Replace image' : 'Upload image') : 'Save the objective first to add images'}</span>
+                  </label>
+                </div>
+                <Field label="Describe the image" hint="Used when the model backend cannot see pictures; the report says which happened.">
+                  <TextArea rows={3} value={variant.image_description} onChange={(e) => patchVariant(index, { image_description: e.target.value })} placeholder="A woman on a beach holding the bottle, warm light" />
+                </Field>
+              </div>
+            </Card>
+          );
+        })}
+        {upload.isError ? <ErrorState className="py-0" message={upload.error.message} /> : null}
+        {draft.variants.length < catalogue.max_variants ? (
+          <div>
+            <PillButton variant="ghost" onClick={() => set({ variants: [...draft.variants, emptyVariant()] })}>
+              Add variant {LETTERS[draft.variants.length]}
+            </PillButton>
+          </div>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Field label="Repeats per respondent" hint="Asking the same person twice averages out noise but costs more. One is usual.">
+          <SelectInput value={String(draft.repeats)} onChange={(e) => set({ repeats: Number(e.target.value) })}>
+            {Array.from({ length: catalogue.max_repeats }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={String(n)}>
+                {n}
+              </option>
+            ))}
+          </SelectInput>
+        </Field>
+        <Field label="Seed" hint="Fixes the shuffle and assignment so the run can be reproduced.">
+          <TextInput inputMode="numeric" value={String(draft.seed)} onChange={(e) => set({ seed: Number(e.target.value) || 0 })} />
+        </Field>
+      </div>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------- step three
+
+function AudienceStep({
+  draft,
+  set,
+  catalogue,
+}: {
+  draft: Draft;
+  set: (patch: Partial<Draft>) => void;
+  catalogue: ExperimentCatalogue;
+}) {
+  const [custom, setCustom] = useState(!catalogue.sample_presets.includes(draft.size));
+  const angle = draft.angle.trim() || null;
+  const estimate = useSampleEstimate(draft.size, draft.calibration);
+  const compatible = useCompatibleSamples(draft.size, draft.calibration, angle);
+  const samples = useSamples();
+  const create = useCreateSample();
+  const chosen = samples.data?.find((s) => s.id === draft.sample_id) ?? null;
+
+  function build() {
+    create.mutate(
+      { label: draft.name ? `${draft.name} audience` : 'Audience', size: draft.size, calibration: draft.calibration, angle, segments: [] },
+      { onSuccess: ({ sample }) => set({ sample_id: sample.id }) },
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <Eyebrow>Who answers</Eyebrow>
+        <div className="flex flex-wrap gap-2">
+          <FilterPill selected={draft.source === 'sample'} onClick={() => set({ source: 'sample' })}>
+            Build a synthetic sample
+          </FilterPill>
+          <FilterPill selected={draft.source === 'active'} onClick={() => set({ source: 'active', sample_id: null })}>
+            Use the active personas
+          </FilterPill>
+        </div>
+        <p className="text-[13px] leading-[1.45] text-graphite">
+          {draft.source === 'sample'
+            ? `A fresh set of at least ${catalogue.min_respondents} distinct respondents built from the research, spread across the segments. They never join the square.`
+            : `The personas already in the Agora. Fine for a quick read if there are at least ${catalogue.min_respondents} of them.`}
+        </p>
+      </div>
+      {draft.source === 'sample' ? (
+        <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Eyebrow>Respondents</Eyebrow>
+              <div className="flex flex-wrap items-center gap-2">
+                {catalogue.sample_presets.map((n) => (
+                  <FilterPill key={n} selected={!custom && draft.size === n} onClick={() => { setCustom(false); set({ size: n }); }}>
+                    {n}
+                  </FilterPill>
+                ))}
+                <FilterPill selected={custom} onClick={() => setCustom(true)}>
+                  Custom
+                </FilterPill>
+                {custom ? (
+                  <TextInput className="max-w-[120px]" inputMode="numeric" value={String(draft.size)} onChange={(e) => set({ size: Math.max(catalogue.min_respondents, Number(e.target.value) || catalogue.min_respondents) })} />
+                ) : null}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Eyebrow>Calibration</Eyebrow>
+              <div className="flex flex-wrap gap-2">
+                {catalogue.calibration_modes.map((mode) => (
+                  <FilterPill key={mode} selected={draft.calibration === mode} onClick={() => set({ calibration: mode })}>
+                    {mode === 'none' ? 'None (cheapest)' : mode === 'light' ? 'Light' : 'Full'}
+                  </FilterPill>
+                ))}
+              </div>
+              <span className="text-[12px] leading-[1.4] text-smoke">
+                Light runs one sycophancy check per respondent; full runs the eight-call gate. Both cost credits.
+              </span>
+            </div>
+          </div>
+          <Field label="Angle (optional)" hint="A situation or theme to build the people around, e.g. gifting season.">
+            <TextInput value={draft.angle} onChange={(e) => set({ angle: e.target.value })} />
+          </Field>
+          {compatible.data?.length ? (
+            <div className="flex flex-col gap-2">
+              <Eyebrow>Reuse a compatible sample</Eyebrow>
+              <div className="flex flex-wrap gap-2">
+                {compatible.data.map((s) => (
+                  <FilterPill key={s.id} selected={draft.sample_id === s.id} onClick={() => set({ sample_id: s.id })}>
+                    {s.label || s.id} · {s.count} people · {s.calibration}
+                  </FilterPill>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <Card radius={22} glow={false} className="flex flex-col gap-3 bg-ash-mist">
+            {chosen ? (
+              <p className="text-[14px] text-ink-black">
+                <span className="font-semibold">Chosen sample:</span> {chosen.label || chosen.id}, {chosen.count} of {chosen.size} people,{' '}
+                {chosen.status === 'ready' ? 'ready.' : chosen.status === 'building' ? 'still building...' : 'failed to build.'}
+              </p>
+            ) : (
+              <p className="text-[14px] text-graphite">No sample chosen yet. Build one or pick a compatible one above.</p>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[13px] text-graphite">
+                Building {draft.size} respondents takes about {estimate.data?.calls ?? '…'} model calls, roughly{' '}
+                {estimate.data?.usd === null || estimate.data?.usd === undefined ? 'an unknown amount' : formatMoney(estimate.data.usd, 2)} at list prices
+                {estimate.data ? ` as of ${estimate.data.as_of}` : ''}.
+              </span>
+              <PillButton variant="primary" onClick={build} disabled={create.isPending || chosen?.status === 'building'}>
+                {create.isPending ? 'Starting...' : 'Build a new sample'}
+              </PillButton>
+            </div>
+            {create.isError ? <ErrorState className="py-0" message={create.error.message} /> : null}
+          </Card>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- step four
+
+function ReviewStep({ experiment, onRun, running, error }: { experiment: Experiment; onRun: () => void; running: boolean; error: string | null }) {
+  const estimate = useRunEstimate(experiment.id);
+  const data = estimate.data;
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <Card radius={22} className="flex flex-col gap-1">
+          <Eyebrow>Sessions</Eyebrow>
+          <span className="text-[30px] font-semibold tabular-nums text-ink-black">{data?.calls ?? '…'}</span>
+          <span className="text-[12px] text-smoke">{data?.respondents ?? '…'} respondents × {experiment.design.variants.length} variants{experiment.design.repeats > 1 ? ` × ${experiment.design.repeats} repeats` : ''}</span>
+        </Card>
+        <Card radius={22} className="flex flex-col gap-1">
+          <Eyebrow>Estimated cost</Eyebrow>
+          <span className="text-[30px] font-semibold tabular-nums text-ink-black">{data ? (data.usd === null ? 'n/a' : formatMoney(data.usd, 2)) : '…'}</span>
+          <span className="text-[12px] text-smoke">{data ? `List prices as of ${data.as_of}` : ''}</span>
+        </Card>
+        <Card radius={22} className="flex flex-col gap-1">
+          <Eyebrow>Images</Eyebrow>
+          <span className="text-[18px] font-semibold text-ink-black">{data ? (data.has_images ? (data.vision ? 'Shown to the model' : 'Described in text') : 'None attached') : '…'}</span>
+          <span className="text-[12px] text-smoke">{data?.has_images && !data.vision ? 'This backend cannot see pictures; the report will say so.' : ''}</span>
+        </Card>
+      </div>
+      {data?.problems.length ? (
+        <Card radius={22} glow={false} className="bg-ash-mist">
+          <Eyebrow>Before you can run</Eyebrow>
+          <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-[14px] text-ink-black">
+            {data.problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+      <p className="text-[13px] leading-[1.5] text-graphite">
+        Once it runs, the objective, hypothesis, variants and audience are frozen. Every filter you apply afterwards is computed from the stored answers and labelled exploratory.
+      </p>
+      {error ? <ErrorState className="py-0" message={error} /> : null}
+      <div className="flex items-center justify-end gap-3">
+        <span className="text-[12px] text-smoke">Uses AI credits.</span>
+        <PillButton variant="primary" disabled={!data?.ready || running} onClick={onRun}>
+          {running ? 'Starting...' : 'Run the experiment'}
+        </PillButton>
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- wizard
+
+export default function ExperimentWizard() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const step = Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step') ?? 0) || 0));
+  const catalogue = useExperimentCatalogue();
+  const existing = useExperiment(id ?? null);
+  const create = useCreateExperiment();
+  const update = useUpdateExperiment(id ?? '');
+  const run = useRunExperiment(id ?? '');
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (draft || !catalogue.data) return;
+    if (id && !existing.data) return;
+    setDraft(fromExperiment(existing.data, catalogue.data));
+  }, [draft, catalogue.data, existing.data, id]);
+
+  const set = (patch: Partial<Draft>) => setDraft((now) => (now ? { ...now, ...patch } : now));
+  const names = useMemo(() => draft?.variants.map((v, i) => v.name || LETTERS[i]) ?? [], [draft]);
+
+  if (catalogue.isLoading || (id && existing.isLoading) || !draft) {
+    return (
+      <PageShell>
+        <Skeleton className="h-64 w-full" radius={26} />
+      </PageShell>
+    );
+  }
+  if (catalogue.isError || existing.isError) {
+    return (
+      <PageShell>
+        <ErrorState message="The experiment could not be loaded. Check that the Agora backend is running, then try again." onRetry={() => void (catalogue.isError ? catalogue.refetch() : existing.refetch())} />
+      </PageShell>
+    );
+  }
+  if (existing.data && existing.data.status !== 'draft') {
+    navigate(`/vera/experiments/${existing.data.id}`, { replace: true });
+    return null;
+  }
+
+  const cat = catalogue.data!;
+  const saving = create.isPending || update.isPending;
+
+  function goTo(next: number) {
+    setParams({ step: String(next) }, { replace: true });
+  }
+
+  function saveThen(next: number) {
+    if (!draft) return;
+    setSaveError(null);
+    const body = toBody(draft, existing.data);
+    const onError = (error: Error) => setSaveError(error.message);
+    if (id) {
+      update.mutate(body, { onSuccess: () => goTo(next), onError });
+    } else {
+      create.mutate(body, {
+        onSuccess: (experiment) => navigate(`/vera/experiments/${experiment.id}/edit?step=${next}`, { replace: true }),
+        onError,
+      });
+    }
+  }
+
+  function startRun() {
+    if (!id) return;
+    setSaveError(null);
+    run.mutate(undefined, {
+      onSuccess: () => navigate(`/vera/experiments/${id}`),
+      onError: (error) => setSaveError(error.message),
+    });
+  }
+
+  return (
+    <PageShell>
+      <div className="mx-auto flex w-full max-w-[920px] flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <PageTitle>{draft.name || 'New experiment'}</PageTitle>
+          <p className="text-[15px] leading-[1.5] tracking-[-0.3px] text-smoke">
+            {step === 0 && 'Say what you want more of and what you expect to happen.'}
+            {step === 1 && `Build the ${names.length} things you are comparing.`}
+            {step === 2 && 'Choose who answers.'}
+            {step === 3 && 'Check the cost, then run it.'}
+          </p>
+        </div>
+        <Steps current={step} onPick={goTo} reachable={id ? STEPS.length - 1 : 0} />
+        <Card radius={26}>
+          {step === 0 ? <ObjectiveStep draft={draft} set={set} catalogue={cat} /> : null}
+          {step === 1 ? <VariantsStep draft={draft} set={set} catalogue={cat} experiment={existing.data} /> : null}
+          {step === 2 ? <AudienceStep draft={draft} set={set} catalogue={cat} /> : null}
+          {step === 3 && existing.data ? <ReviewStep experiment={existing.data} onRun={startRun} running={run.isPending} error={saveError} /> : null}
+          {step !== 3 ? (
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-ash-mist pt-4">
+              <div className="flex flex-col gap-1">
+                {existing.data?.problems.length ? (
+                  <span className="text-[12px] text-smoke">{existing.data.problems.length} thing{existing.data.problems.length === 1 ? '' : 's'} to fix before running: {existing.data.problems[0]}</span>
+                ) : null}
+                {saveError ? <span className="text-[13px] text-ink-black">{saveError}</span> : null}
+              </div>
+              <div className="flex gap-2">
+                {step > 0 ? (
+                  <PillButton variant="ghost" onClick={() => goTo(step - 1)} disabled={saving}>
+                    Back
+                  </PillButton>
+                ) : null}
+                <PillButton variant="primary" onClick={() => saveThen(step + 1)} disabled={saving || (step === 0 && !draft.name.trim())}>
+                  {saving ? 'Saving...' : 'Save and continue'}
+                </PillButton>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-6 flex justify-start border-t border-ash-mist pt-4">
+              <PillButton variant="ghost" onClick={() => goTo(2)} disabled={run.isPending}>
+                Back
+              </PillButton>
+            </div>
+          )}
+        </Card>
+      </div>
+    </PageShell>
+  );
+}

@@ -17,6 +17,9 @@ const Personas = lazy(() => import('./pages/Personas'));
 const PersonaChat = lazy(() => import('./pages/PersonaChat'));
 const Panel = lazy(() => import('./pages/Panel'));
 const Vera = lazy(() => import('./pages/Vera'));
+const Experiments = lazy(() => import('./pages/Experiments'));
+const ExperimentWizard = lazy(() => import('./pages/ExperimentWizard'));
+const ExperimentDetail = lazy(() => import('./pages/ExperimentDetail'));
 const Studies = lazy(() => import('./pages/Studies'));
 const StudyDetail = lazy(() => import('./pages/StudyDetail'));
 const Deliverables = lazy(() => import('./pages/Deliverables'));
@@ -50,6 +53,10 @@ export default function App() {
         <Route path="/personas/:id" element={<PersonaChat />} />
         <Route path="/panel" element={<Panel />} />
         <Route path="/vera" element={<Vera />} />
+        <Route path="/vera/experiments" element={<Experiments />} />
+        <Route path="/vera/experiments/new" element={<ExperimentWizard />} />
+        <Route path="/vera/experiments/:id/edit" element={<ExperimentWizard />} />
+        <Route path="/vera/experiments/:id" element={<ExperimentDetail />} />
         <Route path="/studies" element={<Studies />} />
         <Route path="/studies/:id" element={<StudyDetail />} />
         <Route path="/deliverables" element={<Deliverables />} />
