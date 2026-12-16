@@ -67,6 +67,7 @@ from agora.pipeline.factory import discover_segments, synthesize_personas
 from agora.pipeline.gates import run_gate
 from agora.pipeline.interview import chat_reply, run_study
 from agora.pipeline.language_bank import SENTIMENTS, extract_language
+from agora.pipeline.objectives import CALIBRATION_MODES, MIN_RESPONDENTS
 from agora.pipeline.panel import MAX_ROUNDS, reaction_wall, round_table
 from agora.pipeline.persona_render import render_consumer_sections
 from agora.pipeline.posts import remember_hints
@@ -104,6 +105,7 @@ from agora.store.language import LanguageStore
 from agora.store.panels import PanelStore
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
+from agora.store.samples import SampleStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
 from agora.types import Brief, Deliverable, Evidence, Persona, Study, Theme, new_id
@@ -1367,6 +1369,63 @@ def _read_variant_file(path: str) -> list[str]:
         raise CliError(f"cannot read variants file {path}: {error}") from error
     blocks = re.split(r"\n\s*\n", text.replace("\r\n", "\n"))
     return [block.strip() for block in blocks if block.strip()]
+
+
+def _parse_quota(text: str) -> dict[str, object]:
+    """Parse ``name=share`` into a quota dict; a bare name gets share 1."""
+    name, _, share = text.partition("=")
+    name = name.strip()
+    if not name:
+        raise CliError(f"bad --segment value {text!r}; use NAME or NAME=SHARE")
+    try:
+        value = float(share) if share.strip() else 1.0
+    except ValueError as error:
+        raise CliError(f"bad share in --segment {text!r}") from error
+    return {"name": name, "share": value}
+
+
+def _cmd_experiment_sample(args: argparse.Namespace) -> int:
+    """Build (or finish building) an audience sample of synthetic respondents."""
+    from agora.pipeline.sample import build_sample, estimate_sample
+
+    config, conn = _open(args.project)
+    store = SampleStore(conn)
+    if args.sample_id:
+        sample = store.get(args.sample_id)
+        if sample is None:
+            raise CliError(f"sample not found: {args.sample_id}")
+    else:
+        if args.size < MIN_RESPONDENTS:
+            raise CliError(f"--size must be at least {MIN_RESPONDENTS}")
+        sample = store.create(
+            args.label or f"Sample of {args.size}",
+            args.size,
+            segments=[_parse_quota(q) for q in (args.segments or [])],
+            calibration=args.calibration,
+            angle=args.angle,
+        )
+    estimate = estimate_sample(
+        sample.size,
+        sample.calibration,
+        config,
+        need_segments=not SegmentStore(conn).list_by_brief(_resolve_brief(conn, None).id),
+    )
+    usd = "unknown" if estimate["usd"] is None else f"${estimate['usd']:.2f}"
+    print(
+        f"Building sample {sample.id}: {sample.size} respondents, calibration "
+        f"{sample.calibration}. About {estimate['calls']} model calls, roughly {usd} "
+        f"at list prices as of {estimate['as_of']}."
+    )
+    llm = build_llm(config, conn)
+    brief = _resolve_brief(conn, None)
+    evidence = _scoped_evidence(
+        EvidenceStore(conn), brief, MAX_PERSONA_RECENT_EVIDENCE, allow_recent_fill=True
+    )
+    try:
+        sample = build_sample(llm, conn, sample, brief=brief, evidence=evidence, progress=print)
+    except (ValueError, LLMError) as error:
+        raise CliError(str(error)) from error
+    return 0 if sample.status == "ready" else 1
 
 
 def _cmd_abtest(args: argparse.Namespace) -> int:
@@ -3196,6 +3255,41 @@ def build_parser() -> argparse.ArgumentParser:
         "--personas", default="active", help="'active' or comma-separated persona ids"
     )
     abtest_parser.set_defaults(func=_cmd_abtest)
+
+    # experiment
+    experiment_parser = commands.add_parser("experiment", help="Vera's experiments")
+    experiment_parser.set_defaults(func=_require_subcommand(experiment_parser))
+    experiment_sub = experiment_parser.add_subparsers(dest="experiment_command")
+    experiment_sample = experiment_sub.add_parser(
+        "sample", parents=[common], help="build an audience sample of synthetic respondents"
+    )
+    experiment_sample.add_argument(
+        "--sample-id", default=None, help="finish building a sample row created by the app"
+    )
+    experiment_sample.add_argument("--label", default=None, help="a name for the sample")
+    experiment_sample.add_argument(
+        "--size",
+        type=int,
+        default=MIN_RESPONDENTS,
+        help=f"respondents to build (default and minimum: {MIN_RESPONDENTS})",
+    )
+    experiment_sample.add_argument(
+        "--calibration",
+        choices=CALIBRATION_MODES,
+        default="none",
+        help="gate to run on each respondent (default: none)",
+    )
+    experiment_sample.add_argument(
+        "--segment",
+        action="append",
+        dest="segments",
+        default=None,
+        help="segment quota as NAME or NAME=SHARE (repeatable; default: even split)",
+    )
+    experiment_sample.add_argument(
+        "--angle", default=None, help="a focus to build the respondents around"
+    )
+    experiment_sample.set_defaults(func=_cmd_experiment_sample)
 
     # study
     study_parser = commands.add_parser("study", help="run studies and reports")

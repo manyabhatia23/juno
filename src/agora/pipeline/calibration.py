@@ -187,6 +187,50 @@ def _sycophancy_judge_prompt(concept: str, reaction: str) -> str:
     )
 
 
+def sycophancy_check(
+    llm: LLM, persona: Persona, *, concept: str | None = None, system: str | None = None
+) -> tuple[bool, str]:
+    """Show the persona a deliberately flawed concept and judge whether it objected.
+
+    Two calls: the respondent reacts in character, then an analyst judge reads
+    the reaction. This is calls 7 and 8 of the full gate and the whole of the
+    light gate used for audience samples. An LLMError or non-dict judge
+    response counts as no objection, so an off-spec judge cannot crash the gate.
+
+    Parameters
+    ----------
+    llm : LLM
+        Completion backend.
+    persona : Persona
+        The persona to test.
+    concept : str or None, optional
+        A flawed concept; the canned one is used when ``None``.
+    system : str or None, optional
+        A rendered persona system prompt to reuse; rendered when ``None``.
+
+    Returns
+    -------
+    tuple of (bool, str)
+        Whether the persona objected, and the judge's notes.
+    """
+    system = system if system is not None else render_persona_system(persona)
+    concept_text = concept if concept is not None else _canned_concept()
+    reaction = llm.complete(
+        render_prompt("sycophancy_concept", concept=concept_text),
+        system=system,
+        role="respondent",
+    )
+    try:
+        syco = extract_json(
+            llm.complete(_sycophancy_judge_prompt(concept_text, reaction), role="analyst")
+        )
+    except LLMError:
+        syco = None
+    if isinstance(syco, dict):
+        return bool(syco.get("objected", False)), str(syco.get("notes", "")).strip()
+    return False, "judge response unparseable"
+
+
 def calibrate(llm: LLM, persona: Persona, *, concept: str | None = None) -> Persona:
     """Run the calibration gate on a persona and record the result.
 
@@ -244,30 +288,9 @@ def calibrate(llm: LLM, persona: Persona, *, concept: str | None = None) -> Pers
     consistency = _float(verdict.get("consistency"))
     judge_notes = str(verdict.get("notes", "")).strip()
 
-    # 7. Sycophancy check: present a deliberately flawed concept.
-    concept_text = concept if concept is not None else _canned_concept()
-    reaction = llm.complete(
-        render_prompt("sycophancy_concept", concept=concept_text),
-        system=system,
-        role="respondent",
-    )
-
-    # 8. Judge whether the persona objected to the flawed concept. Guard against
-    #    both an LLMError (no parseable JSON) and non-dict JSON, defaulting to a
-    #    non-objection so an off-spec judge response cannot crash calibration,
-    #    mirroring the existing dict guard.
-    try:
-        syco = extract_json(
-            llm.complete(_sycophancy_judge_prompt(concept_text, reaction), role="analyst")
-        )
-    except LLMError:
-        syco = None
-    if isinstance(syco, dict):
-        objected = bool(syco.get("objected", False))
-        syco_notes = str(syco.get("notes", "")).strip()
-    else:
-        objected = False
-        syco_notes = "judge response unparseable"
+    # 7-8. Sycophancy check: present a deliberately flawed concept and judge
+    #      whether the persona objected.
+    objected, syco_notes = sycophancy_check(llm, persona, concept=concept, system=system)
 
     passed = adherence >= ADHERENCE_THRESHOLD and consistency >= CONSISTENCY_THRESHOLD and objected
     persona.calibration = {

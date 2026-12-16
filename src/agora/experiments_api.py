@@ -16,11 +16,22 @@ from pydantic import BaseModel, Field
 
 from agora.pipeline import objectives as obj
 from agora.pipeline.objectives import build_experiment, validate_experiment
+from agora.pipeline.sample import compatible_samples, estimate_sample
 from agora.pipeline.stats import ALTERNATIVES, DESIGNS
 from agora.store.db import connect
 from agora.store.experiments import ExperimentStore, ResponseStore
 from agora.store.samples import SampleStore
 from agora.types import Experiment, Sample
+
+
+class SampleBody(BaseModel):
+    """Body for building an audience sample in the background."""
+
+    label: str = Field(default="", max_length=120)
+    size: int = Field(default=obj.DEFAULT_RESPONDENTS, ge=obj.MIN_RESPONDENTS, le=500)
+    segments: list[dict[str, Any]] = Field(default_factory=list)
+    calibration: str = Field(default="none", max_length=10)
+    angle: str | None = Field(default=None, max_length=400)
 
 
 class ExperimentBody(BaseModel):
@@ -99,8 +110,8 @@ def catalogue() -> dict[str, Any]:
     }
 
 
-def register_experiment_routes(app: FastAPI) -> None:
-    """Attach the experiment and sample routes (uses ``app.state.config``)."""
+def register_experiment_routes(app: FastAPI, jobs: Any) -> None:
+    """Attach the experiment and sample routes (uses ``app.state.config`` and ``jobs``)."""
 
     def project() -> Path:
         return Path(app.state.config.project_dir)
@@ -222,6 +233,65 @@ def register_experiment_routes(app: FastAPI) -> None:
             }
             for row in rows
         ]
+
+    @app.get("/api/samples/estimate")
+    def sample_estimate(
+        size: int = obj.DEFAULT_RESPONDENTS, calibration: str = "none"
+    ) -> dict[str, Any]:
+        """Calls and cost to build a sample, before anything runs."""
+        if size < obj.MIN_RESPONDENTS:
+            raise HTTPException(
+                status_code=400, detail=f"size must be at least {obj.MIN_RESPONDENTS}"
+            )
+        db = conn()
+        try:
+            from agora.store.research import BriefStore, SegmentStore
+
+            brief = BriefStore(db).latest()
+            need_segments = brief is None or not SegmentStore(db).list_by_brief(brief.id)
+        finally:
+            db.close()
+        try:
+            return estimate_sample(size, calibration, app.state.config, need_segments=need_segments)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/samples/compatible")
+    def samples_compatible(
+        size: int = obj.DEFAULT_RESPONDENTS,
+        calibration: str | None = None,
+        angle: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Ready samples that could serve a new experiment, best fit first."""
+        db = conn()
+        try:
+            samples = SampleStore(db).list()
+        finally:
+            db.close()
+        return compatible_samples(samples, size=size, calibration=calibration, angle=angle)
+
+    @app.post("/api/samples")
+    def create_sample(body: SampleBody) -> dict[str, Any]:
+        """Create a sample row and build it in the background (uses AI credits)."""
+        if body.calibration not in obj.CALIBRATION_MODES:
+            raise HTTPException(status_code=400, detail="unknown calibration mode")
+        for quota in body.segments:
+            share = quota.get("share", 1)
+            if not isinstance(share, int | float) or share < 0:
+                raise HTTPException(status_code=400, detail="segment shares must be numbers")
+        db = conn()
+        try:
+            sample = SampleStore(db).create(
+                body.label.strip() or f"Sample of {body.size}",
+                body.size,
+                segments=body.segments,
+                calibration=body.calibration,
+                angle=body.angle,
+            )
+        finally:
+            db.close()
+        record = jobs.create(["experiment", "sample", "--sample-id", sample.id], project())
+        return {"sample": sample_payload(sample), "job_id": record["id"]}
 
     @app.get("/api/samples")
     def list_samples() -> list[dict[str, Any]]:

@@ -237,7 +237,7 @@ def test_status_reports_counts(seeded_client: TestClient) -> None:
 
     assert body["evidence"] == 1
     assert body["briefs"] == 1
-    assert body["personas"] == {"active": 1, "draft": 1, "rejected": 1}
+    assert body["personas"] == {"active": 1, "draft": 1, "rejected": 1, "sample": 0}
     assert body["studies"] == 1
     assert body["transcripts"] == 1
     assert body["themes"] == 1
@@ -254,7 +254,7 @@ def test_status_empty_project_has_null_company(empty_client: TestClient) -> None
     body = empty_client.get("/api/status").json()
 
     assert body["briefs"] == 0
-    assert body["personas"] == {"active": 0, "draft": 0, "rejected": 0}
+    assert body["personas"] == {"active": 0, "draft": 0, "rejected": 0, "sample": 0}
     assert body["validation_count"] == 0
     assert body["company"] is None
 
@@ -1296,7 +1296,6 @@ def test_projects_start_switch_and_list(tmp_path: Path, monkeypatch: pytest.Monk
     again = client.post("/api/projects", json={"company": "glossier inc"}).json()
     assert again["id"] == "glossier-inc" and len(launched) == 1
 
-
     assert client.post("/api/projects/proj/activate").json()["active"]
     assert client.get("/api/status").json()["company"] == "Acme"
     assert {r["id"] for r in client.get("/api/projects").json()} == {"proj", "glossier-inc"}
@@ -1505,9 +1504,15 @@ def test_collabs_checked_and_saved(
     def fake_verify(handle: str, project_dir: object = None) -> dict[str, object] | None:
         if handle != "real.one":
             return None
-        return {"handle": "real.one", "name": "Real One", "followers": "40K", "bio": "Money.",
-                "url": "https://www.instagram.com/real.one/", "photo": True,
-                "verified_by": "instagram profile page"}
+        return {
+            "handle": "real.one",
+            "name": "Real One",
+            "followers": "40K",
+            "bio": "Money.",
+            "url": "https://www.instagram.com/real.one/",
+            "photo": True,
+            "verified_by": "instagram profile page",
+        }
 
     monkeypatch.setattr(collabs_module, "verify_instagram", fake_verify)
     monkeypatch.setattr(server, "build_llm", lambda config, conn: FakeLLM([_json.dumps(reply)]))

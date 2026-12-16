@@ -118,6 +118,7 @@ _ALLOWED_JOB_PREFIXES: tuple[tuple[str, ...], ...] = (
     ("language", "build"),
     ("concepts", "generate"),
     ("foundation",),
+    ("experiment", "sample"),
 )
 
 _PATH_VALUED_FLAGS = {"--questions", "--research-questions", "--file"}
@@ -430,6 +431,8 @@ def _prime_status(personas: list[Persona], jobs: list[dict[str, Any]]) -> dict[s
         synthesized before a brief exists. Counts and the running ``job_id``
         ride along for the UI.
     """
+    # Audience samples for experiments are not part of the chat-ready pool.
+    personas = [persona for persona in personas if persona.status != "sample"]
     counts = Counter(persona.status for persona in personas)
     active = counts.get("active", 0)
     total = len(personas)
@@ -1088,6 +1091,7 @@ def create_app(
                 "active": by_status.get("active", 0),
                 "draft": by_status.get("draft", 0),
                 "rejected": by_status.get("rejected", 0),
+                "sample": by_status.get("sample", 0),
             },
             "studies": len(StudyStore(conn).list()),
             "transcripts": int(
@@ -2029,7 +2033,7 @@ def create_app(
     register_source_routes(app)
     register_post_routes(app)
     register_persona_routes(app, JOBS)
-    register_experiment_routes(app)
+    register_experiment_routes(app, JOBS)
 
     # ---------------------------------------------------------- static / SPA
     dist_dir = _resolve_dist_dir()
