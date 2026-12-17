@@ -33,6 +33,27 @@ Each agent has its own room in the app.
 
 In The Group Chat you can @mention an agent to ask for a change. She updates her page and you get a ping when the work is done.
 
+## The Customers hub
+
+Agora's room is where customer intelligence lives between experiments. Above, the square: the active personas you can walk over to, interview or call. Below it, every synthetic person the project has ever built, on three levels.
+
+**Archetypes.** Each segment from the brief, with an aggregate sheet computed in code from the people built into it: age bands, gender, where they live, education, occupations, traits, motivations, barriers, price sensitivity, how they decide, what triggers a purchase and media diet. Every share is a share of the synthetic audience Juno built, never of the market. From a sheet you can jump to its people or save them as an audience.
+
+<p align="center"><img src="docs/customers-archetypes.png" alt="The Archetypes tab: three segments and the aggregate sheet of one of them" width="900"></p>
+
+**People.** A searchable, filterable explorer built for thousands: search by name, job, place, brand or pastime, filter by panel status, segment, age band, price sensitivity and whether the person has taken part in anything, sort, and page through 48 at a time. Each card says whether the person is in the interactive panel. Opening one shows the full profile, its origin and calibration, and a history of every study, round table, quick test and experiment the person answered in. History is for reading only; it never enters a prompt.
+
+<p align="center"><img src="docs/customers-people.png" alt="The People tab with search, filters and cards" width="900"></p>
+<p align="center"><img src="docs/customers-person.png" alt="A person opened from the explorer, with profile, origin, calibration and history" width="900"></p>
+
+**Audiences.** Built samples come from the generator; saved sets are picked by hand. Both can be named, described, edited, duplicated, deleted and reused across experiments. A run never locks an audience, because each run keeps its own frozen copy of who took part.
+
+<p align="center"><img src="docs/customers-audiences.png" alt="The Audiences tab with a saved set" width="900"></p>
+
+**Experiments draw from the hub.** The audience step of Vera's wizard offers three routes: build a synthetic sample (everyone fresh, reuse then top up, or existing people only, with the call count and cost shown before anything runs), pick a saved audience, or use the active personas. At run time the experiment freezes each respondent's profile version, calibration record and segment into its own snapshot, and the result page links back to the people who answered. Respondents built for a sample stay out of the square, interviews and calls until you add them to the interactive panel from Customers; a promoted respondent can step back out.
+
+<p align="center"><img src="docs/experiment-audience.png" alt="The audience step of the experiment wizard" width="900"></p>
+
 ## How it keeps the research honest
 
 - **Every number has a source.** Each figure on a slide must point to a real evidence row. Code removes any number without one before the deck is shown.
