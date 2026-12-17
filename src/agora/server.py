@@ -47,6 +47,7 @@ from agora.brand import (
 from agora.brand import _get as _site_get
 from agora.config import Config
 from agora.connectors.web import search_web, web_search_requirements_error
+from agora.customers_api import register_customer_routes
 from agora.experiments_api import register_experiment_routes
 from agora.images import (
     OFFICIAL_VERSION,
@@ -2035,6 +2036,7 @@ def create_app(
     register_post_routes(app)
     register_persona_routes(app, JOBS)
     register_experiment_routes(app, JOBS)
+    register_customer_routes(app)
 
     # ---------------------------------------------------------- static / SPA
     dist_dir = _resolve_dist_dir()
