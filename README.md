@@ -26,7 +26,7 @@ Each agent has its own room in the app.
 |---|---|---|
 | **Juno** | Home | Runs the team. The Notice Board shows what's ready, and The Group Chat is where you give the team work. |
 | **Athena** | Research | Researches the brand and writes the strategy deck: the argument, a positioning map, SWOT, PESTLE, Porter's Five Forces and a calendar of dates to plan around. |
-| **Agora** | Customers | Builds customer personas from the research. They walk around a town square, look up when you hover, and you can chat or call them one on one. |
+| **Agora** | Customers | Builds customer personas from the research. They walk around a town square, look up when you hover, and you can chat or call them one on one. Below the square, the Customers hub shows every synthetic person on three levels: archetypes (each segment with an aggregate profile computed from its members), people (a searchable, filterable explorer with each person's history across studies, round tables, quick tests and experiments) and audiences (built samples and saved sets that experiments draw from). |
 | **Nora** | Content | Turns the strategy into carousel posts, reel storyboards and a shortlist of real creators, with a budget split by creator tier. |
 | **Vera** | Testing | Quick A/B tests that rank two to five ideas, and full experiments: an objective and hypothesis, variants with images, a synthetic audience of at least 30, isolated sessions, and statistics computed in code with a dashboard that separates what the respondents said, whether it could be chance, and whether it matters. |
 | **Cleo** | Reports | Collects every deck, persona report and test result in one place. |
@@ -41,6 +41,9 @@ In The Group Chat you can @mention an agent to ask for a change. She updates her
 - **Personas have to pass a test first.** Before a persona goes into the square it is checked for staying in character and for pushing back on a deliberately bad idea. Personas that just agree are rejected.
 - **The brand looks like itself.** Colours, fonts and the logo are read from the company's own website, and product images only come from the brand's own site.
 - **Dates are worked out in code.** Holidays and cultural moments for the plan are calculated, not guessed.
+- **Respondents stay out of the square until you let them in.** People built for an experiment sample are respondents, not panel members. They appear in Customers with their origin, but the square, chats, calls and round tables only see them once you add them to the interactive panel. A promoted respondent can step back out.
+- **Every run freezes its own audience.** When an experiment runs, a copy of each respondent's profile version, calibration record and segment is stored with the run. Later edits to a saved audience, reworks or promotions never change what a finished run says, and a person's earlier answers are never fed into a later prompt.
+- **Segment profiles describe what was built, not the market.** The aggregate sheet of an archetype counts the synthetic people in it; its share is the share of the synthetic audience Juno built, and price sensitivity is a reading of each profile's own words, labelled as such.
 - **Experiments are pre-registered.** The objective, primary metric, alpha and practical threshold are frozen when a run starts. Every filter or metric change afterwards is recomputed from the stored answers and labelled exploratory, a highest-scoring variant is never called a winner unless the statistics support it, and an inconclusive result stays inconclusive.
 
 ## Architecture
@@ -89,7 +92,9 @@ src/agora/
                 storyline.py (Athena's deck), factory.py and calibration.py
                 (personas), posts.py, collabs.py, collab_plan.py (Nora),
                 ab_test.py, objectives.py, sample.py, experiment.py,
-                experiment_report.py and stats.py (Vera), persona_report.py
+                experiment_report.py and stats.py (Vera), audience.py
+                (the Customers hub: segment aggregates, explorer query and
+                participation history, all computed in code), persona_report.py
                 (Cleo), ask.py (The Group Chat), gates.py (quality gate)
   connectors/   Where evidence comes from: web search, Reddit, YouTube,
                 Bluesky, Mastodon, Instagram, GitHub, Hacker News, files,
@@ -167,6 +172,9 @@ agora abtest -p ~/agora-projects/rhode-skin --variant "First idea" --variant "Se
 # Vera: build an audience sample, then run an experiment designed in the app.
 # Both print the number of model calls and the estimated cost before they start.
 agora experiment sample -p ~/agora-projects/rhode-skin --size 30 --calibration none
+# --reuse prefer fills from compatible people already in the project and builds only
+# the shortfall; --reuse only generates nobody and costs no model calls.
+agora experiment sample -p ~/agora-projects/rhode-skin --size 30 --reuse prefer
 agora experiment run -p ~/agora-projects/rhode-skin --experiment-id <experiment_id>
 ```
 
