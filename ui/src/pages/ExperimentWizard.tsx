@@ -17,6 +17,7 @@ import {
 import { cn } from '../lib/cn';
 import { formatMoney } from '../lib/explain';
 import {
+  useAudiences,
   useCompatibleSamples,
   useCreateExperiment,
   useCreateSample,
@@ -36,6 +37,7 @@ import {
   type ExperimentBody,
   type ExperimentCatalogue,
   type MeasureSpec,
+  type ReuseMode,
 } from '../lib/api';
 
 const STEPS = ['Objective', 'Variants', 'Audience', 'Review and run'] as const;
@@ -67,6 +69,10 @@ interface Draft {
   calibration: string;
   angle: string;
   sample_id: string | null;
+  // How a new sample treats people already in the project.
+  reuse: ReuseMode;
+  // Wizard-only: whether the audience is built here or picked from Customers.
+  pick: 'build' | 'saved';
 }
 
 function emptyVariant(): VariantDraft {
@@ -102,6 +108,8 @@ function fromExperiment(experiment: Experiment | undefined, catalogue: Experimen
     calibration: a?.calibration ?? 'none',
     angle: a?.angle ?? '',
     sample_id: a?.sample_id ?? null,
+    reuse: 'none',
+    pick: 'build',
   };
 }
 
@@ -452,17 +460,33 @@ function AudienceStep({
   set: (patch: Partial<Draft>) => void;
   catalogue: ExperimentCatalogue;
 }) {
+  const navigate = useNavigate();
   const [custom, setCustom] = useState(!catalogue.sample_presets.includes(draft.size));
   const angle = draft.angle.trim() || null;
-  const estimate = useSampleEstimate(draft.size, draft.calibration);
+  const estimate = useSampleEstimate(draft.size, draft.calibration, draft.reuse);
   const compatible = useCompatibleSamples(draft.size, draft.calibration, angle);
   const samples = useSamples();
+  const audiences = useAudiences();
   const create = useCreateSample();
   const chosen = samples.data?.find((s) => s.id === draft.sample_id) ?? null;
+  const savedSets = (audiences.data ?? []).filter((a) => a.kind === 'saved' && a.status === 'ready');
+  // An experiment reopened with a saved set chosen lands on the saved tab.
+  const chosenSaved = chosen?.kind === 'saved';
+  const pick = draft.pick === 'build' && chosenSaved ? 'saved' : draft.pick;
+  const building = draft.source === 'sample' && pick === 'build';
+  const picking = draft.source === 'sample' && pick === 'saved';
+  const reuseInfo = estimate.data?.reuse;
 
   function build() {
     create.mutate(
-      { label: draft.name ? `${draft.name} audience` : 'Audience', size: draft.size, calibration: draft.calibration, angle, segments: [] },
+      {
+        label: draft.name ? `${draft.name} audience` : 'Audience',
+        size: draft.size,
+        calibration: draft.calibration,
+        angle,
+        segments: [],
+        reuse: draft.reuse,
+      },
       { onSuccess: ({ sample }) => set({ sample_id: sample.id }) },
     );
   }
@@ -472,20 +496,64 @@ function AudienceStep({
       <div className="flex flex-col gap-2">
         <Eyebrow>Who answers</Eyebrow>
         <div className="flex flex-wrap gap-2">
-          <FilterPill selected={draft.source === 'sample'} onClick={() => set({ source: 'sample' })}>
+          <FilterPill selected={building} onClick={() => set({ source: 'sample', pick: 'build', sample_id: chosenSaved ? null : draft.sample_id })}>
             Build a synthetic sample
+          </FilterPill>
+          <FilterPill selected={picking} onClick={() => set({ source: 'sample', pick: 'saved' })}>
+            Pick a saved audience
           </FilterPill>
           <FilterPill selected={draft.source === 'active'} onClick={() => set({ source: 'active', sample_id: null })}>
             Use the active personas
           </FilterPill>
         </div>
         <p className="text-[13px] leading-[1.45] text-graphite">
-          {draft.source === 'sample'
-            ? `A fresh set of at least ${catalogue.min_respondents} distinct respondents built from the research, spread across the segments. They never join the square.`
-            : `The personas already in the Agora. Fine for a quick read if there are at least ${catalogue.min_respondents} of them.`}
+          {building
+            ? `At least ${catalogue.min_respondents} distinct respondents built from the research, spread across the segments. They stay out of the square unless you add them to the panel from Customers.`
+            : picking
+              ? `A set you assembled in Customers. It stays editable; this experiment freezes its own copy of who took part when it runs.`
+              : `The personas already in the Agora. Fine for a quick read if there are at least ${catalogue.min_respondents} of them.`}
         </p>
       </div>
-      {draft.source === 'sample' ? (
+      {picking ? (
+        <div className="flex flex-col gap-3">
+          {savedSets.length === 0 ? (
+            <Card radius={22} glow={false} className="flex flex-wrap items-center justify-between gap-3 bg-ash-mist">
+              <span className="text-[14px] text-graphite">No saved audiences yet. Build one from a segment or by hand in Customers.</span>
+              <PillButton variant="ghost" onClick={() => navigate('/personas?view=audiences')}>Open Customers</PillButton>
+            </Card>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {savedSets.map((a) => {
+                const enough = a.present >= catalogue.min_respondents;
+                return (
+                  <Card
+                    key={a.id}
+                    radius={22}
+                    interactive={enough}
+                    glow={false}
+                    role={enough ? 'button' : undefined}
+                    tabIndex={enough ? 0 : undefined}
+                    aria-pressed={draft.sample_id === a.id}
+                    onClick={enough ? () => set({ sample_id: a.id, size: a.present }) : undefined}
+                    className={cn('flex flex-wrap items-center justify-between gap-3', draft.sample_id === a.id && 'shadow-glow', !enough && 'opacity-60')}
+                  >
+                    <div className="flex min-w-0 flex-col">
+                      <span className="text-[15px] font-medium text-ink-black">{a.label}</span>
+                      <span className="text-[12px] text-smoke">
+                        {a.present} people · calibration {a.calibration}
+                        {a.used_by.length ? ` · used by ${a.used_by.length} experiment${a.used_by.length === 1 ? '' : 's'}` : ''}
+                        {!enough ? ` · needs at least ${catalogue.min_respondents}` : ''}
+                      </span>
+                    </div>
+                    {draft.sample_id === a.id ? <Badge variant="blue-tint">Chosen</Badge> : null}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : null}
+      {building ? (
         <>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-2">
@@ -521,6 +589,23 @@ function AudienceStep({
           <Field label="Angle (optional)" hint="A situation or theme to build the people around, e.g. gifting season.">
             <TextInput value={draft.angle} onChange={(e) => set({ angle: e.target.value })} />
           </Field>
+          <div className="flex flex-col gap-2">
+            <Eyebrow>People already in the project</Eyebrow>
+            <div className="flex flex-wrap gap-2">
+              {(['none', 'prefer', 'only'] as ReuseMode[]).map((mode) => (
+                <FilterPill key={mode} selected={draft.reuse === mode} onClick={() => set({ reuse: mode })}>
+                  {mode === 'none' ? 'Build everyone fresh' : mode === 'prefer' ? 'Reuse, then top up' : 'Existing people only'}
+                </FilterPill>
+              ))}
+            </div>
+            <span className="text-[12px] leading-[1.4] text-smoke">
+              {draft.reuse === 'none'
+                ? 'A new set of people, checked against everyone already here so nobody is written twice.'
+                : reuseInfo
+                  ? `${reuseInfo.compatible ?? reuseInfo.reused} compatible ${reuseInfo.compatible === 1 ? 'person' : 'people'} match this brief and calibration. ${reuseInfo.reused} would be reused${draft.reuse === 'prefer' ? ` and ${reuseInfo.to_generate} built new` : reuseInfo.reused < draft.size ? `, which is fewer than the ${draft.size} asked for` : ''}.`
+                  : 'Counting compatible people...'}
+            </span>
+          </div>
           {compatible.data?.length ? (
             <div className="flex flex-col gap-2">
               <Eyebrow>Reuse a compatible sample</Eyebrow>
@@ -544,9 +629,9 @@ function AudienceStep({
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-[13px] text-graphite">
-                Building {draft.size} respondents takes about {estimate.data?.calls ?? '…'} model calls, roughly{' '}
-                {estimate.data?.usd === null || estimate.data?.usd === undefined ? 'an unknown amount' : formatMoney(estimate.data.usd, 2)} at list prices
-                {estimate.data ? ` as of ${estimate.data.as_of}` : ''}.
+                {draft.reuse === 'only'
+                  ? `Using ${estimate.data?.reused ?? '…'} existing people costs no model calls.`
+                  : `Building ${estimate.data ? estimate.data.size - estimate.data.reused : draft.size} respondents takes about ${estimate.data?.calls ?? '…'} model calls, roughly ${estimate.data?.usd === null || estimate.data?.usd === undefined ? 'an unknown amount' : formatMoney(estimate.data.usd, 2)} at list prices${estimate.data ? ` as of ${estimate.data.as_of}` : ''}.`}
               </span>
               <PillButton variant="primary" onClick={build} disabled={create.isPending || chosen?.status === 'building'}>
                 {create.isPending ? 'Starting...' : 'Build a new sample'}

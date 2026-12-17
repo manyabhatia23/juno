@@ -562,6 +562,13 @@ function Dashboard({ experimentId, registered }: { experimentId: string; registe
 
       <Card radius={26} className="flex flex-col gap-3">
         <PageTitle as="h2" className="text-[26px]">Respondents</PageTitle>
+        {analysis.execution?.audience ? (
+          <p className="text-[13px] leading-[1.45] text-graphite">
+            {analysis.execution.audience.persona_ids.length} people were frozen when this ran
+            {analysis.execution.audience.label ? `, from the audience "${analysis.execution.audience.label}"` : ''}. Later edits to that audience or to their profiles do not change this page.{' '}
+            <Link to="/personas?view=people&took=any" className="font-medium text-signal-blue">Open them in Customers</Link>
+          </p>
+        ) : null}
         <Respondents analysis={analysis} metric={current} names={names} picked={personas} onPick={setPersonas} />
       </Card>
 

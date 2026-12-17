@@ -74,6 +74,11 @@ export interface Calibration {
 
 export type PersonaStatus = 'active' | 'draft' | 'rejected' | 'retired' | 'sample';
 
+// What a person is for: the interactive panel (square, chats, calls, round
+// tables) or a respondent built for an experiment sample. A respondent joins
+// the panel by promotion, which sets status active and keeps the role.
+export type PersonaRole = 'panel' | 'respondent';
+
 export interface PersonaSummary {
   id: string;
   name: string;
@@ -84,6 +89,198 @@ export interface PersonaSummary {
   age: number | null;
   calibration: Calibration | null;
   sources: PersonaSources | null;
+  role?: PersonaRole;
+  origin?: string;
+  kind?: string;
+  in_panel?: boolean;
+}
+
+// ----------------------------------------------------------------- customers
+
+// One row of the Customers explorer (GET /customers): enough to filter, sort
+// and recognise a person without loading their full profile.
+export interface CustomerRow {
+  id: string;
+  name: string;
+  kind: string;
+  role: PersonaRole;
+  status: PersonaStatus;
+  origin: string;
+  origin_label: string;
+  version: number;
+  segment_id: string | null;
+  segment_name: string | null;
+  age: number | null;
+  age_band: string | null;
+  gender: string | null;
+  residence: string | null;
+  occupation: string | null;
+  income: number | null;
+  price_sensitivity: 'high' | 'medium' | 'low';
+  decision_styles: string[];
+  quote: string | null;
+  calibration: Calibration;
+  in_panel: boolean;
+  participation: Partial<Record<'experiments' | 'studies' | 'panels' | 'ab_tests' | 'audiences' | 'chats', number>>;
+  participation_total: number;
+  created_at: string;
+}
+
+export interface FacetCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface CustomerFacets {
+  segments: FacetCount[];
+  roles: FacetCount[];
+  statuses: FacetCount[];
+  origins: FacetCount[];
+  age_bands: FacetCount[];
+  price_sensitivity: FacetCount[];
+  in_panel: number;
+  took_part: number;
+}
+
+export interface CustomerPage {
+  total: number;
+  offset: number;
+  limit: number;
+  items: CustomerRow[];
+  facets: CustomerFacets;
+}
+
+export type CustomerSort = 'name' | 'age' | 'segment' | 'participation' | 'newest';
+
+export interface CustomerQuery {
+  q?: string;
+  segment_id?: string[];
+  role?: string[];
+  status?: string[];
+  origin?: string[];
+  age_band?: string[];
+  price?: string[];
+  calibration?: 'passed' | 'failed' | 'not_run' | null;
+  took_part?: 'any' | 'none' | null;
+  sort?: CustomerSort;
+  limit?: number;
+  offset?: number;
+}
+
+export interface Counted {
+  label: string;
+  count: number;
+}
+
+// The aggregate sheet of a segment's synthetic members, computed in code.
+export interface ArchetypeProfile {
+  size: number;
+  composition: { share: number | null; note: string };
+  demographics: {
+    age: { n: number; min: number | null; median: number | null; max: number | null; bands: Counted[] };
+    gender: Counted[];
+    regions: Counted[];
+    cities: Counted[];
+    income: { n: number; median: number | null; min: number | null; max: number | null; currency_note: string };
+    education: Counted[];
+    occupations: Counted[];
+  };
+  psychographics: {
+    traits: Counted[];
+    motivations: Counted[];
+    barriers: Counted[];
+    goals: Counted[];
+    pains: Counted[];
+    beliefs: Counted[];
+  };
+  buying: {
+    price_sensitivity: { high: number; medium: number; low: number; note: string };
+    decision_styles: Counted[];
+    triggers: Counted[];
+    time_to_buy: Counted[];
+    behaviours: Counted[];
+  };
+  media: { channels: Counted[]; follows: Counted[]; favorite_brands: Counted[]; hobbies: Counted[] };
+  preferences: { likes: Counted[]; dislikes: Counted[] };
+  calibration: Partial<Record<'passed' | 'failed' | 'not run', number>>;
+  coverage: Record<string, number>;
+}
+
+export interface Archetype {
+  id: string;
+  name: string;
+  description: string;
+  jtbd: string;
+  share: number | null;
+  share_note: string;
+  size: number;
+  in_panel: number;
+  respondents: number;
+  experiments: string[];
+  profile: ArchetypeProfile;
+}
+
+export interface HistoryAnswer {
+  variant: string;
+  variant_name: string;
+  primary_metric: string | null;
+  value: number | null;
+  measures: Record<string, number>;
+  reason: string | null;
+}
+
+export interface HistoryEvent {
+  kind: 'study' | 'panel' | 'ab_test' | 'experiment';
+  id: string;
+  title: string;
+  subtitle: string;
+  at: string | null;
+  link: string;
+  answers?: HistoryAnswer[];
+}
+
+export interface PersonaHistory {
+  persona_id: string;
+  events: HistoryEvent[];
+  audiences: { id: string; label: string; kind: 'sample' | 'saved'; size: number; status: string }[];
+  note: string;
+}
+
+export interface PanelMove {
+  id: string;
+  status: PersonaStatus;
+  role: PersonaRole;
+  in_panel: boolean;
+}
+
+// An audience (GET /audiences): a generated sample or a saved, hand-picked set.
+export interface Audience extends Sample {
+  present: number;
+  editable: boolean;
+  used_by: { id: string; name: string; status: string; snapshot: boolean }[];
+}
+
+export interface SavedAudienceBody {
+  label: string;
+  description: string;
+  persona_ids: string[];
+}
+
+export interface FrozenAudience {
+  experiment_id: string;
+  frozen: boolean;
+  audience: {
+    source: string;
+    sample_id: string | null;
+    label: string | null;
+    kind: string | null;
+    calibration: string | null;
+    persona_ids: string[];
+    versions: Record<string, number>;
+  } | null;
+  people: CustomerRow[];
+  minimum: number;
 }
 
 // What a persona was built from, counted in code (GET /personas).
@@ -295,6 +492,8 @@ export interface ExperimentExecution {
   measures: string[];
   estimate: RunEstimate | null;
   error?: string;
+  // Who took part, frozen at execution (see GET /experiments/{id}/audience).
+  audience?: FrozenAudience['audience'];
 }
 
 export interface ExperimentSummary {
@@ -360,7 +559,15 @@ export interface Sample {
   status: 'building' | 'ready' | 'failed';
   created_at: string;
   meta: Record<string, unknown>;
+  kind?: 'sample' | 'saved';
+  description?: string;
+  updated_at?: string;
 }
+
+// How a new sample treats people who already exist: build everyone fresh,
+// fill from compatible existing people and generate only the shortfall, or
+// use existing people only with no model call.
+export type ReuseMode = 'none' | 'prefer' | 'only';
 
 export interface SampleBody {
   label: string;
@@ -368,6 +575,16 @@ export interface SampleBody {
   segments: { name: string; share: number }[];
   calibration: string;
   angle: string | null;
+  reuse?: ReuseMode;
+  persona_ids?: string[];
+}
+
+export interface SampleEstimate extends CostEstimate {
+  size: number;
+  calibration: string;
+  reused: number;
+  personas_generated: number;
+  reuse: { mode: ReuseMode; reused: number; to_generate: number; people: string[]; compatible?: number };
 }
 
 export interface AnalyseBody {
@@ -1217,8 +1434,40 @@ export const api = {
   getSample: (id: string): Promise<Sample> => get<Sample>(`/samples/${encodeURIComponent(id)}`),
   createSample: (body: SampleBody): Promise<{ sample: Sample; job_id: string }> =>
     post<{ sample: Sample; job_id: string }>('/samples', body),
-  getSampleEstimate: (size: number, calibration: string): Promise<CostEstimate> =>
-    get<CostEstimate>(`/samples/estimate?size=${size}&calibration=${encodeURIComponent(calibration)}`),
+  getSampleEstimate: (size: number, calibration: string, reuse: ReuseMode = 'none'): Promise<SampleEstimate> =>
+    get<SampleEstimate>(
+      `/samples/estimate?size=${size}&calibration=${encodeURIComponent(calibration)}&reuse=${reuse}`,
+    ),
+
+  listCustomers: (query: CustomerQuery): Promise<CustomerPage> => {
+    const params = new URLSearchParams();
+    if (query.q) params.set('q', query.q);
+    for (const key of ['segment_id', 'role', 'status', 'origin', 'age_band', 'price'] as const) {
+      for (const value of query[key] ?? []) params.append(key, value);
+    }
+    if (query.calibration) params.set('calibration', query.calibration);
+    if (query.took_part) params.set('took_part', query.took_part);
+    if (query.sort) params.set('sort', query.sort);
+    if (query.limit) params.set('limit', String(query.limit));
+    if (query.offset) params.set('offset', String(query.offset));
+    const suffix = params.toString();
+    return get<CustomerPage>(`/customers${suffix ? `?${suffix}` : ''}`);
+  },
+  listArchetypes: (): Promise<Archetype[]> => get<Archetype[]>('/customers/archetypes'),
+  getPersonaHistory: (id: string): Promise<PersonaHistory> =>
+    get<PersonaHistory>(`/customers/${encodeURIComponent(id)}/history`),
+  setPanel: (id: string, panel: boolean): Promise<PanelMove> =>
+    post<PanelMove>(`/customers/${encodeURIComponent(id)}/panel`, { panel }),
+  listAudiences: (): Promise<Audience[]> => get<Audience[]>('/audiences'),
+  createAudience: (body: SavedAudienceBody): Promise<Audience> => post<Audience>('/audiences', body),
+  updateAudience: (id: string, body: SavedAudienceBody): Promise<Audience> =>
+    put<Audience>(`/audiences/${encodeURIComponent(id)}`, body),
+  duplicateAudience: (id: string): Promise<Audience> =>
+    post<Audience>(`/audiences/${encodeURIComponent(id)}/duplicate`, {}),
+  deleteAudience: (id: string): Promise<{ deleted: string }> =>
+    del<{ deleted: string }>(`/audiences/${encodeURIComponent(id)}`),
+  getExperimentAudience: (id: string): Promise<FrozenAudience> =>
+    get<FrozenAudience>(`/experiments/${encodeURIComponent(id)}/audience`),
   listCompatibleSamples: (size: number, calibration: string, angle: string | null): Promise<Sample[]> =>
     get<Sample[]>(
       `/samples/compatible?size=${size}&calibration=${encodeURIComponent(calibration)}${angle ? `&angle=${encodeURIComponent(angle)}` : ''}`,

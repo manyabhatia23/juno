@@ -13,6 +13,16 @@ import {
   api,
   type Analysis,
   type AnalyseBody,
+  type Archetype,
+  type Audience,
+  type CustomerPage,
+  type CustomerQuery,
+  type FrozenAudience,
+  type PanelMove,
+  type PersonaHistory,
+  type ReuseMode,
+  type SampleEstimate,
+  type SavedAudienceBody,
   type ABTest,
   type ABTestRequest,
   type ABTestSummary,
@@ -25,7 +35,6 @@ import {
   type Concept,
   type CreateJobResponse,
   type Deck,
-  type CostEstimate,
   type Deliverable,
   type DeliverableSummary,
   type Experiment,
@@ -107,8 +116,13 @@ export const keys = {
   analysis: (id: string, body: AnalyseBody) => ['experiments', id, 'analysis', body] as const,
   samples: ['samples'] as const,
   sample: (id: string) => ['samples', id] as const,
-  sampleEstimate: (size: number, calibration: string) =>
-    ['samples', 'estimate', size, calibration] as const,
+  sampleEstimate: (size: number, calibration: string, reuse: ReuseMode = 'none') =>
+    ['samples', 'estimate', size, calibration, reuse] as const,
+  customers: (query: CustomerQuery) => ['customers', query] as const,
+  archetypes: ['customers', 'archetypes'] as const,
+  personaHistory: (id: string) => ['customers', id, 'history'] as const,
+  audiences: ['audiences'] as const,
+  experimentAudience: (id: string) => ['experiments', id, 'audience'] as const,
   compatibleSamples: (size: number, calibration: string, angle: string | null) =>
     ['samples', 'compatible', size, calibration, angle ?? ''] as const,
 };
@@ -672,12 +686,107 @@ export function useCreateSample(): UseMutationResult<
   });
 }
 
-export function useSampleEstimate(size: number, calibration: string): UseQueryResult<CostEstimate> {
+export function useSampleEstimate(
+  size: number,
+  calibration: string,
+  reuse: ReuseMode = 'none',
+): UseQueryResult<SampleEstimate> {
   return useQuery({
-    queryKey: keys.sampleEstimate(size, calibration),
-    queryFn: () => api.getSampleEstimate(size, calibration),
-    staleTime: STALE_MEDIUM,
+    queryKey: keys.sampleEstimate(size, calibration, reuse),
+    queryFn: () => api.getSampleEstimate(size, calibration, reuse),
+    staleTime: STALE_SHORT,
     placeholderData: (previous) => previous,
+  });
+}
+
+// ------------------------------------------------------------------ customers
+
+export function useCustomers(query: CustomerQuery): UseQueryResult<CustomerPage> {
+  return useQuery({
+    queryKey: keys.customers(query),
+    queryFn: () => api.listCustomers(query),
+    staleTime: STALE_SHORT,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useArchetypes(): UseQueryResult<Archetype[]> {
+  return useQuery({
+    queryKey: keys.archetypes,
+    queryFn: api.listArchetypes,
+    staleTime: STALE_MEDIUM,
+  });
+}
+
+export function usePersonaHistory(id: string | null): UseQueryResult<PersonaHistory> {
+  return useQuery({
+    queryKey: keys.personaHistory(id ?? ''),
+    queryFn: () => api.getPersonaHistory(id ?? ''),
+    enabled: Boolean(id),
+    staleTime: STALE_SHORT,
+  });
+}
+
+// Add a respondent to the interactive panel, or take one back out. Every
+// persona list, the square and the explorer refresh afterwards.
+export function useSetPanel(): UseMutationResult<PanelMove, Error, { id: string; panel: boolean }> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, panel }) => api.setPanel(id, panel),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['personas'] });
+      void client.invalidateQueries({ queryKey: ['customers'] });
+      void client.invalidateQueries({ queryKey: keys.status });
+    },
+  });
+}
+
+export function useAudiences(): UseQueryResult<Audience[]> {
+  return useQuery({
+    queryKey: keys.audiences,
+    queryFn: api.listAudiences,
+    staleTime: STALE_SHORT,
+    refetchInterval: (query) =>
+      query.state.data?.some((s) => s.status === 'building') ? EXPERIMENT_POLL_MS : false,
+  });
+}
+
+function useAudienceMutation<TArgs>(
+  fn: (args: TArgs) => Promise<unknown>,
+): UseMutationResult<unknown, Error, TArgs> {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.audiences });
+      void client.invalidateQueries({ queryKey: keys.samples });
+      void client.invalidateQueries({ queryKey: ['customers'] });
+    },
+  });
+}
+
+export function useCreateAudience(): UseMutationResult<unknown, Error, SavedAudienceBody> {
+  return useAudienceMutation((body: SavedAudienceBody) => api.createAudience(body));
+}
+
+export function useUpdateAudience(): UseMutationResult<unknown, Error, { id: string; body: SavedAudienceBody }> {
+  return useAudienceMutation(({ id, body }: { id: string; body: SavedAudienceBody }) => api.updateAudience(id, body));
+}
+
+export function useDuplicateAudience(): UseMutationResult<unknown, Error, string> {
+  return useAudienceMutation((id: string) => api.duplicateAudience(id));
+}
+
+export function useDeleteAudience(): UseMutationResult<unknown, Error, string> {
+  return useAudienceMutation((id: string) => api.deleteAudience(id));
+}
+
+export function useExperimentAudience(id: string | null): UseQueryResult<FrozenAudience> {
+  return useQuery({
+    queryKey: keys.experimentAudience(id ?? ''),
+    queryFn: () => api.getExperimentAudience(id ?? ''),
+    enabled: Boolean(id),
+    staleTime: STALE_MEDIUM,
   });
 }
 

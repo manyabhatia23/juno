@@ -427,8 +427,12 @@ def participation(conn: sqlite3.Connection) -> dict[str, dict[str, int]]:
         counts.setdefault(persona_id, {})
         counts[persona_id][kind] = counts[persona_id].get(kind, 0) + 1
 
+    # Runs made before snapshots existed have responses but no frozen rows,
+    # so both tables count, each experiment once.
     for row in conn.execute(
-        "SELECT persona_id, COUNT(DISTINCT experiment_id) AS n FROM experiment_personas "
+        "SELECT persona_id, COUNT(DISTINCT experiment_id) AS n FROM ("
+        "SELECT persona_id, experiment_id FROM experiment_personas "
+        "UNION SELECT persona_id, experiment_id FROM experiment_responses) "
         "GROUP BY persona_id"
     ).fetchall():
         counts.setdefault(row["persona_id"], {})["experiments"] = row["n"]
@@ -788,7 +792,14 @@ def history(conn: sqlite3.Connection, persona_id: str) -> dict[str, Any]:
             )
     experiments = {e.id: e for e in ExperimentStore(conn).list()}
     responses = ResponseStore(conn)
-    for experiment_id in ExperimentPersonaStore(conn).experiments_for(persona_id):
+    took_part = list(ExperimentPersonaStore(conn).experiments_for(persona_id))
+    for row in conn.execute(
+        "SELECT DISTINCT experiment_id FROM experiment_responses WHERE persona_id = ?",
+        (persona_id,),
+    ).fetchall():
+        if row["experiment_id"] not in took_part:
+            took_part.append(row["experiment_id"])
+    for experiment_id in took_part:
         experiment = experiments.get(experiment_id)
         if experiment is None:
             continue

@@ -12,7 +12,8 @@ import {
   Skeleton,
   TextInput,
 } from '../components/ui';
-import { usePersona, useChat, useSavedChat } from '../lib/queries';
+import { usePersona, useChat, usePersonaHistory, useSavedChat, useSetPanel } from '../lib/queries';
+import { HistoryList } from './Personas';
 import type { ChatResponse, ChatTurn, Persona } from '../lib/api';
 import { PersonaCall } from '../world/PersonaCall';
 import { PersonaPortrait } from '../world/PersonaPortrait';
@@ -82,10 +83,18 @@ function AvatarDisc({ name, size }: { name: string; size: 'sm' | 'lg' }) {
 
 function HeaderCard({ persona, onCall, startOpen }: { persona: Persona; onCall: () => void; startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
+  const setPanel = useSetPanel();
   const meta: string[] = [];
   if (persona.occupation) meta.push(persona.occupation);
   if (typeof persona.age === 'number') meta.push(String(persona.age));
   if (persona.segment_name) meta.push(persona.segment_name);
+  // Respondents built for experiments are not in the square. The switch here
+  // adds them to the interactive panel (chats, calls and round tables) or,
+  // for a promoted respondent, takes them back out. Calls are only offered
+  // to people in the panel, the same rule the square follows.
+  const inPanel = persona.in_panel ?? persona.status === 'active';
+  const respondent = persona.role === 'respondent';
+  const eligible = persona.status !== 'rejected' && persona.status !== 'retired';
   return (
     <Card radius={26} className="flex flex-col gap-4">
       <div className="flex items-start gap-4">
@@ -94,18 +103,50 @@ function HeaderCard({ persona, onCall, startOpen }: { persona: Persona; onCall: 
           <div className="flex min-w-0 flex-col gap-1">
             <span className="text-[18px] font-semibold leading-[1.2] tracking-[-0.36px] text-ink-black">{persona.name}</span>
             {meta.length > 0 ? <span className="text-[14px] leading-[1.3] text-smoke">{meta.join(', ')}</span> : null}
+            {respondent ? (
+              <span className="text-[12px] leading-[1.3] text-smoke">{inPanel ? 'Built for experiments, now in the panel' : 'Built for experiments, not in the square'}</span>
+            ) : null}
           </div>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
           <PillButton variant="ghost" onClick={() => setOpen(!open)}>
             {open ? 'Hide profile' : 'Show profile'}
           </PillButton>
-          <PillButton variant="primary" onClick={onCall}>
-            <Phone size={14} aria-hidden="true" /> Call
-          </PillButton>
+          {eligible && !inPanel ? (
+            <PillButton variant="ghost" disabled={setPanel.isPending} onClick={() => setPanel.mutate({ id: persona.id, panel: true })}>
+              Add to interactive panel
+            </PillButton>
+          ) : null}
+          {eligible && inPanel && respondent ? (
+            <PillButton variant="ghost" disabled={setPanel.isPending} onClick={() => setPanel.mutate({ id: persona.id, panel: false })}>
+              Remove from panel
+            </PillButton>
+          ) : null}
+          {inPanel ? (
+            <PillButton variant="primary" onClick={onCall}>
+              <Phone size={14} aria-hidden="true" /> Call
+            </PillButton>
+          ) : null}
         </div>
       </div>
+      {setPanel.isError ? <ErrorState className="py-0" message={setPanel.error.message} /> : null}
       {open ? <PersonaPoster personaId={persona.id} portrait={<PersonaPortrait persona={persona} size={120} />} /> : null}
+    </Card>
+  );
+}
+
+// What this person took part in, for the interviewer's reference. The server
+// never feeds any of it back into the persona's prompt.
+function HistoryCard({ personaId }: { personaId: string }) {
+  const [open, setOpen] = useState(false);
+  const history = usePersonaHistory(open ? personaId : null);
+  return (
+    <Card radius={22} className="flex flex-col gap-3">
+      <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="text-[14px] font-semibold tracking-[-0.28px] text-ink-black">Took part in</span>
+        <span className="text-[12px] text-smoke">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open ? <HistoryList history={history.data} /> : null}
     </Card>
   );
 }
@@ -288,6 +329,7 @@ export default function PersonaChat() {
     <PageShell>
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
         <HeaderCard persona={persona} onCall={() => setOnCall(true)} startOpen={turns.length === 0} />
+        <HistoryCard personaId={persona.id} />
         {turns.length > 0 ? (
           <div className="flex items-center justify-between gap-3">
             <span className="text-[13px] leading-none tracking-[-0.26px] text-smoke">

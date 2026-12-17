@@ -756,6 +756,10 @@ def _persona_summary(
         "age": profile.get("age"),
         "calibration": persona.calibration or {},
         "sources": sources,
+        "role": persona.role,
+        "origin": persona.origin,
+        "kind": persona.kind,
+        "in_panel": persona.status == "active",
     }
 
 
