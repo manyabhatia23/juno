@@ -82,7 +82,7 @@ from agora.store.evidence import EvidenceStore
 from agora.store.insights import ReportStore, ThemeStore
 from agora.store.language import LanguageStore
 from agora.store.panels import Panel, PanelStore
-from agora.store.personas import PersonaStore
+from agora.store.personas import PersonaStore, interactive_block
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.social_pulse import SocialPulseStore
 from agora.store.studies import StudyStore, TranscriptStore
@@ -631,6 +631,9 @@ def _panel_personas(conn: sqlite3.Connection, persona_ids: list[str]) -> list[Pe
         persona = store.get(persona_id)
         if persona is None:
             raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
+        blocked = interactive_block(persona)
+        if blocked:
+            raise HTTPException(status_code=409, detail=blocked)
         personas.append(persona)
     return personas
 
@@ -1217,6 +1220,9 @@ def create_app(
         persona = PersonaStore(conn).get(persona_id)
         if persona is None:
             raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
+        blocked = interactive_block(persona)
+        if blocked:
+            raise HTTPException(status_code=409, detail=blocked)
         chats = ChatStore(conn)
         if body.chat_id:
             owner = chats.persona_id(body.chat_id)

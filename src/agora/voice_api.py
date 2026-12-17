@@ -97,7 +97,7 @@ def register_voice_routes(app: FastAPI) -> None:
     from agora import server
     from agora.pipeline.interview import chat_reply
     from agora.store.chats import ChatStore, reply_evidence_ids
-    from agora.store.personas import PersonaStore
+    from agora.store.personas import PersonaStore, interactive_block
 
     @app.post("/api/personas/{persona_id}/call")
     def persona_call(persona_id: str, body: CallRequest, conn: server.ConnDep) -> dict[str, Any]:
@@ -109,6 +109,9 @@ def register_voice_routes(app: FastAPI) -> None:
         persona = PersonaStore(conn).get(persona_id)
         if persona is None:
             raise HTTPException(status_code=404, detail=f"persona not found: {persona_id}")
+        blocked = interactive_block(persona)
+        if blocked:
+            raise HTTPException(status_code=409, detail=blocked)
         chats = ChatStore(conn)
         if body.chat_id:
             owner = chats.persona_id(body.chat_id)

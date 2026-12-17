@@ -225,9 +225,9 @@ function ArchetypeSheet({ archetype, onSeePeople, onSaveAudience, saving }: { ar
         <div className="flex min-w-0 flex-col gap-1">
           <PageTitle as="h2" className="text-[26px]">{archetype.name}</PageTitle>
           {archetype.jtbd ? <span className="text-[14px] leading-[1.45] text-graphite">Job to be done: {archetype.jtbd}</span> : null}
-          <span className="text-[12px] leading-[1.4] text-smoke">
-            {p.composition.note} {archetype.share !== null ? archetype.share_note : ''}
-          </span>
+          {archetype.share !== null ? (
+            <span className="text-[12px] leading-[1.4] text-smoke">{archetype.share_note}</span>
+          ) : null}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <PillButton variant="ghost" onClick={onSeePeople}>See these people</PillButton>
@@ -341,6 +341,9 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
   const navigate = useNavigate();
   const meta = metaLine(row);
   const rejected = row.status === 'rejected';
+  // Only people in the interactive panel (active) or still in draft can be
+  // interviewed; respondents wait until they are added to the panel.
+  const interactive = row.status === 'active' || row.status === 'draft';
   const profile = usePersona(row.id).data?.profile;
   const took = row.participation_total;
 
@@ -389,17 +392,21 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
     >
       {body}
       <div className="mt-auto flex items-center justify-between pt-2">
-        <button
-          type="button"
-          className="text-[14px] font-medium tracking-[-0.28px] text-signal-blue"
-          onClick={(event) => {
-            event.stopPropagation();
-            navigate(`/personas/${row.id}`);
-          }}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          Interview {'→'}
-        </button>
+        {interactive ? (
+          <button
+            type="button"
+            className="text-[14px] font-medium tracking-[-0.28px] text-signal-blue"
+            onClick={(event) => {
+              event.stopPropagation();
+              navigate(`/personas/${row.id}`);
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            Interview {'→'}
+          </button>
+        ) : (
+          <span className="text-[14px] font-medium tracking-[-0.28px] text-signal-blue">Quick look {'→'}</span>
+        )}
         {row.in_panel ? (
           <button
             type="button"
@@ -415,7 +422,7 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
             <Phone size={15} aria-hidden="true" />
           </button>
         ) : (
-          <span className="text-[12px] text-smoke">Not in the square</span>
+          <span className="text-[12px] text-smoke">{interactive ? 'Not in the square' : 'Not in the panel yet'}</span>
         )}
       </div>
     </Card>
@@ -570,7 +577,9 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 
         {p ? (
           <div className="flex flex-wrap gap-2">
-            <PillButton variant="primary" onClick={() => navigate(`/personas/${p.id}`)}>Interview</PillButton>
+            {p.status === 'active' || p.status === 'draft' ? (
+              <PillButton variant="primary" onClick={() => navigate(`/personas/${p.id}`)}>Interview</PillButton>
+            ) : null}
             {p.in_panel ? (
               <PillButton variant="ghost" onClick={() => navigate(`/personas/${p.id}?call=1`)}>
                 <Phone size={14} aria-hidden="true" /> Call
@@ -592,9 +601,9 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
         ) : null}
         {setPanel.isError ? <ErrorState className="py-0" message={setPanel.error.message} /> : null}
-        {p && !p.in_panel && p.status !== 'rejected' ? (
+        {p && p.status === 'sample' ? (
           <span className="text-[12px] leading-[1.4] text-smoke">
-            Built for experiments, so not in the square. Adding them to the panel makes them available for chats, calls and round tables; finished experiments keep their frozen copy either way.
+            Built for experiments, so not in the square and not open to interviews or calls yet. Adding them to the panel makes them available for chats, calls and round tables; finished experiments keep their frozen copy either way.
           </span>
         ) : null}
 

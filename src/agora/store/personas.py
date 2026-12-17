@@ -88,6 +88,24 @@ def _row_snapshot(persona_id: str, row: sqlite3.Row) -> str:
     )
 
 
+# Statuses that may be interviewed, called or seated at a round table. People
+# built as experiment respondents (status ``sample``) wait outside until they
+# are added to the interactive panel; rejected and retired people never join.
+INTERACTIVE_STATUSES = ("active", "draft")
+
+
+def interactive_block(persona: Persona) -> str | None:
+    """Why a person cannot be interviewed or called right now, or ``None`` if they can."""
+    if persona.status in INTERACTIVE_STATUSES:
+        return None
+    if persona.status == "sample":
+        return (
+            f"{persona.name} was built as an experiment respondent. "
+            "Add them to the interactive panel first."
+        )
+    return f"{persona.name} is {persona.status} and cannot be interviewed."
+
+
 class PersonaStore:
     """Create, read, and delete :class:`~agora.types.Persona` rows."""
 

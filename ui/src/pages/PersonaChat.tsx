@@ -324,6 +324,9 @@ export default function PersonaChat() {
   }
 
   const persona = personaQuery.data;
+  // Respondents built for experiments wait outside the panel: no interview
+  // or call until they are promoted (the server refuses them too).
+  const respondentOnly = persona.status === 'sample';
 
   return (
     <PageShell>
@@ -340,7 +343,14 @@ export default function PersonaChat() {
             </PillButton>
           </div>
         ) : null}
-        {visible.length === 0 ? (
+        {respondentOnly ? (
+          <Card radius={26} className="flex flex-col gap-3">
+            <PageTitle as="h2">Not in the panel yet</PageTitle>
+            <p className="text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
+              {persona.name} was built as an experiment respondent. Interviews and calls open once they are added to the interactive panel, using the button above. Their part in any finished experiment stays frozen either way.
+            </p>
+          </Card>
+        ) : visible.length === 0 ? (
           <IntroCard name={persona.name} onPick={setDraft} />
         ) : (
           visible.map((turn, i) => (
@@ -359,6 +369,7 @@ export default function PersonaChat() {
           </Card>
         ) : null}
 
+        {respondentOnly ? null : (
         <form onSubmit={submit} className="flex items-center gap-3">
           <TextInput
             value={draft}
@@ -371,6 +382,7 @@ export default function PersonaChat() {
             Send
           </PillButton>
         </form>
+        )}
       </div>
       {onCall ? (
         <PersonaCall
