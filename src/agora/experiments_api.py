@@ -26,7 +26,7 @@ from agora.pipeline.experiment import (
 )
 from agora.pipeline.experiment_report import TRADITIONAL_DEFAULTS, analyse
 from agora.pipeline.objectives import build_experiment, validate_experiment
-from agora.pipeline.sample import compatible_samples, estimate_sample
+from agora.pipeline.sample import REUSE_MODES, compatible_samples, estimate_sample, plan_reuse
 from agora.pipeline.stats import ALTERNATIVES, DESIGNS
 from agora.store.db import connect
 from agora.store.experiments import ExperimentStore, ResponseStore
@@ -42,6 +42,11 @@ class SampleBody(BaseModel):
     segments: list[dict[str, Any]] = Field(default_factory=list)
     calibration: str = Field(default="none", max_length=10)
     angle: str | None = Field(default=None, max_length=400)
+    # none: build everyone fresh; prefer: fill from compatible existing people
+    # first; only: no generation at all.
+    reuse: str = Field(default="none", max_length=10)
+    # People picked by hand to reuse first, when compatible.
+    persona_ids: list[str] = Field(default_factory=list)
 
 
 class AnalyseBody(BaseModel):
@@ -429,25 +434,59 @@ def register_experiment_routes(app: FastAPI, jobs: Any) -> None:
 
     @app.get("/api/samples/estimate")
     def sample_estimate(
-        size: int = obj.DEFAULT_RESPONDENTS, calibration: str = "none"
+        size: int = obj.DEFAULT_RESPONDENTS, calibration: str = "none", reuse: str = "none"
     ) -> dict[str, Any]:
-        """Calls and cost to build a sample, before anything runs."""
+        """Calls and cost to build a sample, before anything runs.
+
+        With ``reuse`` set to ``prefer`` or ``only``, compatible people already
+        in the project are counted first and only the shortfall is priced.
+        """
         if size < obj.MIN_RESPONDENTS:
             raise HTTPException(
                 status_code=400, detail=f"size must be at least {obj.MIN_RESPONDENTS}"
             )
+        if reuse not in REUSE_MODES:
+            raise HTTPException(status_code=400, detail=f"reuse must be one of {REUSE_MODES}")
         db = conn()
         try:
             from agora.store.research import BriefStore, SegmentStore
 
             brief = BriefStore(db).latest()
             need_segments = brief is None or not SegmentStore(db).list_by_brief(brief.id)
+            try:
+                plan = plan_reuse(
+                    db,
+                    Sample(
+                        id="plan",
+                        label="",
+                        size=size,
+                        calibration=calibration,
+                        meta={"reuse": reuse},
+                    ),
+                    brief=brief,
+                )
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
         finally:
             db.close()
         try:
-            return estimate_sample(size, calibration, app.state.config, need_segments=need_segments)
+            estimate = estimate_sample(
+                size,
+                calibration,
+                app.state.config,
+                need_segments=need_segments,
+                reused=plan["reused"],
+            )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
+        if reuse == "only":
+            # Nothing is generated: the shortfall is simply not filled.
+            estimate = {
+                **estimate_sample(0, calibration, app.state.config),
+                "size": size,
+                "reused": plan["reused"],
+            }
+        return {**estimate, "reuse": plan}
 
     @app.get("/api/samples/compatible")
     def samples_compatible(
@@ -468,6 +507,8 @@ def register_experiment_routes(app: FastAPI, jobs: Any) -> None:
         """Create a sample row and build it in the background (uses AI credits)."""
         if body.calibration not in obj.CALIBRATION_MODES:
             raise HTTPException(status_code=400, detail="unknown calibration mode")
+        if body.reuse not in REUSE_MODES:
+            raise HTTPException(status_code=400, detail=f"reuse must be one of {REUSE_MODES}")
         for quota in body.segments:
             share = quota.get("share", 1)
             if not isinstance(share, int | float) or share < 0:
@@ -480,6 +521,7 @@ def register_experiment_routes(app: FastAPI, jobs: Any) -> None:
                 segments=body.segments,
                 calibration=body.calibration,
                 angle=body.angle,
+                meta={"reuse": body.reuse, "reuse_ids": list(dict.fromkeys(body.persona_ids))},
             )
         finally:
             db.close()

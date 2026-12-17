@@ -1386,7 +1386,7 @@ def _parse_quota(text: str) -> dict[str, object]:
 
 def _cmd_experiment_sample(args: argparse.Namespace) -> int:
     """Build (or finish building) an audience sample of synthetic respondents."""
-    from agora.pipeline.sample import build_sample, estimate_sample
+    from agora.pipeline.sample import build_sample, estimate_sample, plan_reuse
 
     config, conn = _open(args.project)
     store = SampleStore(conn)
@@ -1403,21 +1403,25 @@ def _cmd_experiment_sample(args: argparse.Namespace) -> int:
             segments=[_parse_quota(q) for q in (args.segments or [])],
             calibration=args.calibration,
             angle=args.angle,
+            meta={"reuse": args.reuse},
         )
+    brief = _resolve_brief(conn, None)
+    plan = plan_reuse(conn, sample, brief=brief)
     estimate = estimate_sample(
         sample.size,
         sample.calibration,
         config,
-        need_segments=not SegmentStore(conn).list_by_brief(_resolve_brief(conn, None).id),
+        need_segments=not SegmentStore(conn).list_by_brief(brief.id),
+        reused=plan["reused"],
     )
     usd = "unknown" if estimate["usd"] is None else f"${estimate['usd']:.2f}"
+    reuse_note = f" Reusing {plan['reused']} existing people." if plan["reused"] else ""
     print(
         f"Building sample {sample.id}: {sample.size} respondents, calibration "
-        f"{sample.calibration}. About {estimate['calls']} model calls, roughly {usd} "
-        f"at list prices as of {estimate['as_of']}."
+        f"{sample.calibration}.{reuse_note} About {estimate['calls']} model calls, roughly "
+        f"{usd} at list prices as of {estimate['as_of']}."
     )
     llm = build_llm(config, conn)
-    brief = _resolve_brief(conn, None)
     evidence = _scoped_evidence(
         EvidenceStore(conn), brief, MAX_PERSONA_RECENT_EVIDENCE, allow_recent_fill=True
     )
@@ -3325,6 +3329,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     experiment_sample.add_argument(
         "--angle", default=None, help="a focus to build the respondents around"
+    )
+    experiment_sample.add_argument(
+        "--reuse",
+        choices=("none", "prefer", "only"),
+        default="none",
+        help="fill from compatible people already in the project: none (default), "
+        "prefer (generate only the shortfall) or only (generate nobody)",
     )
     experiment_sample.set_defaults(func=_cmd_experiment_sample)
     experiment_run = experiment_sub.add_parser(
