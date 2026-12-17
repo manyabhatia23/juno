@@ -78,6 +78,12 @@ class Segment:
     description: str
     jtbd: str
     meta: dict[str, Any] = field(default_factory=dict)
+    # Aggregate profile of the segment's synthetic members, computed in code
+    # (see ``agora.pipeline.audience``). Describes the synthetic composition,
+    # never the real market share.
+    profile: dict[str, Any] = field(default_factory=dict)
+    # Intended share of the audience, when research states one.
+    share: float | None = None
 
 
 @dataclass
@@ -90,7 +96,15 @@ class Persona:
     brief/segment/evidence ids the profile was derived from. ``calibration``
     records gate results (persona adherence, self-consistency, sycophancy).
     ``status`` is ``draft`` until the calibration gate promotes it to
-    ``active`` or demotes it to ``rejected``.
+    ``active`` or demotes it to ``rejected``; ``sample`` marks respondents
+    built for experiments, who stay out of the square until promoted.
+
+    ``role`` says what the person is for: ``panel`` (the interactive square,
+    chats, calls and round tables) or ``respondent`` (built for an experiment
+    sample; promoted to the panel by setting status ``active``). ``origin``
+    records what created them (``prime``, ``sample:<id>``, ``study:<id>`` or
+    ``manual``). ``kind`` is always ``synthetic`` today; it exists so a real
+    customer record can never be mistaken for a simulated one.
     """
 
     id: str
@@ -102,6 +116,9 @@ class Persona:
     calibration: dict[str, Any] = field(default_factory=dict)
     status: str = "draft"
     created_at: str = field(default_factory=utcnow)
+    role: str = "panel"
+    origin: str = ""
+    kind: str = "synthetic"
 
 
 @dataclass
@@ -307,3 +324,9 @@ class Sample:
     status: str = "building"
     created_at: str = field(default_factory=utcnow)
     meta: dict[str, Any] = field(default_factory=dict)
+    # ``sample`` was built by the generator; ``saved`` was assembled by hand
+    # from existing people. Both are editable: an experiment freezes its own
+    # copy of the membership and profiles when it runs.
+    kind: str = "sample"
+    description: str = ""
+    updated_at: str = field(default_factory=utcnow)

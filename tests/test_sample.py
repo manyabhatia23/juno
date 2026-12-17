@@ -393,3 +393,18 @@ def test_prime_status_ignores_sample_personas() -> None:
     status = server._prime_status(personas, [])
     assert status["total"] == 0
     assert status["state"] == "needed"
+
+
+def test_built_respondents_carry_role_and_origin(
+    conn: sqlite3.Connection, fake_llm: FakeLLM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
+    _project_db(conn, segments=2)
+    counter = iter(range(1000))
+    for n in (6, 6, 3, 6, 6, 3):
+        fake_llm.push(_batch([f"Person {next(counter)}" for _ in range(n)]))
+    sample = build_sample(fake_llm, conn, SampleStore(conn).create("Everyone", 30))
+    people = PersonaStore(conn).get_many(sample.persona_ids)
+    assert len(people) == 30
+    assert {p.role for p in people.values()} == {"respondent"}
+    assert {p.origin for p in people.values()} == {f"sample:{sample.id}"}

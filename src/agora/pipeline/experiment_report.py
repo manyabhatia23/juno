@@ -32,7 +32,12 @@ from agora.pipeline import stats
 from agora.pipeline.objectives import OBJECTIVES, measure_spec, objective_measures
 from agora.pipeline.sample import estimate_sample
 from agora.pricing import PRICES_AS_OF, estimate_cost
-from agora.store.experiments import ExperimentStore, Response, ResponseStore
+from agora.store.experiments import (
+    ExperimentPersonaStore,
+    ExperimentStore,
+    Response,
+    ResponseStore,
+)
 from agora.store.personas import PersonaStore
 from agora.store.research import BriefStore, SegmentStore
 from agora.store.samples import SampleStore
@@ -109,12 +114,15 @@ def _respondent_rows(
     """One row per respondent: who they are, what they saw, what they answered."""
     names = _segment_names(conn)
     personas = PersonaStore(conn)
+    # The frozen audience is the record of who took part; the live table is
+    # only a fallback for runs made before snapshots existed.
+    frozen = {p.id: p for p in ExperimentPersonaStore(conn).list(experiment.id)}
     assignment = (experiment.execution or {}).get("assignment") or {}
     by_persona: dict[str, dict[str, Any]] = {}
     for response in responses:
         row = by_persona.get(response.persona_id)
         if row is None:
-            persona = personas.get(response.persona_id)
+            persona = frozen.get(response.persona_id) or personas.get(response.persona_id)
             profile = persona.profile if persona is not None else {}
             occupation = profile.get("occupation")
             row = {

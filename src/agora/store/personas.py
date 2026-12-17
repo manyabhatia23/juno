@@ -15,6 +15,8 @@ Every write commits immediately.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
+from typing import Any
 
 from agora.store.db import json_dumps, json_loads
 from agora.types import Persona, utcnow
@@ -48,6 +50,8 @@ def _materially_changed(existing: sqlite3.Row, persona: Persona) -> bool:
         or existing["provenance"] != json_dumps(persona.provenance)
         or existing["calibration"] != json_dumps(persona.calibration)
         or existing["status"] != persona.status
+        or existing["role"] != persona.role
+        or existing["origin"] != persona.origin
     )
 
 
@@ -77,6 +81,9 @@ def _row_snapshot(persona_id: str, row: sqlite3.Row) -> str:
             "calibration": json_loads(row["calibration"], {}),
             "status": row["status"],
             "created_at": row["created_at"],
+            "role": row["role"],
+            "origin": row["origin"],
+            "kind": row["kind"],
         }
     )
 
@@ -136,7 +143,7 @@ class PersonaStore:
         """
         existing = self.conn.execute(
             "SELECT version, segment_id, name, profile, provenance, calibration, status, "
-            "created_at FROM personas WHERE id = ?",
+            "created_at, role, origin, kind FROM personas WHERE id = ?",
             (persona.id,),
         ).fetchone()
         if existing is not None:
@@ -161,8 +168,8 @@ class PersonaStore:
                 persona.version = existing["version"]
         self.conn.execute(
             "INSERT OR REPLACE INTO personas("
-            "id, version, segment_id, name, profile, provenance, calibration, status, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "id, version, segment_id, name, profile, provenance, calibration, status, "
+            "created_at, role, origin, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 persona.id,
                 persona.version,
@@ -173,6 +180,9 @@ class PersonaStore:
                 json_dumps(persona.calibration),
                 persona.status,
                 persona.created_at,
+                persona.role,
+                persona.origin,
+                persona.kind,
             ),
         )
         self.conn.commit()
@@ -230,27 +240,49 @@ class PersonaStore:
         row = self.conn.execute("SELECT * FROM personas WHERE id = ?", (persona_id,)).fetchone()
         return self._row_to_persona(row) if row is not None else None
 
-    def list(self, status: str | None = None) -> list[Persona]:
-        """Return personas, optionally filtered by lifecycle status.
+    def list(self, status: str | None = None, *, role: str | None = None) -> list[Persona]:
+        """Return personas, optionally filtered by lifecycle status and role.
 
         Parameters
         ----------
         status : str or None, optional
             When given, only personas with this status are returned. When
             ``None`` (default), every persona is returned.
+        role : str or None, optional
+            When given, only personas with this role (``panel`` or
+            ``respondent``) are returned.
 
         Returns
         -------
         list of Persona
             Matching personas, ordered by creation time then id.
         """
-        if status is None:
-            rows = self.conn.execute("SELECT * FROM personas ORDER BY created_at, id").fetchall()
-        else:
-            rows = self.conn.execute(
-                "SELECT * FROM personas WHERE status = ? ORDER BY created_at, id", (status,)
-            ).fetchall()
+        clauses = []
+        params: list[Any] = []
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if role is not None:
+            clauses.append("role = ?")
+            params.append(role)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            f"SELECT * FROM personas{where} ORDER BY created_at, id", params
+        ).fetchall()
         return [self._row_to_persona(row) for row in rows]
+
+    def get_many(self, persona_ids: Sequence[str]) -> dict[str, Persona]:
+        """Return the personas among ``persona_ids`` that exist, keyed by id."""
+        ids = list(dict.fromkeys(persona_ids))
+        found: dict[str, Persona] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            for row in self.conn.execute(
+                f"SELECT * FROM personas WHERE id IN ({marks})", chunk
+            ).fetchall():
+                found[row["id"]] = self._row_to_persona(row)
+        return found
 
     def delete(self, persona_id: str) -> bool:
         """Delete a persona by id.
@@ -293,4 +325,7 @@ class PersonaStore:
             calibration=json_loads(row["calibration"], {}),
             status=row["status"],
             created_at=row["created_at"],
+            role=row["role"],
+            origin=row["origin"],
+            kind=row["kind"],
         )

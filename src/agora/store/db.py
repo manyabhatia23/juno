@@ -227,8 +227,24 @@ CREATE TABLE IF NOT EXISTS samples(
   created_at TEXT NOT NULL,
   meta TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS experiment_personas(
+  experiment_id TEXT NOT NULL,
+  persona_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  segment_id TEXT,
+  profile TEXT NOT NULL,
+  calibration TEXT NOT NULL DEFAULT '{}',
+  role TEXT NOT NULL DEFAULT 'respondent',
+  origin TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (experiment_id, persona_id)
+);
 CREATE INDEX IF NOT EXISTS idx_experiment_responses_experiment
   ON experiment_responses(experiment_id, persona_id, variant);
+CREATE INDEX IF NOT EXISTS idx_experiment_responses_persona
+  ON experiment_responses(persona_id);
+CREATE INDEX IF NOT EXISTS idx_personas_status ON personas(status, segment_id);
 CREATE INDEX IF NOT EXISTS idx_concepts_persona ON concepts(persona_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_panels_kind ON panels(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_chats_persona ON chats(persona_id, created_at);
@@ -248,6 +264,14 @@ CREATE INDEX IF NOT EXISTS idx_validations_project ON validations(project_id);
 _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("studies", "research_questions", "TEXT NOT NULL DEFAULT '[]'"),
     ("themes", "research_question_ids", "TEXT NOT NULL DEFAULT '[]'"),
+    ("personas", "role", "TEXT NOT NULL DEFAULT 'panel'"),
+    ("personas", "origin", "TEXT NOT NULL DEFAULT ''"),
+    ("personas", "kind", "TEXT NOT NULL DEFAULT 'synthetic'"),
+    ("segments", "profile", "TEXT NOT NULL DEFAULT '{}'"),
+    ("segments", "share", "REAL"),
+    ("samples", "kind", "TEXT NOT NULL DEFAULT 'sample'"),
+    ("samples", "description", "TEXT NOT NULL DEFAULT ''"),
+    ("samples", "updated_at", "TEXT NOT NULL DEFAULT ''"),
 )
 
 
@@ -268,6 +292,30 @@ def _migrate(conn: sqlite3.Connection) -> None:
         existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
         if column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    _backfill_roles(conn)
+
+
+def _backfill_roles(conn: sqlite3.Connection) -> None:
+    """Give pre-existing sample respondents their role and origin.
+
+    Respondents built before ``role`` and ``origin`` existed carry status
+    ``sample`` and nothing else. They become ``respondent`` rows whose origin
+    is the sample that lists them, so the Customers explorer can show where
+    they came from. Idempotent: rows with an origin are never touched.
+    """
+    pending = conn.execute(
+        "SELECT COUNT(*) FROM personas WHERE status = 'sample' AND origin = ''"
+    ).fetchone()[0]
+    if not pending:
+        return
+    conn.execute("UPDATE personas SET role = 'respondent' WHERE status = 'sample' AND origin = ''")
+    for row in conn.execute("SELECT id, persona_ids FROM samples").fetchall():
+        for persona_id in json_loads(row["persona_ids"], []):
+            conn.execute(
+                "UPDATE personas SET origin = ? WHERE id = ? AND origin = ''",
+                (f"sample:{row['id']}", persona_id),
+            )
+    conn.execute("UPDATE samples SET updated_at = created_at WHERE updated_at = ''")
 
 
 def connect(db_path: str | Path) -> sqlite3.Connection:

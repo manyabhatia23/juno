@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agora.store.db import json_dumps, json_loads
-from agora.types import Experiment, new_id, utcnow
+from agora.types import Experiment, Persona, new_id, utcnow
 
 FROZEN_FIELDS = ("objective", "hypothesis", "design", "audience")
 FROZEN_STATUSES = ("running", "complete", "failed")
@@ -151,6 +151,7 @@ class ExperimentStore:
     def delete(self, experiment_id: str) -> bool:
         """Delete an experiment and its responses; True when a row was removed."""
         ResponseStore(self.conn).delete_for(experiment_id)
+        ExperimentPersonaStore(self.conn).delete_for(experiment_id)
         cursor = self.conn.execute("DELETE FROM experiments WHERE id = ?", (experiment_id,))
         self.conn.commit()
         return cursor.rowcount > 0
@@ -312,3 +313,85 @@ def response_rows(
         raw=dict(raw or {}),
         error=error,
     )
+
+
+class ExperimentPersonaStore:
+    """The frozen copy of who took part in an experiment, as they were when it ran.
+
+    Persona rows keep changing (reworks bump the version, promotion changes
+    the status), so an analysis that read the live table could drift from
+    the run it describes. At execution the engine writes one row per
+    respondent here with the exact profile version, calibration record,
+    segment and origin used, and every later analysis reads this table first.
+    """
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        """Bind the store to an open connection with the schema applied."""
+        self.conn = conn
+
+    def freeze(self, experiment_id: str, personas: Iterable[Persona]) -> int:
+        """Replace the snapshot for ``experiment_id`` with ``personas``; returns the count."""
+        rows = [
+            (
+                experiment_id,
+                p.id,
+                p.version,
+                p.name,
+                p.segment_id,
+                json_dumps(p.profile),
+                json_dumps(p.calibration),
+                p.role,
+                p.origin,
+                utcnow(),
+            )
+            for p in personas
+        ]
+        self.conn.execute(
+            "DELETE FROM experiment_personas WHERE experiment_id = ?", (experiment_id,)
+        )
+        self.conn.executemany(
+            "INSERT INTO experiment_personas (experiment_id, persona_id, version, name, "
+            "segment_id, profile, calibration, role, origin, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        self.conn.commit()
+        return len(rows)
+
+    def list(self, experiment_id: str) -> list[Persona]:
+        """The frozen respondents of an experiment, as :class:`Persona` objects."""
+        rows = self.conn.execute(
+            "SELECT * FROM experiment_personas WHERE experiment_id = ? ORDER BY persona_id",
+            (experiment_id,),
+        ).fetchall()
+        return [
+            Persona(
+                id=row["persona_id"],
+                name=row["name"],
+                profile=json_loads(row["profile"], {}),
+                segment_id=row["segment_id"],
+                version=row["version"],
+                calibration=json_loads(row["calibration"], {}),
+                status="sample",
+                created_at=row["created_at"],
+                role=row["role"],
+                origin=row["origin"],
+            )
+            for row in rows
+        ]
+
+    def experiments_for(self, persona_id: str) -> list[str]:
+        """Ids of the experiments whose frozen audience includes ``persona_id``."""
+        rows = self.conn.execute(
+            "SELECT experiment_id FROM experiment_personas WHERE persona_id = ? "
+            "ORDER BY created_at",
+            (persona_id,),
+        ).fetchall()
+        return [row["experiment_id"] for row in rows]
+
+    def delete_for(self, experiment_id: str) -> None:
+        """Drop the snapshot of one experiment."""
+        self.conn.execute(
+            "DELETE FROM experiment_personas WHERE experiment_id = ?", (experiment_id,)
+        )
+        self.conn.commit()

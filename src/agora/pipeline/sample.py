@@ -321,6 +321,8 @@ def build_sample(
                 say(f"Calibrating ({sample.calibration}) ...")
             gated = parallel_map(lambda p: _gate(llm, p, sample.calibration), drafted)
             for persona in gated:
+                persona.role = "respondent"
+                persona.origin = f"sample:{sample.id}"
                 personas.save(persona)
                 (accepted if persona.status == SAMPLE_STATUS else rejected).append(persona)
             say(f"{len(accepted)} accepted, {len(rejected)} rejected so far.")

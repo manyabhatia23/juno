@@ -441,3 +441,24 @@ def test_experiment_run_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         == 409
     )
     assert client.post(f"/api/experiments/{experiment.id}/run").status_code == 409
+
+
+def test_run_freezes_the_audience_snapshot(
+    conn: sqlite3.Connection, fake_llm: FakeLLM, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from agora.store.experiments import ExperimentPersonaStore
+
+    monkeypatch.setenv("AGORA_MAX_WORKERS", "1")
+    sample_id = _sample(conn, 30)
+    experiment = _experiment(conn, sample_id)
+    for _ in range(60):
+        fake_llm.push(_answer(3, False))
+    done = run_experiment(fake_llm, conn, experiment, project_dir=tmp_path)
+    audience = done.execution["audience"]
+    assert audience["sample_id"] == sample_id
+    assert audience["kind"] == "sample"
+    assert len(audience["persona_ids"]) == 30
+    assert audience["versions"]["per_0"] == 1
+    frozen = ExperimentPersonaStore(conn).list(experiment.id)
+    assert len(frozen) == 30
+    assert all(p.version == 1 for p in frozen)

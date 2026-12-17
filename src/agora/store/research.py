@@ -152,12 +152,14 @@ class SegmentStore:
                 segment.description,
                 segment.jtbd,
                 json_dumps(segment.meta),
+                json_dumps(segment.profile),
+                segment.share,
             )
             for segment in segments
         ]
         self.conn.executemany(
-            "INSERT OR REPLACE INTO segments(id, brief_id, name, description, jtbd, meta) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO segments(id, brief_id, name, description, jtbd, meta, "
+            "profile, share) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             rows,
         )
         self.conn.commit()
@@ -218,4 +220,6 @@ class SegmentStore:
             description=row["description"],
             jtbd=row["jtbd"],
             meta=json_loads(row["meta"], {}),
+            profile=json_loads(row["profile"], {}),
+            share=row["share"],
         )

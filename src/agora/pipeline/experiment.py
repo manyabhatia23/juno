@@ -47,7 +47,13 @@ from agora.pipeline.objectives import (
 )
 from agora.pricing import estimate_cost
 from agora.prompting import RESPONDENT_RULES, fence_data, render_prompt
-from agora.store.experiments import ExperimentStore, Response, ResponseStore, response_rows
+from agora.store.experiments import (
+    ExperimentPersonaStore,
+    ExperimentStore,
+    Response,
+    ResponseStore,
+    response_rows,
+)
 from agora.store.personas import PersonaStore
 from agora.store.samples import SampleStore
 from agora.types import Experiment, Persona, utcnow
@@ -404,8 +410,23 @@ def run_experiment(
     repeats = int(design.get("repeats") or 1)
     calls = planned_calls(experiment, len(personas))
 
+    audience = experiment.audience or {}
+    sample = (
+        SampleStore(conn).get(audience.get("sample_id") or "")
+        if audience.get("source", "sample") == "sample"
+        else None
+    )
     experiment.status = "running"
     experiment.execution = {
+        "audience": {
+            "source": audience.get("source", "sample"),
+            "sample_id": sample.id if sample else None,
+            "label": sample.label if sample else None,
+            "kind": sample.kind if sample else None,
+            "calibration": sample.calibration if sample else audience.get("calibration"),
+            "persona_ids": [p.id for p in personas],
+            "versions": {p.id: p.version for p in personas},
+        },
         "started_at": utcnow(),
         "finished_at": None,
         "respondents": len(personas),
@@ -421,6 +442,9 @@ def run_experiment(
     }
     store.save(experiment)
     ResponseStore(conn).delete_for(experiment.id)
+    # Freeze who took part, exactly as they are now, so later reworks or
+    # promotions never change what this run's analysis describes.
+    ExperimentPersonaStore(conn).freeze(experiment.id, personas)
     say(f"Running {experiment.name}: {len(personas)} respondents, {calls} sessions ...")
 
     tasks: list[tuple[Persona, str, int, int]] = []
