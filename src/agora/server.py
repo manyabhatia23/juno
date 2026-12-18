@@ -799,7 +799,16 @@ def _newest_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 PPTX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-DEFAULT_WORKSPACE = Path("~/agora-projects").expanduser()
+def _default_workspace() -> Path:
+    """Companies started from the UI live under ~/juno-projects. A machine
+    that already has the older ~/agora-projects folder keeps using it, so
+    nothing moves without the user doing it."""
+    new = Path("~/juno-projects").expanduser()
+    old = Path("~/agora-projects").expanduser()
+    return old if old.is_dir() and not new.exists() else new
+
+
+DEFAULT_WORKSPACE = _default_workspace()
 ACTIVE_FILE = ".active"
 DEFAULT_RESEARCH_GOAL = (
     "Understand {company}'s brand, customers and competitors well enough to plan a campaign"
@@ -1058,7 +1067,7 @@ def create_app(
         ``agora ui`` command turns it on.
     workspace : str or Path, optional
         Folder where companies started from the UI get their own project
-        directories; defaults to ``~/agora-projects``.
+        directories; defaults to ``~/juno-projects``.
 
     Returns
     -------

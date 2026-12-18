@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
+juno = "agora.cli:main"
 agora = "agora.cli:main"
 
 [project.optional-dependencies]

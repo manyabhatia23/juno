@@ -2989,7 +2989,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="project directory (default: %(default)s)",
     )
 
-    parser = argparse.ArgumentParser(prog="agora", description="Agent-based market research.")
+    parser = argparse.ArgumentParser(prog="juno", description="Juno: an AI marketing team for brand research.")
     parser.set_defaults(func=_require_subcommand(parser))
     commands = parser.add_subparsers(dest="command")
 
@@ -3713,7 +3713,7 @@ def build_parser() -> argparse.ArgumentParser:
     ui_parser.add_argument(
         "--workspace",
         default=None,
-        help="folder for companies started from the UI (default: ~/agora-projects)",
+        help="folder for companies started from the UI (default: ~/juno-projects)",
     )
     ui_parser.set_defaults(func=_cmd_ui)
 

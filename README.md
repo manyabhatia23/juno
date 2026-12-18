@@ -30,7 +30,7 @@ Each agent has her own room in the app. In The Group Chat you @mention one to gi
 
 <p align="center"><img src="docs/room-athena.png" alt="A slide from Athena's deck, with its source line" width="900"></p>
 
-**Agora** builds customer personas from the research. They walk around a town square, and you can chat or call them one on one. Below the square, the Customers hub keeps every synthetic person the project has built: archetype sheets computed from their members, with motivations, barriers and purchase triggers read into behavioural categories; a searchable explorer where each person opens on Overview, Consumer behaviour and Research history; and the audiences that experiments draw from, with their make-up by segment.
+**Agora** builds customer personas from the research. They live at the Agora, a town square where you can walk over to anyone and chat or call her one on one. Below the square, the Customers hub keeps every synthetic person the project has built: archetype sheets computed from their members, with motivations, barriers and purchase triggers read into behavioural categories; a searchable explorer where each person opens on Overview, Consumer behaviour and Research history; and the audiences that experiments draw from, with their make-up by segment.
 
 <p align="center"><img src="docs/agora-square.png" alt="The square: four personas you can walk over to and interview" width="900"></p>
 <p align="center"><img src="docs/customers-archetype.png" alt="The Archetypes tab: three segments, and the sheet of one with its people and five figures" width="900"></p>
@@ -102,7 +102,7 @@ flowchart LR
 
 **Limitations.** The personas are simulated customers. They are useful for testing ideas and finding the questions to ask real people, not a substitute for asking them. Experiment statistics say whether the synthetic sample could have produced a difference by chance, not whether real customers would behave the same way, and nothing is validated against real data unless a validation study says so. The cost comparison with panel research is about money and time, not evidence quality.
 
-**Main parts.** `src/agora/pipeline/` holds the agents' work (research, deck, personas and calibration, posts and creators, quick tests, experiments, statistics, the Customers hub and the sample experiment); `connectors/` the evidence sources; `store/` one SQLite database per company; `llm/` the model adapter with caching and a fake model for tests; `server.py` the API and `cli.py` the `agora` command. `ui/src/` has one page per room, the rooms and the deck in `world/`, and the eye-icon explanations in `lib/explanations.ts`.
+**Main parts.** `src/agora/pipeline/` holds the agents' work (research, deck, personas and calibration, posts and creators, quick tests, experiments, statistics, the Customers hub and the sample experiment); `connectors/` the evidence sources; `store/` one SQLite database per company; `llm/` the model adapter with caching and a fake model for tests; `server.py` the API and `cli.py` the `juno` command. `ui/src/` has one page per room, the rooms and the deck in `world/`, and the eye-icon explanations in `lib/explanations.ts`.
 
 ## Getting Started
 
@@ -120,13 +120,13 @@ Add your key to a `.env` file in the repository root (`ELEVENLABS_API_KEY` is op
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-Run `agora doctor` to check which models and keys will be used, then start the app:
+Run `juno doctor` to check which models and keys will be used, then start the app:
 
 ```bash
 agora ui
 ```
 
-Open http://127.0.0.1:8787 and start a company from the home page. Each company is saved under `~/agora-projects`. Starting a company runs real web searches and model calls; opening finished work, the sample experiment and chatting with existing personas cost little or nothing.
+Open http://127.0.0.1:8787 and start a company from the home page. Each company is saved under `~/juno-projects`. Starting a company runs real web searches and model calls; opening finished work, the sample experiment and chatting with existing personas cost little or nothing.
 
 Everything in the app can also be run from the terminal: see [docs/cli.md](docs/cli.md).
 
