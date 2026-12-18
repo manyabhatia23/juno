@@ -15,7 +15,7 @@ Juno is an AI marketing team. Give it any company and a market, and six agents r
 
 <p align="center">
   <img src="docs/juno-tour.gif" alt="A tour of Juno: the home, Athena's deck, the square, the Customers hub, Nora's feed, an experiment dashboard and Cleo's archive" width="900"><br>
-  <a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">See Juno in action</a>
+  <a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">▶ See Juno in action (video)</a>
 </p>
 
 ## Meet the Agents
