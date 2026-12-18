@@ -7,6 +7,8 @@ model, so browsing a thousand synthetic customers costs nothing.
 from __future__ import annotations
 
 import sqlite3
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -19,7 +21,7 @@ from agora.store.db import connect
 from agora.store.experiments import ExperimentPersonaStore, ExperimentStore
 from agora.store.personas import PersonaStore
 from agora.store.samples import SampleStore
-from agora.types import Sample
+from agora.types import Persona, Sample
 
 MAX_PAGE = 200
 # A repeatable query parameter (``?segment_id=a&segment_id=b``).
@@ -41,9 +43,28 @@ class PromoteBody(BaseModel):
 
 
 def audience_payload(
-    sample: Sample, *, used_by: list[dict[str, Any]], present: int | None = None
+    sample: Sample,
+    *,
+    used_by: list[dict[str, Any]],
+    present: int | None = None,
+    members: Sequence[Persona] = (),
+    segment_names: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Serialise an audience with who uses it and whether it can still change."""
+    """Serialise an audience with who uses it, its make-up and whether it can still change.
+
+    ``composition`` counts the present members by segment and ``in_panel`` how
+    many of them are in the interactive panel, both computed from the rows.
+    """
+    by_segment: Counter[str | None] = Counter(m.segment_id for m in members)
+    names = segment_names or {}
+    composition = [
+        {
+            "segment_id": segment_id,
+            "name": names.get(segment_id or "", "No segment") if segment_id else "No segment",
+            "count": count,
+        }
+        for segment_id, count in by_segment.most_common()
+    ]
     return {
         "id": sample.id,
         "label": sample.label,
@@ -62,6 +83,8 @@ def audience_payload(
         "meta": sample.meta,
         "editable": True,
         "used_by": used_by,
+        "composition": composition,
+        "in_panel": sum(1 for m in members if m.status == "active"),
     }
 
 
@@ -105,6 +128,7 @@ def register_customer_routes(app: FastAPI) -> None:
         price: ListParam = [],  # noqa: B006
         calibration: str | None = None,
         took_part: str | None = None,
+        audience_id: str | None = None,
         sort: str = "name",
         limit: int = 50,
         offset: int = 0,
@@ -125,6 +149,7 @@ def register_customer_routes(app: FastAPI) -> None:
                 price=price,
                 calibration=calibration,
                 took_part=took_part,
+                audience_id=audience_id,
                 sort=sort,
                 limit=max(1, min(limit, MAX_PAGE)),
                 offset=max(0, offset),
@@ -196,11 +221,14 @@ def register_customer_routes(app: FastAPI) -> None:
             usage = _usage(db)
             samples = SampleStore(db).list()
             known = PersonaStore(db).get_many([pid for s in samples for pid in s.persona_ids])
+            segment_names = audience._segment_names(db)
             return [
                 audience_payload(
                     s,
                     used_by=usage.get(s.id, []),
                     present=sum(1 for pid in s.persona_ids if pid in known),
+                    members=[known[pid] for pid in s.persona_ids if pid in known],
+                    segment_names=segment_names,
                 )
                 for s in samples
             ]

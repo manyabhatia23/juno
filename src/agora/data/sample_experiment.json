@@ -1,0 +1,4023 @@
+{
+ "key": "rhode-gift-set-hook",
+ "brand": "Rhode",
+ "note": "A finished experiment from a run on Rhode, the skincare brand, kept with Juno so a project can open a worked example before spending anything. The thirty respondents and their answers were produced by a scripted stand-in model, not by a live model run; the statistics on the page are computed from these stored answers exactly as for any experiment.",
+ "experiment": {
+  "name": "Gift set launch post: which hook earns the click?",
+  "objective": "clicks",
+  "hypothesis": {
+   "alpha": 0.05,
+   "direction": "two-sided",
+   "kpis": [],
+   "power": 0.8,
+   "primary_metric": "click",
+   "statement": "The urgency hook (B) earns more clicks than the plain announcement (A).",
+   "statements": {
+    "alternative": "At least one of B and C differs from A in would click.",
+    "null": "There is no difference in would click between A and B and C."
+   },
+   "threshold": 0.08,
+   "values": {
+    "click": 1.8
+   }
+  },
+  "design": {
+   "kind": "paired",
+   "randomise_order": true,
+   "repeats": 1,
+   "seed": 0,
+   "variants": [
+    {
+     "cost_per_mille": 12.0,
+     "image": null,
+     "image_description": "",
+     "letter": "A",
+     "name": "Plain",
+     "text": "The Rhode holiday set is here. Peptide Lip Tint, Pocket Blush and Glazing Milk, together for the first time."
+    },
+    {
+     "cost_per_mille": 14.0,
+     "image": null,
+     "image_description": "",
+     "letter": "B",
+     "name": "Bold",
+     "text": "Your skin, but on its best day. The holiday set has landed, and it will sell out."
+    },
+    {
+     "cost_per_mille": 12.0,
+     "image": null,
+     "image_description": "",
+     "letter": "C",
+     "name": "Gift",
+     "text": "Give the glaze. One set, three favourites, wrapped and ready for whoever is hardest to shop for."
+    }
+   ]
+  },
+  "execution": {
+   "assignment": {
+    "per_demo_0_0": [
+     "B",
+     "A",
+     "C"
+    ],
+    "per_demo_10_1": [
+     "B",
+     "C",
+     "A"
+    ],
+    "per_demo_11_2": [
+     "B",
+     "C",
+     "A"
+    ],
+    "per_demo_12_0": [
+     "B",
+     "A",
+     "C"
+    ],
+    "per_demo_13_1": [
+     "B",
+     "A",
+     "C"
+    ],
+    "per_demo_14_2": [
+     "B",
+     "C",
+     "A"
+    ],
+    "per_demo_15_0": [
+     "C",
+     "B",
+     "A"
+    ],
+    "per_demo_16_1": [
+     "C",
+     "A",
+     "B"
+    ],
+    "per_demo_17_2": [
+     "A",
+     "B",
+     "C"
+    ],
+    "per_demo_18_0": [
+     "A",
+     "B",
+     "C"
+    ],
+    "per_demo_19_1": [
+     "B",
+     "A",
+     "C"
+    ],
+    "per_demo_1_1": [
+     "B",
+     "A",
+     "C"
+    ],
+    "per_demo_20_2": [
+     "B",
+     "C",
+     "A"
+    ],
+    "per_demo_21_0": [
+     "B",
+     "C",
+     "A"
+    ],
+    "per_demo_22_1": [
+     "C",
+     "B",
+     "A"
+    ],
+    "per_demo_23_2": [
+     "B",
+     "A",
+     "C"
+    ],
+    "per_demo_24_0": [
+     "B",
+     "C",
+     "A"
+    ],
+    "per_demo_25_1": [
+     "B",
+     "A",
+     "C"
+    ],
+    "per_demo_26_2": [
+     "B",
+     "C",
+     "A"
+    ],
+    "per_demo_27_0": [
+     "C",
+     "A",
+     "B"
+    ],
+    "per_demo_28_1": [
+     "A",
+     "C",
+     "B"
+    ],
+    "per_demo_29_2": [
+     "C",
+     "B",
+     "A"
+    ],
+    "per_demo_2_2": [
+     "C",
+     "B",
+     "A"
+    ],
+    "per_demo_3_0": [
+     "C",
+     "B",
+     "A"
+    ],
+    "per_demo_4_1": [
+     "A",
+     "B",
+     "C"
+    ],
+    "per_demo_5_2": [
+     "C",
+     "A",
+     "B"
+    ],
+    "per_demo_6_0": [
+     "B",
+     "A",
+     "C"
+    ],
+    "per_demo_7_1": [
+     "A",
+     "C",
+     "B"
+    ],
+    "per_demo_8_2": [
+     "B",
+     "C",
+     "A"
+    ],
+    "per_demo_9_0": [
+     "C",
+     "B",
+     "A"
+    ]
+   },
+   "audience": {
+    "calibration": "none",
+    "kind": "sample",
+    "label": "Holiday launch respondents",
+    "persona_ids": [
+     "per_demo_0_0",
+     "per_demo_1_1",
+     "per_demo_2_2",
+     "per_demo_3_0",
+     "per_demo_4_1",
+     "per_demo_5_2",
+     "per_demo_6_0",
+     "per_demo_7_1",
+     "per_demo_8_2",
+     "per_demo_9_0",
+     "per_demo_10_1",
+     "per_demo_11_2",
+     "per_demo_12_0",
+     "per_demo_13_1",
+     "per_demo_14_2",
+     "per_demo_15_0",
+     "per_demo_16_1",
+     "per_demo_17_2",
+     "per_demo_18_0",
+     "per_demo_19_1",
+     "per_demo_20_2",
+     "per_demo_21_0",
+     "per_demo_22_1",
+     "per_demo_23_2",
+     "per_demo_24_0",
+     "per_demo_25_1",
+     "per_demo_26_2",
+     "per_demo_27_0",
+     "per_demo_28_1",
+     "per_demo_29_2"
+    ],
+    "sample_id": "smp_715b2a38c5",
+    "source": "sample",
+    "versions": {
+     "per_demo_0_0": 1,
+     "per_demo_10_1": 1,
+     "per_demo_11_2": 1,
+     "per_demo_12_0": 1,
+     "per_demo_13_1": 1,
+     "per_demo_14_2": 1,
+     "per_demo_15_0": 1,
+     "per_demo_16_1": 1,
+     "per_demo_17_2": 1,
+     "per_demo_18_0": 1,
+     "per_demo_19_1": 1,
+     "per_demo_1_1": 1,
+     "per_demo_20_2": 1,
+     "per_demo_21_0": 1,
+     "per_demo_22_1": 1,
+     "per_demo_23_2": 1,
+     "per_demo_24_0": 1,
+     "per_demo_25_1": 1,
+     "per_demo_26_2": 1,
+     "per_demo_27_0": 1,
+     "per_demo_28_1": 1,
+     "per_demo_29_2": 1,
+     "per_demo_2_2": 1,
+     "per_demo_3_0": 1,
+     "per_demo_4_1": 1,
+     "per_demo_5_2": 1,
+     "per_demo_6_0": 1,
+     "per_demo_7_1": 1,
+     "per_demo_8_2": 1,
+     "per_demo_9_0": 1
+    }
+   },
+   "calls_failed": 0,
+   "calls_planned": 90,
+   "finished_at": "2026-12-17T06:14:52+00:00",
+   "measures": [
+    "rating",
+    "click",
+    "attention"
+   ],
+   "respondents": 30,
+   "started_at": "2026-12-17T06:14:52+00:00",
+   "vision": false,
+   "vision_note": null
+  }
+ },
+ "segments": {
+  "seg_55e1f90574": "Launch-chasing, creator-influenced younger shoppers",
+  "seg_84a1a923c7": "Sephora prestige skincare browsers",
+  "seg_a7b3bf01dc": "Bundle-seeking value and gift buyers"
+ },
+ "personas": [
+  {
+   "id": "per_demo_0_0",
+   "name": "Maya Lindqvist",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 25,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "pilates classes",
+     "thrifting on weekends"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Maya Lindqvist",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a social media coordinator; a steady job with a modest beauty budget.",
+     "title": "Social Media Coordinator"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Austin, Texas, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_10_1",
+   "name": "Amara Moreau",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 35,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "pilates classes",
+     "thrifting on weekends"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Amara Moreau",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a physiotherapist; a steady job with a modest beauty budget.",
+     "title": "Physiotherapist"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Austin, Texas, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_11_2",
+   "name": "Hannah Adeyemi",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 37,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "cycling",
+     "cooking Thai food"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Hannah Adeyemi",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a paralegal; a steady job with a modest beauty budget.",
+     "title": "Paralegal"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Denver, Colorado, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_12_0",
+   "name": "Riley Kowalski",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 28,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "yoga",
+     "houseplants"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Riley Kowalski",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a retail supervisor; a steady job with a modest beauty budget.",
+     "title": "Retail Supervisor"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Portland, Oregon, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_13_1",
+   "name": "Zoe Fontaine",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 38,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "trail running",
+     "baking banana bread"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Zoe Fontaine",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a accountant; a steady job with a modest beauty budget.",
+     "title": "Accountant"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Nashville, Tennessee, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_14_2",
+   "name": "Camille Reyes",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 39,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "swimming",
+     "knitting"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Camille Reyes",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a dental office administrator; a steady job with a modest beauty budget.",
+     "title": "Dental Office Administrator"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Phoenix, Arizona, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_15_0",
+   "name": "Isabel Osei",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 23,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "hiking",
+     "film photography"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Isabel Osei",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a ux research assistant; a steady job with a modest beauty budget.",
+     "title": "UX Research Assistant"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Columbus, Ohio, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_16_1",
+   "name": "Nina Lambert",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 35,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "pottery nights",
+     "true-crime podcasts"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Nina Lambert",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a interior designer; a steady job with a modest beauty budget.",
+     "title": "Interior Designer"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Raleigh, North Carolina, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_17_2",
+   "name": "Talia Suzuki",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 36,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "salsa dancing",
+     "crossword puzzles"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Talia Suzuki",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a nonprofit coordinator; a steady job with a modest beauty budget.",
+     "title": "Nonprofit Coordinator"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "San Diego, California, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_18_0",
+   "name": "Ava Novak",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 21,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "book club",
+     "sourdough"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Ava Novak",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a nursing student; a steady job with a modest beauty budget.",
+     "title": "Nursing Student"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Boston, Massachusetts, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_19_1",
+   "name": "Marisol Alvarez",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 30,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "tennis",
+     "weekend farmers' markets"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Marisol Alvarez",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a registered dietitian; a steady job with a modest beauty budget.",
+     "title": "Registered Dietitian"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Minneapolis, Minnesota, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_1_1",
+   "name": "Priya Raman",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 33,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "cycling",
+     "cooking Thai food"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Priya Raman",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a pharmacist; a steady job with a modest beauty budget.",
+     "title": "Pharmacist"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Denver, Colorado, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_20_2",
+   "name": "Jada Mensah",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 43,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "pilates classes",
+     "thrifting on weekends"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Jada Mensah",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a realtor; a steady job with a modest beauty budget.",
+     "title": "Realtor"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Austin, Texas, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_21_0",
+   "name": "Lucy Keller",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 24,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "cycling",
+     "cooking Thai food"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Lucy Keller",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a event assistant; a steady job with a modest beauty budget.",
+     "title": "Event Assistant"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Denver, Colorado, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_22_1",
+   "name": "Mei Iyer",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 29,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "yoga",
+     "houseplants"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Mei Iyer",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a operations analyst; a steady job with a modest beauty budget.",
+     "title": "Operations Analyst"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Portland, Oregon, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_23_2",
+   "name": "Harper Doyle",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 38,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "trail running",
+     "baking banana bread"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Harper Doyle",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a hr generalist; a steady job with a modest beauty budget.",
+     "title": "HR Generalist"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Nashville, Tennessee, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_24_0",
+   "name": "Simone Vargas",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 27,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "swimming",
+     "knitting"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Simone Vargas",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a esthetician; a steady job with a modest beauty budget.",
+     "title": "Esthetician"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Phoenix, Arizona, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_25_1",
+   "name": "Rosa Chen",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 38,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "hiking",
+     "film photography"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Rosa Chen",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a speech therapist; a steady job with a modest beauty budget.",
+     "title": "Speech Therapist"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Columbus, Ohio, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_26_2",
+   "name": "Kiara Bakker",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 46,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "pottery nights",
+     "true-crime podcasts"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Kiara Bakker",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a bookkeeper; a steady job with a modest beauty budget.",
+     "title": "Bookkeeper"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Raleigh, North Carolina, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_27_0",
+   "name": "Beatriz Oduya",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 25,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "salsa dancing",
+     "crossword puzzles"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Beatriz Oduya",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a account coordinator; a steady job with a modest beauty budget.",
+     "title": "Account Coordinator"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "San Diego, California, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_28_1",
+   "name": "Alina Marchetti",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 38,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "book club",
+     "sourdough"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Alina Marchetti",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a librarian; a steady job with a modest beauty budget.",
+     "title": "Librarian"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Boston, Massachusetts, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_29_2",
+   "name": "Farah Singh",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 35,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "tennis",
+     "weekend farmers' markets"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Farah Singh",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a customer success lead; a steady job with a modest beauty budget.",
+     "title": "Customer Success Lead"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Minneapolis, Minnesota, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_2_2",
+   "name": "Jordan Castellanos",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 40,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "yoga",
+     "houseplants"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Jordan Castellanos",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a office manager; a steady job with a modest beauty budget.",
+     "title": "Office Manager"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Portland, Oregon, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_3_0",
+   "name": "Elena Okoye",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 25,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "trail running",
+     "baking banana bread"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Elena Okoye",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a dental hygienist; a steady job with a modest beauty budget.",
+     "title": "Dental Hygienist"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Nashville, Tennessee, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_4_1",
+   "name": "Sofia Petrov",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 30,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "swimming",
+     "knitting"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Sofia Petrov",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a high school teacher; a steady job with a modest beauty budget.",
+     "title": "High School Teacher"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "Phoenix, Arizona, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_5_2",
+   "name": "Naomi Haddad",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 41,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "hiking",
+     "film photography"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Naomi Haddad",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a primary school teacher; a steady job with a modest beauty budget.",
+     "title": "Primary School Teacher"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Columbus, Ohio, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_6_0",
+   "name": "Leah Brennan",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 25,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "pottery nights",
+     "true-crime podcasts"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Leah Brennan",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a graduate student; a steady job with a modest beauty budget.",
+     "title": "Graduate Student"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Raleigh, North Carolina, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_7_1",
+   "name": "Imani Nakamura",
+   "segment_id": "seg_84a1a923c7",
+   "profile": {
+    "age": 36,
+    "barrier": "She distrusts hype and wants to swatch, smell and read the ingredient list first.",
+    "brand_opinion": "Curious but unconvinced; she sees the brand as marketing-led until a product proves itself.",
+    "buying_behavior": "Shops by retailer and category, reads reviews in the aisle and buys when convinced.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Deliberate and sceptical, trusting critical reviewers and her own testing.",
+    "education": "Bachelor's or master's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "salsa dancing",
+     "crossword puzzles"
+    ],
+    "income": "$70,000–$95,000 a year",
+    "media_diet": [
+     "Reddit r/SkincareAddiction",
+     "YouTube reviewers",
+     "Sephora reviews"
+    ],
+    "motivation": "She wants a short routine that works and a retailer she can return to.",
+    "name": "Imani Nakamura",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a project manager; a steady job with a modest beauty budget.",
+     "title": "Project Manager"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "overhyped launches",
+      "influencer posts that read like ads",
+      "formula changes"
+     ],
+     "likes": [
+      "ingredient lists she can read",
+      "a short repeatable routine",
+      "sample sizes"
+     ]
+    },
+    "purchase_trigger": "Strong reviews from critical reviewers and a Sephora points event.",
+    "quote": "I decide in the aisle at Sephora. If it is not there, it does not exist for me.",
+    "residence": "San Diego, California, USA",
+    "time_to_buy": "Weeks of reading reviews and waiting for the hype to settle."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_8_2",
+   "name": "Grace Delgado",
+   "segment_id": "seg_a7b3bf01dc",
+   "profile": {
+    "age": 44,
+    "barrier": "Full price with no bundle discount makes gifting hard to justify.",
+    "brand_opinion": "Likes the look of the brand and would buy it as a gift if a set made the price make sense.",
+    "buying_behavior": "Buys in November for several people at once and looks for sets and free shipping.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Practical and value-led, comparing what is in the box against the price.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "book club",
+     "sourdough"
+    ],
+    "income": "$60,000–$85,000 a year",
+    "media_diet": [
+     "Instagram gift guides",
+     "Facebook groups",
+     "email newsletters"
+    ],
+    "motivation": "She wants gifts that look thoughtful without hours of shopping.",
+    "name": "Grace Delgado",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a bank branch manager; a steady job with a modest beauty budget.",
+     "title": "Bank Branch Manager"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "coupon sites that never work",
+      "shipping delays in December",
+      "sets that are just travel sizes"
+     ],
+     "likes": [
+      "gift sets",
+      "free shipping thresholds",
+      "pretty packaging"
+     ]
+    },
+    "purchase_trigger": "A gift set that covers two or three people and ships free.",
+    "quote": "If it comes as a set and it is wrapped, that is three people off my list.",
+    "residence": "Boston, Massachusetts, USA",
+    "time_to_buy": "A weekend of comparing sets, then one order."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  },
+  {
+   "id": "per_demo_9_0",
+   "name": "Chloe Whitfield",
+   "segment_id": "seg_55e1f90574",
+   "profile": {
+    "age": 26,
+    "barrier": "Drops sell out before payday and there is never a discount to wait for.",
+    "brand_opinion": "A fan who buys fast and enjoys owning what is being talked about, but resents sell-outs.",
+    "buying_behavior": "Discovers products on TikTok and buys on the brand's own site within hours.",
+    "context": "Demonstration respondent built for the holiday set experiment.",
+    "decision_style": "Impulsive and socially driven, trusting creators and friends over reviews.",
+    "education": "Bachelor's degree",
+    "favorite_brands": [
+     "Rhode",
+     "Glossier",
+     "The Ordinary"
+    ],
+    "gender": "Female",
+    "hobbies": [
+     "tennis",
+     "weekend farmers' markets"
+    ],
+    "income": "$42,000–$58,000 a year",
+    "media_diet": [
+     "TikTok beauty creators",
+     "Instagram Reels",
+     "group chats with friends"
+    ],
+    "motivation": "She wants to be early to what everyone is about to talk about.",
+    "name": "Chloe Whitfield",
+    "nationality": "American",
+    "occupation": {
+     "description": "Works as a junior copywriter; a steady job with a modest beauty budget.",
+     "title": "Junior Copywriter"
+    },
+    "personality": {
+     "traits": [
+      "curious",
+      "practical",
+      "sociable"
+     ]
+    },
+    "preferences": {
+     "dislikes": [
+      "sold-out pages",
+      "paying for shipping on a small order",
+      "waiting for restocks"
+     ],
+     "likes": [
+      "unboxing videos",
+      "limited drops",
+      "matching sets"
+     ]
+    },
+    "purchase_trigger": "A creator's first-impression video or a restock alert.",
+    "quote": "If a creator I trust posts it, I have the tab open before the video ends.",
+    "residence": "Minneapolis, Minnesota, USA",
+    "time_to_buy": "Minutes to a few hours once she sees it trending."
+   },
+   "calibration": {
+    "mode": "none",
+    "passed": true
+   },
+   "version": 1
+  }
+ ],
+ "responses": [
+  {
+   "persona_id": "per_demo_0_0",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 5.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 5,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_0_0",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_0_0",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_10_1",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_10_1",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_10_1",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_11_2",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_11_2",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_11_2",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 5.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 5,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_12_0",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_12_0",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_12_0",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_13_1",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_13_1",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_13_1",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_14_2",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 2.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 2
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_14_2",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_14_2",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_15_0",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_15_0",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 5.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 5,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_15_0",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 5.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 5,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_16_1",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 0.0,
+    "rating": 2.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": false,
+     "rating": 2
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_16_1",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 5.0,
+    "click": 0.0,
+    "rating": 2.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 5,
+     "click": false,
+     "rating": 2
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_16_1",
+   "variant": "B",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_17_2",
+   "variant": "A",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_17_2",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_17_2",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_18_0",
+   "variant": "A",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_18_0",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_18_0",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_19_1",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_19_1",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_19_1",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_1_1",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_1_1",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_1_1",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 1.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 1
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_20_2",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_20_2",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_20_2",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_21_0",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_21_0",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 5.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 5,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_21_0",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 5.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 5,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_22_1",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 0.0,
+    "rating": 2.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": false,
+     "rating": 2
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_22_1",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_22_1",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_23_2",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_23_2",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_23_2",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_24_0",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_24_0",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_24_0",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_25_1",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_25_1",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_25_1",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_26_2",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_26_2",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 5.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 5,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_26_2",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_27_0",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_27_0",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 1.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 1,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_27_0",
+   "variant": "B",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_28_1",
+   "variant": "A",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_28_1",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_28_1",
+   "variant": "B",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_29_2",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_29_2",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_29_2",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_2_2",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_2_2",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_2_2",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 3.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 3
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_3_0",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_3_0",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_3_0",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_4_1",
+   "variant": "A",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_4_1",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_4_1",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_5_2",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_5_2",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_5_2",
+   "variant": "B",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_6_0",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 5.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 5
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_6_0",
+   "variant": "A",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 0.0,
+    "rating": 2.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": false,
+     "rating": 2
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  },
+  {
+   "persona_id": "per_demo_6_0",
+   "variant": "C",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 5.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 5
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_7_1",
+   "variant": "A",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 2.0,
+    "click": 0.0,
+    "rating": 2.0
+   },
+   "reason": "Plain, but I would read it. Tells me the three products.",
+   "raw": {
+    "answers": {
+     "attention": 2,
+     "click": false,
+     "rating": 2
+    },
+    "reason": "Plain, but I would read it. Tells me the three products."
+   }
+  },
+  {
+   "persona_id": "per_demo_7_1",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Good for gifting, less relevant for me buying for myself.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Good for gifting, less relevant for me buying for myself."
+   }
+  },
+  {
+   "persona_id": "per_demo_7_1",
+   "variant": "B",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "I do not love being told it will sell out. Feels like a push.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "I do not love being told it will sell out. Feels like a push."
+   }
+  },
+  {
+   "persona_id": "per_demo_8_2",
+   "variant": "B",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "The first line is nice; the second line reads like every other launch post.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "The first line is nice; the second line reads like every other launch post."
+   }
+  },
+  {
+   "persona_id": "per_demo_8_2",
+   "variant": "C",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "'Give the glaze' is cute. I would save it for my December list.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "'Give the glaze' is cute. I would save it for my December list."
+   }
+  },
+  {
+   "persona_id": "per_demo_8_2",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "It is fine. Nothing makes me stop, but nothing puts me off.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "It is fine. Nothing makes me stop, but nothing puts me off."
+   }
+  },
+  {
+   "persona_id": "per_demo_9_0",
+   "variant": "C",
+   "session": 0,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 3.0
+   },
+   "reason": "Wrapped and ready is the part that matters when I am shopping for three people.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 3
+    },
+    "reason": "Wrapped and ready is the part that matters when I am shopping for three people."
+   }
+  },
+  {
+   "persona_id": "per_demo_9_0",
+   "variant": "B",
+   "session": 1,
+   "repeat": 0,
+   "measures": {
+    "attention": 4.0,
+    "click": 0.0,
+    "rating": 4.0
+   },
+   "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab.",
+   "raw": {
+    "answers": {
+     "attention": 4,
+     "click": false,
+     "rating": 4
+    },
+    "reason": "'It will sell out' is exactly the kind of pressure that makes me open the tab."
+   }
+  },
+  {
+   "persona_id": "per_demo_9_0",
+   "variant": "A",
+   "session": 2,
+   "repeat": 0,
+   "measures": {
+    "attention": 3.0,
+    "click": 1.0,
+    "rating": 4.0
+   },
+   "reason": "Clear about what is in the set, which is what I want to know first.",
+   "raw": {
+    "answers": {
+     "attention": 3,
+     "click": true,
+     "rating": 4
+    },
+    "reason": "Clear about what is in the set, which is what I want to know first."
+   }
+  }
+ ]
+}

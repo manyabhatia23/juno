@@ -112,7 +112,9 @@ def _respondent_rows(
     conn: sqlite3.Connection, experiment: Experiment, responses: Sequence[Response]
 ) -> list[dict[str, Any]]:
     """One row per respondent: who they are, what they saw, what they answered."""
-    names = _segment_names(conn)
+    # Segment names come from the project; a sample experiment served from a
+    # fixture carries its own, since its segments belong to another brand.
+    names = {**_segment_names(conn), **((experiment.meta or {}).get("segment_names") or {})}
     personas = PersonaStore(conn)
     # The frozen audience is the record of who took part; the live table is
     # only a fallback for runs made before snapshots existed.

@@ -156,6 +156,10 @@ def test_segment_profile_aggregates_demographics_and_buying(conn: sqlite3.Connec
     assert price["low"] + price["medium"] + price["high"] == 16
     assert any(s["label"] == "Deal-driven" for s in profile["buying"]["decision_styles"])
     assert profile["psychographics"]["traits"]
+    motivation_labels = {label for label, _ in audience.MOTIVATION_CATEGORIES}
+    assert all(m["label"] in motivation_labels for m in profile["psychographics"]["motivations"])
+    trigger_labels = {label for label, _ in audience.TRIGGER_CATEGORIES}
+    assert all(t["label"] in trigger_labels for t in profile["buying"]["triggers"])
     assert profile["media"]["channels"]
     assert profile["calibration"]["passed"] == 1
     assert profile["coverage"]["age"] == 16
@@ -326,3 +330,24 @@ def test_customer_routes(tmp_path: Path) -> None:
     assert snapshot["frozen"] is True and len(snapshot["people"]) == 30
     assert snapshot["audience"]["sample_id"] == ids["sample"]
     assert client.get("/api/experiments/exp_nope/audience").status_code == 404
+
+
+def test_categories_read_behaviour_from_profile_words() -> None:
+    assert audience.categorise(
+        "She waits for reviews and asks her roommate before buying", audience.TRIGGER_CATEGORIES
+    ) == ["Reviews and proof", "Friends and creators"]
+    assert audience.categorise("", audience.BARRIER_CATEGORIES) == []
+    assert "Price and value doubts" in audience.categorise(
+        "She thinks the brand is overpriced", audience.BARRIER_CATEGORIES
+    )
+
+
+def test_query_people_can_keep_only_an_audience(conn: sqlite3.Connection) -> None:
+    ids = _seed(conn)
+    page = audience.query_people(
+        conn, audience_id=ids["sample"], statuses=["active", "draft", "sample"]
+    )
+    sample = next(s for s in SampleStore(conn).list() if s.id == ids["sample"])
+    assert page["total"] == len(sample.persona_ids)
+    assert {row["id"] for row in page["items"]} <= set(sample.persona_ids)
+    assert audience.query_people(conn, audience_id="smp_missing")["total"] == 0

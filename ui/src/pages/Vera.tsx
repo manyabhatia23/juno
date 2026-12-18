@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Badge,
   Card,
@@ -357,7 +357,10 @@ export default function Vera() {
         <div className="flex flex-col gap-2">
           <PageTitle>Vera’s testing room</PageTitle>
           <p className="text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-            Try your ideas on your {personaCount} AI customers before you spend anything on them.
+            Try your ideas on your {personaCount} AI customers before you spend anything on them.{' '}
+            <Link to="/vera/experiments/sample" className="font-medium text-signal-blue">
+              View a sample experiment
+            </Link>
           </p>
         </div>
 

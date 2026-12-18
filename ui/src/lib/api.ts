@@ -163,6 +163,8 @@ export interface CustomerQuery {
   price?: string[];
   calibration?: 'passed' | 'failed' | 'not_run' | null;
   took_part?: 'any' | 'none' | null;
+  /** Only the members of one audience (a built sample or a saved set). */
+  audience_id?: string;
   sort?: CustomerSort;
   limit?: number;
   offset?: number;
@@ -259,6 +261,10 @@ export interface Audience extends Sample {
   present: number;
   editable: boolean;
   used_by: { id: string; name: string; status: string; snapshot: boolean }[];
+  /** Present members by segment, computed from the rows. */
+  composition?: { segment_id: string | null; name: string; count: number }[];
+  /** How many present members are in the interactive panel. */
+  in_panel?: number;
 }
 
 export interface SavedAudienceBody {
@@ -508,6 +514,8 @@ export interface ExperimentSummary {
   created_at: string;
   updated_at: string;
   problems: string[];
+  // Set on the sample experiment served from a packaged fixture (id "sample").
+  meta?: { sample?: string; brand?: string; note?: string; segment_names?: Record<string, string> };
 }
 
 export interface Experiment extends ExperimentSummary {
@@ -1447,6 +1455,7 @@ export const api = {
     }
     if (query.calibration) params.set('calibration', query.calibration);
     if (query.took_part) params.set('took_part', query.took_part);
+    if (query.audience_id) params.set('audience_id', query.audience_id);
     if (query.sort) params.set('sort', query.sort);
     if (query.limit) params.set('limit', String(query.limit));
     if (query.offset) params.set('offset', String(query.offset));

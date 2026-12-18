@@ -7,8 +7,9 @@ Three questions are answered:
 
 - :func:`segment_profile` turns a segment's members into an aggregate sheet:
   demographics (age, gender, residence, income, education), psychographics
-  (traits, motivations, barriers), buying behaviour (decision style, price
-  sensitivity, time to buy, triggers), media diet and preferences. Each
+  (traits, and motivations and barriers read into behavioural categories),
+  buying behaviour (decision style, price sensitivity, time to buy, purchase
+  triggers as categories), media diet and preferences. Each
   figure says how many people it rests on. The ``composition`` share is the
   share of the synthetic audience, never a claim about the real market.
 - :func:`query_people` filters, searches, sorts and pages the people with
@@ -251,6 +252,134 @@ def _themes(texts: Iterable[str], n: int = TOP_N) -> list[dict[str, Any]]:
     return _top(per_person, n)
 
 
+# Behavioural categories read from what each profile says, in a fixed order.
+# A person can fall into several; one who matches none is counted under
+# nothing rather than invented. The words are deliberately plain so that a
+# category only fires when the profile actually says so.
+Category = tuple[str, tuple[str, ...]]
+MOTIVATION_CATEGORIES: tuple[Category, ...] = (
+    (
+        "Results and quality",
+        ("perform", "works", "result", "effective", "quality", "ingredient", "honest about"),
+    ),
+    (
+        "Belonging and sharing",
+        ("social", "friend", "community", "recommend", "share", "belong", "being the"),
+    ),
+    (
+        "Identity and taste",
+        ("identity", "express", "aesthetic", "style", "taste", "curate", "look", "design"),
+    ),
+    (
+        "Confidence and self-care",
+        ("confiden", "self-care", "ritual", "calm", "feel good", "feel better", "care for"),
+    ),
+    (
+        "Value and control",
+        ("value", "worth", "afford", "budget", "waste", "control", "manipulat", "overpay"),
+    ),
+    (
+        "Being first and in the know",
+        ("trend", "first", "early", "launch", "drop", "hype", "in the know", "cultur", "viral"),
+    ),
+    (
+        "Ease and routine",
+        ("easy", "simple", "quick", "convenien", "routine", "effort", "low-maintenance"),
+    ),
+)
+BARRIER_CATEGORIES: tuple[Category, ...] = (
+    (
+        "Price and value doubts",
+        ("price", "expensive", "overpriced", "cost", "value", "worth", "sale", "budget", "afford"),
+    ),
+    (
+        "Hype and trust",
+        ("hype", "trust", "sceptic", "skeptic", "marketing", "influencer", "claim", "manipulat"),
+    ),
+    (
+        "Skin fit and reactions",
+        ("skin", "reaction", "sensitiv", "breakout", "irritat", "allerg", "greasy", "formula"),
+    ),
+    (
+        "Availability and sell-outs",
+        (
+            "sold out",
+            "sell out",
+            "sells out",
+            "stock",
+            "availab",
+            "waitlist",
+            "restock",
+            "shipping",
+            "deliver",
+        ),
+    ),
+    ("Too much choice", ("overwhelm", "too many", "choice", "dozens", "confus", "noise")),
+    (
+        "Habit and switching",
+        (
+            "already",
+            "switch",
+            "loyal",
+            "current",
+            "routine",
+            "replace",
+            "existing",
+            "what she uses",
+        ),
+    ),
+    ("Time and attention", ("time", "busy", "attention", "scroll", "effort", "forget")),
+)
+TRIGGER_CATEGORIES: tuple[Category, ...] = (
+    (
+        "Reviews and proof",
+        ("review", "proof", "evidence", "test", "before and after", "rating", "result", "critical"),
+    ),
+    (
+        "Friends and creators",
+        (
+            "friend",
+            "creator",
+            "influencer",
+            "recommend",
+            "word of mouth",
+            "roommate",
+            "sister",
+            "coworker",
+            "fans",
+        ),
+    ),
+    ("Launches and drops", ("launch", "drop", "new ", "limited", "trending", "viral", "sell out")),
+    (
+        "Deals and bundles",
+        ("sale", "deal", "discount", "bundle", "offer", "promo", "coupon", "free shipping", "set"),
+    ),
+    (
+        "Running out",
+        ("run out", "running out", "empty", "replenish", "restock", "refill", "finished"),
+    ),
+    ("Gifts and occasions", ("gift", "holiday", "birthday", "occasion", "season", "treat")),
+    (
+        "Seeing it in person",
+        ("store", "in person", "sephora trip", "shelf", "sample", "tester", "swatch", "try it"),
+    ),
+)
+
+
+def categorise(text: str, table: Sequence[Category]) -> list[str]:
+    """The categories a piece of profile text falls into, in the table's order."""
+    lowered = text.lower()
+    return [label for label, words in table if any(w in lowered for w in words)]
+
+
+def _categories(texts: Iterable[str], table: Sequence[Category]) -> list[dict[str, Any]]:
+    """How many people fall into each behavioural category, in the table's order."""
+    counts: Counter[str] = Counter()
+    for text in texts:
+        counts.update(categorise(text, table))
+    return [{"label": label, "count": counts[label]} for label, _ in table if counts[label]]
+
+
 # --------------------------------------------------------------- aggregate
 
 
@@ -359,8 +488,12 @@ def segment_profile(members: Sequence[Persona], *, total: int | None = None) -> 
         },
         "psychographics": {
             "traits": _top(traits, 8),
-            "motivations": _themes(_text(p.get("motivation")) for p in profiles),
-            "barriers": _themes(_text(p.get("barrier")) for p in profiles),
+            "motivations": _categories(
+                (_text(p.get("motivation")) for p in profiles), MOTIVATION_CATEGORIES
+            ),
+            "barriers": _categories(
+                (_text(p.get("barrier")) for p in profiles), BARRIER_CATEGORIES
+            ),
             "goals": _top(_items(p.get("goals") for p in profiles)),
             "pains": _top(_items(p.get("pains") for p in profiles)),
             "beliefs": _top(_items(p.get("beliefs") for p in profiles)),
@@ -373,7 +506,9 @@ def segment_profile(members: Sequence[Persona], *, total: int | None = None) -> 
                 "note": "A reading of each profile's own words about money, not a measured score.",
             },
             "decision_styles": _top(styles),
-            "triggers": _themes(_text(p.get("purchase_trigger")) for p in profiles),
+            "triggers": _categories(
+                (_text(p.get("purchase_trigger")) for p in profiles), TRIGGER_CATEGORIES
+            ),
             "time_to_buy": _themes((_text(p.get("time_to_buy")) for p in profiles), 4),
             "behaviours": _themes(_text(p.get("buying_behavior")) for p in profiles),
         },
@@ -539,6 +674,7 @@ def query_people(
     price: Sequence[str] = (),
     calibration: str | None = None,
     took_part: str | None = None,
+    audience_id: str | None = None,
     sort: str = "name",
     limit: int = 50,
     offset: int = 0,
@@ -547,18 +683,25 @@ def query_people(
 
     ``origins`` match the origin prefix (``prime``, ``sample``, ``study``,
     ``manual``), ``took_part`` is ``any`` or ``none``, ``calibration`` is
-    ``passed``, ``failed`` or ``not_run``. Retired and rejected people are
-    left out unless their status is asked for.
+    ``passed``, ``failed`` or ``not_run``, and ``audience_id`` keeps only the
+    members of one sample or saved set. Retired and rejected people are left
+    out unless their status is asked for.
     """
     segment_names = _segment_names(conn)
     sample_names = _sample_names(conn)
     counts = participation(conn)
     people = PersonaStore(conn).list()
     wanted_status = set(statuses) if statuses else {"active", "draft", "sample"}
+    members: set[str] | None = None
+    if audience_id:
+        sample = next((s for s in SampleStore(conn).list() if s.id == audience_id), None)
+        members = set(sample.persona_ids) if sample else set()
     needle = q.strip().lower()
     rows = []
     for persona in people:
         if persona.status not in wanted_status:
+            continue
+        if members is not None and persona.id not in members:
             continue
         if roles and persona.role not in roles:
             continue

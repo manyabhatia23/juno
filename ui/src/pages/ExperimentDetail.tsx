@@ -1,10 +1,25 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronDown } from 'lucide-react';
+import {
+  BarChart3,
+  Bookmark,
+  ChevronDown,
+  FlaskConical,
+  Heart,
+  Hourglass,
+  MessageCircle,
+  MousePointerClick,
+  Play,
+  Share2,
+  ShoppingBag,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react';
 import {
   Badge,
   Card,
   ErrorState,
+  Explain,
   Eyebrow,
   FilterPill,
   Markdown,
@@ -20,7 +35,6 @@ import {
 } from '../components/ui';
 import { cn } from '../lib/cn';
 import {
-  GLOSSARY,
   chartsFor,
   decisionSummary,
   effectMagnitude,
@@ -40,6 +54,23 @@ import { BarsWithCi, DistributionBars, PairedSlope, ProfitBars, SegmentHeatmap, 
 
 const ALPHAS = [0.01, 0.05, 0.1];
 
+// One icon per question the respondents answer, so a tile reads at a glance.
+const METRIC_ICONS: Record<string, LucideIcon> = {
+  click: MousePointerClick,
+  rating: Sparkles,
+  attention: Hourglass,
+  recall: Bookmark,
+  would_view: Play,
+  view_seconds: Hourglass,
+  like: Heart,
+  comment: MessageCircle,
+  save: Bookmark,
+  share: Share2,
+  interaction: Heart,
+  purchase_intent: ShoppingBag,
+  would_buy: ShoppingBag,
+};
+
 function verdictVariantFor(classification: Classification | null | undefined): BadgeVariant {
   if (!classification) return 'neutral';
   if (classification.statistical && classification.practical !== 'not_meaningful') return 'blue-tint';
@@ -53,27 +84,44 @@ function decisionVariant(status: Analysis['decision']['status']): BadgeVariant {
   return 'neutral';
 }
 
-function Disclosure({ title, children, defaultOpen = false }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
+function Disclosure({ title, children, defaultOpen = false, aside }: { title: string; children: ReactNode; defaultOpen?: boolean; aside?: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <Card radius={22} className="flex flex-col gap-3">
-      <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="text-[16px] font-semibold tracking-[-0.32px] text-ink-black">{title}</span>
-        <ChevronDown size={18} className={cn('text-smoke transition-transform', open && 'rotate-180')} />
-      </button>
+    <div className="flex flex-col gap-3 border-t border-ash-mist pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className="flex items-center gap-2 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <ChevronDown size={16} className={cn('text-smoke transition-transform', open && 'rotate-180')} aria-hidden />
+          <span className="text-[14px] font-semibold tracking-[-0.28px] text-ink-black">{title}</span>
+        </button>
+        {aside}
+      </div>
       {open ? children : null}
-    </Card>
+    </div>
   );
 }
 
-// ------------------------------------------------------------------ cards
+function SectionTitle({ children, topic, extra, aside }: { children: ReactNode; topic?: Parameters<typeof Explain>[0]['topic']; extra?: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-1.5">
+        <PageTitle as="h2" className="text-[22px]">{children}</PageTitle>
+        {topic ? <Explain topic={topic} extra={extra} /> : null}
+      </div>
+      {aside}
+    </div>
+  );
+}
 
-function KpiCard({ metric, control, names, selected, onSelect }: { metric: MetricAnalysis; control: string; names: Record<string, string>; selected: boolean; onSelect: () => void }) {
+// ------------------------------------------------------------------ tiles
+
+function KpiTile({ metric, control, names, selected, onSelect }: { metric: MetricAnalysis; control: string; names: Record<string, string>; selected: boolean; onSelect: () => void }) {
   const binary = metric.type === 'binary';
   const comparison = metric.comparison;
   const top = comparison?.variants.find((v) => v.rank === 1) ?? null;
   const best = comparison?.vs_control.find((p) => p.variant === top?.letter) ?? null;
   const controlRow = comparison?.variants.find((v) => v.letter === control) ?? null;
+  const Icon = METRIC_ICONS[metric.key] ?? BarChart3;
+  const delta = best && best.estimate !== null && best.estimate !== undefined ? best.estimate : null;
   return (
     <Card
       radius={22}
@@ -88,26 +136,33 @@ function KpiCard({ metric, control, names, selected, onSelect }: { metric: Metri
           onSelect();
         }
       }}
-      className={cn('flex flex-col gap-2', selected && 'ring-2 ring-signal-blue shadow-none')}
+      className={cn('flex flex-col gap-2 p-4', selected && 'ring-2 ring-signal-blue shadow-none')}
     >
       <div className="flex items-start justify-between gap-2">
-        <Eyebrow>{metric.label}</Eyebrow>
-        {metric.primary ? <Badge variant="blue-tint">Primary</Badge> : metric.custom ? <Badge variant="neutral">Your KPI</Badge> : null}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <Eyebrow className="truncate">{metric.label}</Eyebrow>
+          {metric.primary ? <Badge variant="blue-tint" className="self-start">Primary</Badge> : metric.custom ? <Badge variant="neutral" className="self-start">Your KPI</Badge> : null}
+        </div>
+        <span className={cn('inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full', selected ? 'bg-signal-blue text-paper-white' : 'bg-ash-mist text-ink-black')}>
+          <Icon size={17} aria-hidden />
+        </span>
       </div>
-      <span className="text-[30px] leading-[1.1] font-semibold tabular-nums tracking-[-0.02em] text-ink-black">
+      <span className="text-[32px] leading-[1.05] font-semibold tabular-nums tracking-[-0.02em] text-ink-black">
         {top ? formatEstimate(top.estimate, binary) : 'n/a'}
       </span>
-      <span className="text-[12px] leading-[1.4] text-graphite">
-        {top ? `${variantLabel(top.letter, names)} highest` : 'No usable answers'}
-        {top && controlRow && top.letter !== control ? ` · ${variantLabel(control, names)} ${formatEstimate(controlRow.estimate, binary)}` : ''}
-      </span>
-      {best ? (
-        <Badge variant={verdictVariantFor(best.classification)} className="self-start">
-          {best.classification.verdict}
-        </Badge>
-      ) : top && top.letter === control && comparison ? (
-        <Badge variant="neutral" className="self-start">Control leads</Badge>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {delta !== null && top && top.letter !== control ? (
+          <Badge variant={verdictVariantFor(best?.classification)} className="tabular-nums">
+            {formatDifference(delta, binary)} vs {variantLabel(control, names)}
+          </Badge>
+        ) : top && top.letter === control && comparison ? (
+          <Badge variant="neutral">Control leads</Badge>
+        ) : null}
+        <span className="text-[12px] leading-[1.4] text-smoke">
+          {top ? `${variantLabel(top.letter, names)} highest` : 'No usable answers'}
+          {top && controlRow && top.letter !== control ? ` · ${variantLabel(control, names)} ${formatEstimate(controlRow.estimate, binary)}` : ''}
+        </span>
+      </div>
     </Card>
   );
 }
@@ -124,10 +179,10 @@ function PairwiseTable({ metric, names }: { metric: MetricAnalysis; names: Recor
         <thead>
           <tr className="text-smoke">
             <th className="py-2 pr-3 font-medium">Comparison</th>
-            <th className="py-2 pr-3 font-medium">Difference</th>
-            <th className="py-2 pr-3 font-medium">95% CI</th>
-            <th className="py-2 pr-3 font-medium">p (adjusted)</th>
-            <th className="py-2 pr-3 font-medium">Effect size</th>
+            <th className="py-2 pr-3 font-medium"><span className="inline-flex items-center gap-1">Difference <Explain topic="delta" /></span></th>
+            <th className="py-2 pr-3 font-medium"><span className="inline-flex items-center gap-1">95% CI <Explain topic="ci" /></span></th>
+            <th className="py-2 pr-3 font-medium"><span className="inline-flex items-center gap-1">p (adjusted) <Explain topic="holm" /></span></th>
+            <th className="py-2 pr-3 font-medium"><span className="inline-flex items-center gap-1">Effect size <Explain topic="effect" /></span></th>
             <th className="py-2 font-medium">Reading</th>
           </tr>
         </thead>
@@ -162,35 +217,35 @@ function Readings({ metric, names }: { metric: MetricAnalysis; names: Record<str
   const pair = comparison?.vs_control.find((p) => p.variant === top?.letter) ?? comparison?.vs_control[0] ?? null;
   const words = readings(pair?.classification);
   const binary = metric.type === 'binary';
+  const tile = (label: string, topic: 'simulated' | 'statistical' | 'practical', value: string, note: string) => (
+    <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
+      <span className="inline-flex items-center gap-1"><Eyebrow>{label}</Eyebrow><Explain topic={topic} /></span>
+      <span className="text-[15px] font-semibold leading-[1.35] text-ink-black">{value}</span>
+      <span className="text-[12px] leading-[1.4] text-smoke">{note}</span>
+    </div>
+  );
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-      <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
-        <Eyebrow>Simulated outcome</Eyebrow>
-        <span className="text-[14px] leading-[1.4] text-ink-black">
-          {top ? `${variantLabel(top.letter, names)} scored ${formatEstimate(top.estimate, binary)}` : 'No usable answers'}
-          {pair && pair.estimate !== null ? `, ${formatDifference(pair.estimate, binary)} against ${variantLabel(pair.control, names)}.` : '.'}
-        </span>
-        <span className="text-[12px] text-smoke">{words.simulated}</span>
-      </div>
-      <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
-        <Eyebrow>Statistical significance</Eyebrow>
-        <span className="text-[14px] leading-[1.4] text-ink-black">{pair ? formatP(pair.adjusted_p) : 'n/a'}</span>
-        <span className="text-[12px] text-smoke">{words.statistical}</span>
-      </div>
-      <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
-        <Eyebrow>Practical significance</Eyebrow>
-        <span className="text-[14px] leading-[1.4] text-ink-black">
-          {comparison?.threshold === null || comparison?.threshold === undefined ? 'No threshold set' : `Threshold ${formatDifference(comparison.threshold, binary)}`}
-        </span>
-        <span className="text-[12px] text-smoke">{words.practical}</span>
-      </div>
+      {tile(
+        'What they said',
+        'simulated',
+        top ? `${variantLabel(top.letter, names)} ${formatEstimate(top.estimate, binary)}${pair && pair.estimate !== null ? `, ${formatDifference(pair.estimate, binary)} against ${variantLabel(pair.control, names)}` : ''}` : 'No usable answers',
+        words.simulated,
+      )}
+      {tile('Could it be chance?', 'statistical', pair ? formatP(pair.adjusted_p) : 'n/a', words.statistical)}
+      {tile(
+        'Does it matter?',
+        'practical',
+        comparison?.threshold === null || comparison?.threshold === undefined ? 'No threshold set' : `Threshold ${formatDifference(comparison.threshold, binary)}`,
+        words.practical,
+      )}
     </div>
   );
 }
 
 // ------------------------------------------------------------- respondents
 
-function Respondents({ analysis, metric, names, picked, onPick }: { analysis: Analysis; metric: MetricAnalysis; names: Record<string, string>; picked: string[]; onPick: (ids: string[]) => void }) {
+function Respondents({ analysis, metric, names, picked, onPick, linkable }: { analysis: Analysis; metric: MetricAnalysis; names: Record<string, string>; picked: string[]; onPick: (ids: string[]) => void; linkable: boolean }) {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const letters = analysis.view.variants;
@@ -212,7 +267,7 @@ function Respondents({ analysis, metric, names, picked, onPick }: { analysis: An
       <div className="flex flex-wrap items-center justify-between gap-3">
         <TextInput className="max-w-[280px]" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a respondent" />
         <span className="text-[12px] text-smoke">
-          {picked.length ? `${picked.length} ticked: the view above is filtered to them.` : 'Tick respondents to filter the whole dashboard to them. Pairing is kept.'}
+          {picked.length ? `${picked.length} ticked: the dashboard is filtered to them.` : 'Tick people to filter the dashboard. Click a name for their reasons.'}
         </span>
       </div>
       <div className="overflow-x-auto">
@@ -239,7 +294,7 @@ function Respondents({ analysis, metric, names, picked, onPick }: { analysis: An
                     <input type="checkbox" checked={picked.includes(row.persona_id)} onChange={() => toggle(row.persona_id)} aria-label={`Filter to ${row.name}`} />
                   </td>
                   <td className="py-2 pr-3">
-                    <button type="button" className="text-left font-medium hover:text-signal-blue" onClick={() => setOpen(expanded ? null : row.persona_id)}>
+                    <button type="button" className="text-left font-medium hover:text-signal-blue" onClick={() => setOpen(expanded ? null : row.persona_id)} aria-expanded={expanded}>
                       {row.name}
                     </button>
                     <span className="block text-[12px] text-smoke">{[row.age ? `${row.age}` : null, row.occupation].filter(Boolean).join(', ')}</span>
@@ -276,9 +331,11 @@ function Respondents({ analysis, metric, names, picked, onPick }: { analysis: An
                           );
                         })}
                       </div>
-                      <Link to={`/personas/${row.persona_id}`} className="mt-2 inline-block text-[12px] text-signal-blue">
-                        Open {row.name}
-                      </Link>
+                      {linkable ? (
+                        <Link to={`/personas/${row.persona_id}`} className="mt-2 inline-block text-[12px] text-signal-blue">
+                          Open {row.name}
+                        </Link>
+                      ) : null}
                     </td>
                   </tr>
                 ) : null,
@@ -293,7 +350,7 @@ function Respondents({ analysis, metric, names, picked, onPick }: { analysis: An
 
 // -------------------------------------------------------------- dashboard
 
-function Dashboard({ experimentId, registered }: { experimentId: string; registered: Analysis }) {
+function Dashboard({ experimentId, registered, sample }: { experimentId: string; registered: Analysis; sample: boolean }) {
   const catalogue = useExperimentCatalogue();
   const [variants, setVariants] = useState<string[]>(registered.plan.variants);
   const [segments, setSegments] = useState<string[]>([]);
@@ -325,6 +382,7 @@ function Dashboard({ experimentId, registered }: { experimentId: string; registe
   const kind = chart && kinds.includes(chart) ? chart : kinds[0];
   const allSegments = registered.metrics[registered.primary].by_segment;
   const objectiveLabel = catalogue.data?.objectives.find((o) => o.key === analysis.objective)?.label ?? analysis.objective;
+  const objectiveCaveat = catalogue.data?.objectives.find((o) => o.key === analysis.objective)?.caveat ?? analysis.objective_caveat ?? null;
 
   function reset() {
     setVariants(registered.plan.variants);
@@ -343,109 +401,131 @@ function Dashboard({ experimentId, registered }: { experimentId: string; registe
 
   const cb = analysis.cost_benefit;
   const assume = cb.traditional.assumptions;
+  const chartTopic: Record<ChartKind, 'chart_bars' | 'chart_paired' | 'chart_distribution' | 'chart_heatmap'> = {
+    bars: 'chart_bars',
+    paired: 'chart_paired',
+    distribution: 'chart_distribution',
+    heatmap: 'chart_heatmap',
+  };
+  const statements = analysis.plan.statements;
 
   return (
-    <div className="flex flex-col gap-6">
-      <ValidityFrame
-        variant="banner"
-        headline="Synthetic experiment, not market evidence"
-        body={analysis.simulation_note}
-        personaCount={analysis.respondents_total}
-        calibrationStatus={analysis.execution?.estimate ? undefined : undefined}
-        validationCount={0}
-      />
+    <div className="flex flex-col gap-5">
+      {sample ? (
+        <ValidityFrame
+          variant="banner"
+          headline="Sample experiment: demonstration data"
+          body="A finished run on Rhode, kept with Juno as a worked example. The thirty respondents and their answers come from a scripted stand-in model, not a live run; the statistics are computed from those stored answers exactly as for your own experiments. Nothing here is saved to your project."
+          personaCount={analysis.respondents_total}
+        />
+      ) : (
+        <ValidityFrame variant="banner" headline="Synthetic experiment, not market evidence" body={analysis.simulation_note} personaCount={analysis.respondents_total} validationCount={0} />
+      )}
 
-      <Card radius={26} className="flex flex-col gap-3">
+      <Card radius={26} className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={decisionVariant(analysis.decision.status)}>
             {analysis.decision.status === 'supported' ? 'Winner supported' : analysis.decision.status === 'partial' ? 'Partly supported' : analysis.decision.status === 'no_difference' ? 'No difference' : 'Inconclusive'}
           </Badge>
-          {analysis.exploratory ? <Badge variant="outline">Exploratory view</Badge> : <Badge variant="neutral">Registered view</Badge>}
+          <span className="inline-flex items-center gap-1">
+            {analysis.exploratory ? <Badge variant="outline">Exploratory view</Badge> : <Badge variant="neutral">Registered view</Badge>}
+            <Explain topic="exploratory" />
+          </span>
           <span className="text-[12px] text-smoke">
             {objectiveLabel} · {analysis.respondents_in_view}{analysis.respondents_in_view !== analysis.respondents_total ? ` of ${analysis.respondents_total}` : ''} respondents · {analysis.plan.design === 'paired' ? 'everyone judged every variant' : 'one variant each'}
           </span>
+          <Explain
+            topic="verdict"
+            className="ml-auto"
+            align="right"
+            extra={
+              <>
+                {statements ? (
+                  <>
+                    <p><span className="font-semibold text-ink-black">Null, as registered: </span>{statements.null}</p>
+                    <p><span className="font-semibold text-ink-black">Alternative: </span>{statements.alternative}</p>
+                  </>
+                ) : null}
+                <p><span className="font-semibold text-ink-black">Ranked by {analysis.ranking.label}: </span>{analysis.ranking.order.map((l) => variantLabel(l, names)).join(' > ') || 'n/a'}</p>
+                {objectiveCaveat ? <p><span className="font-semibold text-ink-black">About this objective: </span>{objectiveCaveat}</p> : null}
+              </>
+            }
+          />
         </div>
-        <p className="text-[18px] font-semibold leading-[1.35] tracking-[-0.36px] text-ink-black">{decisionSummary(analysis.decision, names)}</p>
+        <p className="text-[19px] font-semibold leading-[1.35] tracking-[-0.38px] text-ink-black">{decisionSummary(analysis.decision, names)}</p>
         <p className="text-[14px] leading-[1.5] text-graphite">{analysis.decision.reason}</p>
         {analysis.exploratory ? (
-          <p className="text-[13px] leading-[1.45] text-graphite">
-            <span className="font-semibold text-ink-black">Why exploratory: </span>
-            {analysis.exploratory_reasons.join('; ')}. The registered plan was {analysis.metrics[analysis.plan.primary_metric]?.label ?? analysis.plan.primary_metric} at alpha {analysis.plan.alpha}.
+          <p className="text-[12px] leading-[1.45] text-smoke">
+            Exploratory because {analysis.exploratory_reasons.join('; ')}. The registered plan was {analysis.metrics[analysis.plan.primary_metric]?.label ?? analysis.plan.primary_metric} at alpha {analysis.plan.alpha}.
           </p>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12px] text-smoke">Highest: {highest ? variantLabel(highest, names) : 'none'}</span>
-          <span className="text-[12px] text-smoke">· Winner: {analysis.decision.winner ? variantLabel(analysis.decision.winner, names) : 'none'}</span>
-          <span className="text-[12px] text-smoke">· Ranked by {analysis.ranking.label}: {analysis.ranking.order.map((l) => variantLabel(l, names)).join(' > ') || 'n/a'}</span>
-        </div>
       </Card>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-        {Object.values(analysis.metrics).map((m) => (
-          <KpiCard key={m.key} metric={m} control={control} names={names} selected={m.key === current.key} onSelect={() => setMetric(m.key)} />
-        ))}
-      </div>
-
-      <Card radius={22} className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Eyebrow>Filters</Eyebrow>
-          {!isRegistered ? (
-            <PillButton variant="ghost" onClick={reset} className="px-4 py-1.5 text-[12px]">
-              Back to the registered view
-            </PillButton>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="w-20 text-[12px] text-smoke">Variants</span>
-          {registered.plan.variants.map((l) => (
-            <FilterPill key={l} selected={variants.includes(l)} onClick={() => toggleVariant(l)}>
-              {variantLabel(l, names)}
-            </FilterPill>
+      <div className="flex flex-col gap-2">
+        <span className="inline-flex items-center gap-1 px-1"><Eyebrow>Key results</Eyebrow><Explain topic="kpi" /></span>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
+          {Object.values(analysis.metrics).map((m) => (
+            <KpiTile key={m.key} metric={m} control={control} names={names} selected={m.key === current.key} onSelect={() => setMetric(m.key)} />
           ))}
         </div>
-        {allSegments.length > 1 ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="w-20 text-[12px] text-smoke">Segments</span>
-            {allSegments.map((s) => (
-              <FilterPill key={s.segment_id} selected={segments.includes(s.segment_id)} onClick={() => toggleSegment(s.segment_id)}>
-                {s.segment}
+      </div>
+
+      <Card radius={26} className="flex flex-col gap-4">
+        <SectionTitle
+          topic={chartTopic[kind]}
+          extra={analysis.execution?.vision_note ? <p>{analysis.execution.vision_note}</p> : undefined}
+          aside={
+            <div className="flex flex-wrap gap-2">
+              {kinds.map((k) => (
+                <FilterPill key={k} selected={k === kind} onClick={() => setChart(k)}>
+                  {k === 'bars' ? 'Averages' : k === 'paired' ? 'Per respondent' : k === 'distribution' ? 'Answers' : 'By segment'}
+                </FilterPill>
+              ))}
+            </div>
+          }
+        >
+          {current.label}
+        </SectionTitle>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] bg-ash-mist px-3 py-2">
+          <span className="inline-flex items-center gap-1 text-[12px] text-smoke">Filters <Explain topic="filters" /></span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {registered.plan.variants.map((l) => (
+              <FilterPill key={l} selected={variants.includes(l)} onClick={() => toggleVariant(l)} className="px-3 py-1 text-[12px]">
+                {variantLabel(l, names)}
               </FilterPill>
             ))}
           </div>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="w-20 text-[12px] text-smoke">Alpha</span>
-          <SelectInput className="w-[200px]" value={String(alpha)} onChange={(e) => setAlpha(Number(e.target.value))}>
-            {ALPHAS.map((a) => (
-              <option key={a} value={String(a)}>
-                {a}{a === registered.plan.alpha ? ' (registered)' : ''}
-              </option>
-            ))}
-          </SelectInput>
+          {allSegments.length > 1 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {allSegments.map((s) => (
+                <FilterPill key={s.segment_id} selected={segments.includes(s.segment_id)} onClick={() => toggleSegment(s.segment_id)} className="px-3 py-1 text-[12px]">
+                  {s.segment}
+                </FilterPill>
+              ))}
+            </div>
+          ) : null}
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-smoke">
+            Alpha
+            <SelectInput className="w-[172px] py-1 text-[12px]" value={String(alpha)} onChange={(e) => setAlpha(Number(e.target.value))} aria-label="Alpha">
+              {ALPHAS.map((a) => (
+                <option key={a} value={String(a)}>
+                  {a}{a === registered.plan.alpha ? ' (registered)' : ''}
+                </option>
+              ))}
+            </SelectInput>
+            <Explain topic="alpha" />
+          </label>
           {personas.length ? (
-            <FilterPill selected onClick={() => setPersonas([])}>
+            <FilterPill selected onClick={() => setPersonas([])} className="px-3 py-1 text-[12px]">
               {personas.length} respondent{personas.length === 1 ? '' : 's'} ticked · clear
             </FilterPill>
           ) : null}
           {query.isFetching ? <span className="text-[12px] text-smoke">Recomputing...</span> : null}
-        </div>
-      </Card>
-
-      <Card radius={26} className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <PageTitle as="h2" className="text-[26px]">{current.label}</PageTitle>
-            <span className="text-[13px] text-graphite">
-              {current.type === 'binary' ? 'Share answering yes' : `Mean score${current.scale ? ` on a ${current.scale[0]} to ${current.scale[1]} scale` : ''}`}, with 95% confidence intervals. Blue marks the highest-performing variant.
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {kinds.map((k) => (
-              <FilterPill key={k} selected={k === kind} onClick={() => setChart(k)}>
-                {k === 'bars' ? 'Averages' : k === 'paired' ? 'Per respondent' : k === 'distribution' ? 'Answers' : 'By segment'}
-              </FilterPill>
-            ))}
-          </div>
+          {!isRegistered ? (
+            <button type="button" onClick={reset} className="ml-auto text-[12px] font-medium text-signal-blue">
+              Back to the registered view
+            </button>
+          ) : null}
         </div>
         {kind === 'bars' ? <BarsWithCi metric={current} names={names} highlight={highest} /> : null}
         {kind === 'paired' && variants.length >= 2 ? (
@@ -454,55 +534,68 @@ function Dashboard({ experimentId, registered }: { experimentId: string; registe
         {kind === 'distribution' ? <DistributionBars metric={current} names={names} highlight={highest} /> : null}
         {kind === 'heatmap' ? <SegmentHeatmap metric={current} names={names} onPick={(id) => setSegments([id])} /> : null}
         <Readings metric={current} names={names} />
-        <PairwiseTable metric={current} names={names} />
-        <p className="text-[12px] leading-[1.5] text-smoke">
-          {current.comparison ? `${testName(current.comparison.selection.pairwise)}${current.comparison.selection.correction ? `, ${testName(current.comparison.selection.correction)} across ${current.comparison.pairwise.length} comparisons` : ''}. ` : ''}
-          {analysis.hypothesis_result.statement}
-        </p>
+        <Disclosure
+          title="Pairwise comparisons"
+          aside={
+            <Explain
+              topic="pairwise"
+              align="right"
+              extra={
+                <>
+                  <p><span className="font-semibold text-ink-black">Test used: </span>{current.comparison ? `${testName(current.comparison.selection.pairwise)}${current.comparison.selection.correction ? `, ${testName(current.comparison.selection.correction)} across ${current.comparison.pairwise.length} comparisons` : ''}.` : 'none'}</p>
+                  <p><span className="font-semibold text-ink-black">Why this test: </span>{whyThisTest(current.comparison)}</p>
+                  <p>{analysis.hypothesis_result.statement}</p>
+                </>
+              }
+            />
+          }
+        >
+          <PairwiseTable metric={current} names={names} />
+          <p className="text-[12px] leading-[1.5] text-smoke">
+            {current.comparison ? `${testName(current.comparison.selection.pairwise)}${current.comparison.selection.correction ? `, ${testName(current.comparison.selection.correction)} across ${current.comparison.pairwise.length} comparisons` : ''}. ` : ''}
+            {analysis.hypothesis_result.statement}
+          </p>
+        </Disclosure>
       </Card>
 
       {analysis.profitability ? (
         <Card radius={26} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <PageTitle as="h2" className="text-[26px]">Profitability</PageTitle>
-            <span className="text-[13px] text-graphite">Expected net value per 1,000 exposures from the simulated outcome rates and the values you entered.</span>
-          </div>
+          <SectionTitle topic="profitability">Profitability</SectionTitle>
           <ProfitBars profitability={analysis.profitability} names={names} />
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-[13px] tracking-[-0.26px]">
-              <thead>
-                <tr className="text-smoke">
-                  <th className="py-2 pr-3 font-medium">Rank</th>
-                  <th className="py-2 pr-3 font-medium">Variant</th>
-                  <th className="py-2 pr-3 font-medium">Gross</th>
-                  <th className="py-2 pr-3 font-medium">Cost</th>
-                  <th className="py-2 pr-3 font-medium">Net per 1,000</th>
-                  <th className="py-2 font-medium">95% CI</th>
-                </tr>
-              </thead>
-              <tbody>
-                {analysis.profitability.variants.map((row) => (
-                  <tr key={row.letter} className="border-t border-ash-mist text-ink-black">
-                    <td className="py-2 pr-3 font-semibold">{row.rank ?? '-'}</td>
-                    <td className="py-2 pr-3">{variantLabel(row.letter, names)}</td>
-                    <td className="py-2 pr-3 tabular-nums">{formatMoney(row.gross_per_mille)}</td>
-                    <td className="py-2 pr-3 tabular-nums">{formatMoney(row.cost_per_mille)}</td>
-                    <td className="py-2 pr-3 tabular-nums font-medium">{formatMoney(row.net_per_mille)}</td>
-                    <td className="py-2 tabular-nums">{row.ci ? `${formatMoney(row.ci[0])} to ${formatMoney(row.ci[1])}` : 'n/a'}</td>
+          <Disclosure title="Per-variant arithmetic">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-left text-[13px] tracking-[-0.26px]">
+                <thead>
+                  <tr className="text-smoke">
+                    <th className="py-2 pr-3 font-medium">Rank</th>
+                    <th className="py-2 pr-3 font-medium">Variant</th>
+                    <th className="py-2 pr-3 font-medium">Gross</th>
+                    <th className="py-2 pr-3 font-medium">Cost</th>
+                    <th className="py-2 pr-3 font-medium">Net per 1,000</th>
+                    <th className="py-2 font-medium">95% CI</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-[12px] leading-[1.5] text-smoke">{analysis.profitability.note}</p>
+                </thead>
+                <tbody>
+                  {analysis.profitability.variants.map((row) => (
+                    <tr key={row.letter} className="border-t border-ash-mist text-ink-black">
+                      <td className="py-2 pr-3 font-semibold">{row.rank ?? '-'}</td>
+                      <td className="py-2 pr-3">{variantLabel(row.letter, names)}</td>
+                      <td className="py-2 pr-3 tabular-nums">{formatMoney(row.gross_per_mille)}</td>
+                      <td className="py-2 pr-3 tabular-nums">{formatMoney(row.cost_per_mille)}</td>
+                      <td className="py-2 pr-3 tabular-nums font-medium">{formatMoney(row.net_per_mille)}</td>
+                      <td className="py-2 tabular-nums">{row.ci ? `${formatMoney(row.ci[0])} to ${formatMoney(row.ci[1])}` : 'n/a'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-[12px] leading-[1.5] text-smoke">{analysis.profitability.note}</p>
+          </Disclosure>
         </Card>
       ) : null}
 
       <Card radius={26} className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <PageTitle as="h2" className="text-[26px]">Cost and time against traditional research</PageTitle>
-          <span className="text-[13px] text-graphite">{cb.note}</span>
-        </div>
+        <SectionTitle topic="cost">Cost and time against traditional research</SectionTitle>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
             <Eyebrow>Juno</Eyebrow>
@@ -521,30 +614,30 @@ function Dashboard({ experimentId, registered }: { experimentId: string; registe
             <span className="text-[12px] text-graphite">Agency-run, real respondents, weeks of fieldwork</span>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          {(
-            [
-              ['cost_per_complete_usd', 'Cost per real complete ($)'],
-              ['respondents_per_variant', 'Real respondents per variant'],
-              ['fielding_days', 'Fielding days'],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key} className="flex flex-col gap-1.5">
-              <Eyebrow>{label}</Eyebrow>
-              <TextInput
-                inputMode="decimal"
-                value={String(assumptions[key] ?? assume[key] ?? '')}
-                onChange={(e) => {
-                  const value = Number(e.target.value);
-                  setAssumptions((now) => ({ ...now, [key]: Number.isNaN(value) ? now[key] ?? assume[key] : value }));
-                }}
-              />
-            </label>
-          ))}
-        </div>
-        <details className="text-[12px] text-smoke">
-          <summary className="cursor-pointer">Where the benchmarks come from</summary>
-          <ul className="mt-2 flex flex-col gap-1">
+        <Disclosure title="Assumptions and sources">
+          <p className="text-[13px] leading-[1.5] text-graphite">{cb.note}</p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {(
+              [
+                ['cost_per_complete_usd', 'Cost per real complete ($)'],
+                ['respondents_per_variant', 'Real respondents per variant'],
+                ['fielding_days', 'Fielding days'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex flex-col gap-1.5">
+                <Eyebrow>{label}</Eyebrow>
+                <TextInput
+                  inputMode="decimal"
+                  value={String(assumptions[key] ?? assume[key] ?? '')}
+                  onChange={(e) => {
+                    const value = Number(e.target.value);
+                    setAssumptions((now) => ({ ...now, [key]: Number.isNaN(value) ? now[key] ?? assume[key] : value }));
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          <ul className="flex flex-col gap-1 text-[12px] text-smoke">
             {cb.traditional.sources.map((s) => (
               <li key={`${s.figure}-${s.note}`}>
                 {s.note}{' '}
@@ -557,61 +650,33 @@ function Dashboard({ experimentId, registered }: { experimentId: string; registe
               </li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       </Card>
 
       <Card radius={26} className="flex flex-col gap-3">
-        <PageTitle as="h2" className="text-[26px]">Respondents</PageTitle>
-        {analysis.execution?.audience ? (
-          <p className="text-[13px] leading-[1.45] text-graphite">
-            {analysis.execution.audience.persona_ids.length} people were frozen when this ran
-            {analysis.execution.audience.label ? `, from the audience "${analysis.execution.audience.label}"` : ''}. Later edits to that audience or to their profiles do not change this page.{' '}
-            <Link to="/personas?view=people&took=any" className="font-medium text-signal-blue">Open them in Customers</Link>
-          </p>
-        ) : null}
-        <Respondents analysis={analysis} metric={current} names={names} picked={personas} onPick={setPersonas} />
+        <SectionTitle
+          topic="respondents"
+          extra={
+            analysis.execution?.audience ? (
+              <p>
+                {analysis.execution.audience.persona_ids.length} people were frozen when this ran{analysis.execution.audience.label ? `, from the audience "${analysis.execution.audience.label}"` : ''}. Later edits to that audience or to their profiles do not change this page.
+              </p>
+            ) : undefined
+          }
+          aside={
+            !sample && analysis.execution?.audience ? (
+              <Link to="/personas?view=people&took=any" className="text-[13px] font-medium text-signal-blue">
+                Open them in Customers
+              </Link>
+            ) : null
+          }
+        >
+          Respondents
+        </SectionTitle>
+        <Respondents analysis={analysis} metric={current} names={names} picked={personas} onPick={setPersonas} linkable={!sample} />
       </Card>
 
-      <Disclosure title="Understanding your results">
-        <div className="flex flex-col gap-4 text-[14px] leading-[1.5] text-graphite">
-          {analysis.plan.statements ? (
-            <div className="flex flex-col gap-1">
-              <Eyebrow>The hypotheses, as registered</Eyebrow>
-              <p><span className="font-semibold text-ink-black">Null: </span>{analysis.plan.statements.null}</p>
-              <p><span className="font-semibold text-ink-black">Alternative: </span>{analysis.plan.statements.alternative}</p>
-            </div>
-          ) : null}
-          <div className="flex flex-col gap-1">
-            <Eyebrow>Why this test</Eyebrow>
-            <p>{whyThisTest(current.comparison)}</p>
-            <p>{analysis.hypothesis_result.statement}</p>
-          </div>
-          {analysis.objective_caveat ? (
-            <div className="flex flex-col gap-1">
-              <Eyebrow>About this objective</Eyebrow>
-              <p>{analysis.objective_caveat}</p>
-            </div>
-          ) : null}
-          {analysis.execution?.vision_note ? (
-            <div className="flex flex-col gap-1">
-              <Eyebrow>About the images</Eyebrow>
-              <p>{analysis.execution.vision_note}</p>
-            </div>
-          ) : null}
-          <div className="flex flex-col gap-2">
-            <Eyebrow>Terms</Eyebrow>
-            <dl className="grid grid-cols-1 gap-2 md:grid-cols-2">
-              {GLOSSARY.map((item) => (
-                <div key={item.term} className="rounded-[12px] bg-ash-mist px-3 py-2">
-                  <dt className="text-[13px] font-semibold text-ink-black">{item.term}</dt>
-                  <dd className="text-[13px] leading-[1.45]">{item.meaning}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <p className="text-[12px] text-smoke">{analysis.validation.note}</p>
-        </div>
-      </Disclosure>
+      <p className="px-1 text-[12px] leading-[1.5] text-smoke">{analysis.validation.note}</p>
     </div>
   );
 }
@@ -621,6 +686,7 @@ function Dashboard({ experimentId, registered }: { experimentId: string; registe
 export default function ExperimentDetail() {
   const { id } = useParams<{ id: string }>();
   const experiment = useExperiment(id ?? null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   if (experiment.isLoading) {
     return (
@@ -637,14 +703,22 @@ export default function ExperimentDetail() {
     );
   }
   const data = experiment.data;
+  const sample = Boolean(data.meta?.sample);
   return (
     <PageShell>
-      <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <PageTitle>{data.name || 'Experiment'}</PageTitle>
-              <StatusBadge status={data.status} />
+              {sample ? (
+                <span className="inline-flex items-center gap-1">
+                  <Badge variant="outline" className="gap-1"><FlaskConical size={12} aria-hidden /> Sample · demonstration data</Badge>
+                  <Explain topic="sample_experiment" />
+                </span>
+              ) : (
+                <StatusBadge status={data.status} />
+              )}
             </div>
             <Link to="/vera/experiments" className="text-[13px] text-signal-blue">
               All experiments
@@ -656,10 +730,15 @@ export default function ExperimentDetail() {
                 <PillButton variant="primary">Continue setting up</PillButton>
               </Link>
             ) : null}
-            {data.markdown ? (
+            {data.markdown && !sample ? (
               <a href={exportUrls.experiment(data.id)}>
                 <PillButton variant="ghost">Download the report (Word)</PillButton>
               </a>
+            ) : null}
+            {data.markdown ? (
+              <PillButton variant="ghost" onClick={() => setReportOpen((o) => !o)} aria-expanded={reportOpen}>
+                {reportOpen ? 'Hide the written report' : 'Read the written report'}
+              </PillButton>
             ) : null}
           </div>
         </div>
@@ -675,13 +754,14 @@ export default function ExperimentDetail() {
         {data.status === 'failed' ? (
           <ErrorState message={`The run did not finish: ${data.execution?.error ?? 'unknown error'}. The plan is kept; start a new experiment from it to try again.`} />
         ) : null}
-        {data.status === 'complete' && data.result ? <Dashboard experimentId={data.id} registered={data.result} /> : null}
-        {data.status === 'complete' && !data.result ? <ErrorState message="The run finished but no analysis was stored." /> : null}
-        {data.markdown ? (
-          <Disclosure title="The written report">
+        {reportOpen && data.markdown ? (
+          <Card radius={26} className="flex flex-col gap-3">
+            <SectionTitle topic="report">The written report</SectionTitle>
             <Markdown demoteHeadings>{data.markdown}</Markdown>
-          </Disclosure>
+          </Card>
         ) : null}
+        {data.status === 'complete' && data.result ? <Dashboard experimentId={data.id} registered={data.result} sample={sample} /> : null}
+        {data.status === 'complete' && !data.result ? <ErrorState message="The run finished but no analysis was stored." /> : null}
       </div>
     </PageShell>
   );

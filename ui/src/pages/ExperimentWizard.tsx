@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react';
+import { Eye, Heart, Layers, MousePointerClick, Play, ShoppingBag, Target, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Badge,
   Card,
   ErrorState,
+  Explain,
   Eyebrow,
   FilterPill,
   PageShell,
@@ -41,6 +43,16 @@ import {
 } from '../lib/api';
 
 const STEPS = ['Objective', 'Variants', 'Audience', 'Review and run'] as const;
+const STEP_ICONS: LucideIcon[] = [Target, Layers, Users, Play];
+// One icon per objective, so the choice reads at a glance.
+const OBJECTIVE_ICONS: Record<string, LucideIcon> = {
+  clicks: MousePointerClick,
+  views: Play,
+  impressions: Eye,
+  interactions: Heart,
+  conversions: ShoppingBag,
+  profitability: Wallet,
+};
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const ALPHAS = [0.01, 0.05, 0.1];
 
@@ -156,13 +168,22 @@ function toBody(draft: Draft, existing: Experiment | undefined): ExperimentBody 
   };
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, hint, explain, children }: { label: string; hint?: string; explain?: Parameters<typeof Explain>[0]['topic']; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <Eyebrow>{label}</Eyebrow>
+      <span className="inline-flex items-center gap-1"><Eyebrow>{label}</Eyebrow>{explain ? <Explain topic={explain} /> : null}</span>
       {children}
       {hint ? <span className="text-[12px] leading-[1.4] text-smoke">{hint}</span> : null}
     </label>
+  );
+}
+
+function Heading({ children, explain }: { children: ReactNode; explain?: Parameters<typeof Explain>[0]['topic'] }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Eyebrow>{children}</Eyebrow>
+      {explain ? <Explain topic={explain} /> : null}
+    </span>
   );
 }
 
@@ -171,7 +192,8 @@ function Steps({ current, onPick, reachable }: { current: number; onPick: (step:
     <ol className="flex flex-wrap gap-2" aria-label="Steps">
       {STEPS.map((label, index) => (
         <li key={label}>
-          <FilterPill selected={index === current} disabled={index > reachable} onClick={() => onPick(index)}>
+          <FilterPill selected={index === current} disabled={index > reachable} onClick={() => onPick(index)} className="gap-1.5">
+            {(() => { const Icon = STEP_ICONS[index]; return <Icon size={14} aria-hidden />; })()}
             {index + 1}. {label}
           </FilterPill>
         </li>
@@ -221,28 +243,35 @@ function ObjectiveStep({
         <TextInput value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Spring hook test" />
       </Field>
       <div className="flex flex-col gap-2">
-        <Eyebrow>Objective</Eyebrow>
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-          {catalogue.objectives.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              aria-pressed={o.key === draft.objective}
-              onClick={() => set({ objective: o.key, primary_metric: o.primary })}
-              className={cn(
-                'flex flex-col gap-1 rounded-[14px] px-4 py-3 text-left ring-1 transition-colors',
-                o.key === draft.objective ? 'bg-ink-black text-paper-white ring-ink-black' : 'bg-paper-white text-ink-black ring-ink-black/15 hover:ring-ink-black/40',
-              )}
-            >
-              <span className="text-[15px] font-semibold">{o.label}</span>
-              <span className={cn('text-[13px] leading-[1.4]', o.key === draft.objective ? 'text-paper-white/80' : 'text-graphite')}>{o.description}</span>
-            </button>
-          ))}
+        <Heading explain="objective">Objective</Heading>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+          {catalogue.objectives.map((o) => {
+            const Icon = OBJECTIVE_ICONS[o.key] ?? Target;
+            const on = o.key === draft.objective;
+            return (
+              <button
+                key={o.key}
+                type="button"
+                aria-pressed={on}
+                onClick={() => set({ objective: o.key, primary_metric: o.primary })}
+                className={cn(
+                  'flex flex-col gap-2 rounded-[14px] px-4 py-3 text-left ring-1 transition-colors',
+                  on ? 'bg-ink-black text-paper-white ring-ink-black' : 'bg-paper-white text-ink-black ring-ink-black/15 hover:ring-ink-black/40',
+                )}
+              >
+                <span className={cn('inline-flex h-8 w-8 items-center justify-center rounded-full', on ? 'bg-paper-white/15' : 'bg-ash-mist')}>
+                  <Icon size={16} aria-hidden />
+                </span>
+                <span className="text-[15px] font-semibold">{o.label}</span>
+                <span className={cn('text-[12px] leading-[1.4]', on ? 'text-paper-white/80' : 'text-graphite')}>{o.description}</span>
+              </button>
+            );
+          })}
         </div>
-        {objective.caveat ? <p className="text-[13px] leading-[1.45] text-graphite">{objective.caveat}</p> : null}
+        {objective.caveat ? <p className="text-[12px] leading-[1.45] text-smoke">{objective.caveat}</p> : null}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Field label="Primary metric" hint="The one number the hypothesis is about. Everything else is secondary.">
+        <Field label="Primary metric" explain="primary_metric">
           <SelectInput value={primary?.key ?? ''} onChange={(e) => set({ primary_metric: e.target.value })}>
             {measures.map((m) => (
               <option key={m.key} value={m.key}>
@@ -251,13 +280,13 @@ function ObjectiveStep({
             ))}
           </SelectInput>
         </Field>
-        <Field label="Direction">
+        <Field label="Direction" explain="direction">
           <SelectInput value={draft.direction} onChange={(e) => set({ direction: e.target.value })}>
             <option value="two-sided">Any difference (two-sided)</option>
             <option value="greater">A specific variant does better (one-sided)</option>
           </SelectInput>
         </Field>
-        <Field label="Alpha" hint="The chance of a false finding you will accept. 0.05 is the convention.">
+        <Field label="Alpha" explain="alpha" hint="0.05 is the convention.">
           <SelectInput value={String(draft.alpha)} onChange={(e) => set({ alpha: Number(e.target.value) })}>
             {ALPHAS.map((a) => (
               <option key={a} value={String(a)}>
@@ -268,14 +297,15 @@ function ObjectiveStep({
         </Field>
         <Field
           label="Smallest difference that matters"
-          hint={primary?.type === 'binary' ? 'As a share, e.g. 0.05 for five percentage points. Leave empty to skip the practical test.' : `In ${primary?.label ?? 'metric'} units. Leave empty to skip the practical test.`}
+          explain="threshold"
+          hint={primary?.type === 'binary' ? 'As a share, e.g. 0.05 for five percentage points. Optional.' : `In ${primary?.label ?? 'metric'} units. Optional.`}
         >
           <TextInput inputMode="decimal" value={draft.threshold} onChange={(e) => set({ threshold: e.target.value })} placeholder="optional" />
         </Field>
       </div>
       {binaryMeasures.length ? (
         <div className="flex flex-col gap-2">
-          <Eyebrow>What an outcome is worth (optional, for profitability)</Eyebrow>
+          <Heading explain="values">What an outcome is worth (optional)</Heading>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {binaryMeasures.map((m) => (
               <Field key={m.key} label={m.label}>
@@ -291,7 +321,7 @@ function ObjectiveStep({
         </div>
       ) : null}
       <Card radius={22} glow={false} className="flex flex-col gap-3 bg-ash-mist">
-        <Eyebrow>Add your own KPI</Eyebrow>
+        <Heading explain="custom_kpi">Add your own KPI</Heading>
         {draft.kpis.length ? (
           <ul className="flex flex-wrap gap-2">
             {draft.kpis.map((k) => (
@@ -358,7 +388,7 @@ function VariantsStep({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Eyebrow>Design</Eyebrow>
+        <Heading explain="design">Design</Heading>
         <div className="flex flex-wrap gap-2">
           <FilterPill selected={draft.kind === 'paired'} onClick={() => set({ kind: 'paired' })}>
             Everyone judges every variant
@@ -367,13 +397,12 @@ function VariantsStep({
             Each person judges one variant
           </FilterPill>
         </div>
-        <p className="text-[13px] leading-[1.45] text-graphite">
-          {draft.kind === 'paired'
-            ? 'Each variant is shown in its own session, in a shuffled order, so nothing leaks between them. Paired tests need fewer people to see a difference.'
-            : 'Respondents are split evenly across variants within each segment, like a classic split test. Independent groups need a bigger sample.'}
+        <p className="text-[12px] leading-[1.45] text-smoke">
+          {draft.kind === 'paired' ? 'Own session per variant, shuffled order, fewer people needed.' : 'Even split across variants, like a classic split test, bigger sample needed.'}
         </p>
       </div>
       <div className="flex flex-col gap-4">
+        <Heading explain="variants">Variants</Heading>
         {draft.variants.map((variant, index) => {
           const letter = LETTERS[index];
           const stored = experiment?.design.variants[index]?.image;
@@ -395,12 +424,12 @@ function VariantsStep({
                   <TextInput inputMode="decimal" value={variant.cost_per_mille} onChange={(e) => patchVariant(index, { cost_per_mille: e.target.value })} placeholder="$" />
                 </Field>
               </div>
-              <Field label="Copy" hint="The caption, headline or script exactly as a customer would read it.">
+              <Field label="Copy" hint="Exactly as a customer would read it.">
                 <TextArea rows={3} value={variant.text} onChange={(e) => patchVariant(index, { text: e.target.value })} />
               </Field>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-[160px_1fr]">
                 <div className="flex flex-col gap-2">
-                  <Eyebrow>Image</Eyebrow>
+                  <Heading explain="images">Image</Heading>
                   {stored && experiment ? (
                     <img
                       src={`${variantImageUrl(experiment.id, letter)}?v=${encodeURIComponent(experiment.updated_at)}`}
@@ -415,7 +444,7 @@ function VariantsStep({
                     <span className={cn('cursor-pointer', !experiment && 'cursor-not-allowed opacity-50')}>{experiment ? (stored ? 'Replace image' : 'Upload image') : 'Save the objective first to add images'}</span>
                   </label>
                 </div>
-                <Field label="Describe the image" hint="Used when the model backend cannot see pictures; the report says which happened.">
+                <Field label="Describe the image">
                   <TextArea rows={3} value={variant.image_description} onChange={(e) => patchVariant(index, { image_description: e.target.value })} placeholder="A woman on a beach holding the bottle, warm light" />
                 </Field>
               </div>
@@ -432,7 +461,7 @@ function VariantsStep({
         ) : null}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Field label="Repeats per respondent" hint="Asking the same person twice averages out noise but costs more. One is usual.">
+        <Field label="Repeats per respondent" explain="repeats">
           <SelectInput value={String(draft.repeats)} onChange={(e) => set({ repeats: Number(e.target.value) })}>
             {Array.from({ length: catalogue.max_repeats }, (_, i) => i + 1).map((n) => (
               <option key={n} value={String(n)}>
@@ -441,7 +470,7 @@ function VariantsStep({
             ))}
           </SelectInput>
         </Field>
-        <Field label="Seed" hint="Fixes the shuffle and assignment so the run can be reproduced.">
+        <Field label="Seed" explain="seed">
           <TextInput inputMode="numeric" value={String(draft.seed)} onChange={(e) => set({ seed: Number(e.target.value) || 0 })} />
         </Field>
       </div>
@@ -494,7 +523,7 @@ function AudienceStep({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Eyebrow>Who answers</Eyebrow>
+        <Heading explain="audience">Who answers</Heading>
         <div className="flex flex-wrap gap-2">
           <FilterPill selected={building} onClick={() => set({ source: 'sample', pick: 'build', sample_id: chosenSaved ? null : draft.sample_id })}>
             Build a synthetic sample
@@ -506,12 +535,12 @@ function AudienceStep({
             Use the active personas
           </FilterPill>
         </div>
-        <p className="text-[13px] leading-[1.45] text-graphite">
+        <p className="text-[12px] leading-[1.45] text-smoke">
           {building
-            ? `At least ${catalogue.min_respondents} distinct respondents built from the research, spread across the segments. They stay out of the square unless you add them to the panel from Customers.`
+            ? `At least ${catalogue.min_respondents} respondents built from the research, spread across the segments.`
             : picking
-              ? `A set you assembled in Customers. It stays editable; this experiment freezes its own copy of who took part when it runs.`
-              : `The personas already in the Agora. Fine for a quick read if there are at least ${catalogue.min_respondents} of them.`}
+              ? 'A set assembled in Customers. The run freezes its own copy of who took part.'
+              : `The personas already in the Agora, if there are at least ${catalogue.min_respondents}.`}
         </p>
       </div>
       {picking ? (
@@ -557,7 +586,7 @@ function AudienceStep({
         <>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <Eyebrow>Respondents</Eyebrow>
+              <Heading explain="sample_size">Respondents</Heading>
               <div className="flex flex-wrap items-center gap-2">
                 {catalogue.sample_presets.map((n) => (
                   <FilterPill key={n} selected={!custom && draft.size === n} onClick={() => { setCustom(false); set({ size: n }); }}>
@@ -573,7 +602,7 @@ function AudienceStep({
               </div>
             </div>
             <div className="flex flex-col gap-2">
-              <Eyebrow>Calibration</Eyebrow>
+              <Heading explain="calibration">Calibration</Heading>
               <div className="flex flex-wrap gap-2">
                 {catalogue.calibration_modes.map((mode) => (
                   <FilterPill key={mode} selected={draft.calibration === mode} onClick={() => set({ calibration: mode })}>
@@ -581,16 +610,14 @@ function AudienceStep({
                   </FilterPill>
                 ))}
               </div>
-              <span className="text-[12px] leading-[1.4] text-smoke">
-                Light runs one sycophancy check per respondent; full runs the eight-call gate. Both cost credits.
-              </span>
+              <span className="text-[12px] leading-[1.4] text-smoke">Light and full cost credits.</span>
             </div>
           </div>
-          <Field label="Angle (optional)" hint="A situation or theme to build the people around, e.g. gifting season.">
+          <Field label="Angle (optional)" explain="angle" hint="e.g. gifting season">
             <TextInput value={draft.angle} onChange={(e) => set({ angle: e.target.value })} />
           </Field>
           <div className="flex flex-col gap-2">
-            <Eyebrow>People already in the project</Eyebrow>
+            <Heading explain="reuse">People already in the project</Heading>
             <div className="flex flex-wrap gap-2">
               {(['none', 'prefer', 'only'] as ReuseMode[]).map((mode) => (
                 <FilterPill key={mode} selected={draft.reuse === mode} onClick={() => set({ reuse: mode })}>
@@ -600,7 +627,7 @@ function AudienceStep({
             </div>
             <span className="text-[12px] leading-[1.4] text-smoke">
               {draft.reuse === 'none'
-                ? 'A new set of people, checked against everyone already here so nobody is written twice.'
+                ? 'A new set of people, checked against everyone already here.'
                 : reuseInfo
                   ? `${reuseInfo.compatible ?? reuseInfo.reused} compatible ${reuseInfo.compatible === 1 ? 'person' : 'people'} match this brief and calibration. ${reuseInfo.reused} would be reused${draft.reuse === 'prefer' ? ` and ${reuseInfo.to_generate} built new` : reuseInfo.reused < draft.size ? `, which is fewer than the ${draft.size} asked for` : ''}.`
                   : 'Counting compatible people...'}
@@ -654,7 +681,7 @@ function ReviewStep({ experiment, onRun, running, error }: { experiment: Experim
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card radius={22} className="flex flex-col gap-1">
-          <Eyebrow>Sessions</Eyebrow>
+          <Heading explain="sessions">Sessions</Heading>
           <span className="text-[30px] font-semibold tabular-nums text-ink-black">{data?.calls ?? '…'}</span>
           <span className="text-[12px] text-smoke">{data?.respondents ?? '…'} respondents × {experiment.design.variants.length} variants{experiment.design.repeats > 1 ? ` × ${experiment.design.repeats} repeats` : ''}</span>
         </Card>
@@ -664,7 +691,7 @@ function ReviewStep({ experiment, onRun, running, error }: { experiment: Experim
           <span className="text-[12px] text-smoke">{data ? `List prices as of ${data.as_of}` : ''}</span>
         </Card>
         <Card radius={22} className="flex flex-col gap-1">
-          <Eyebrow>Images</Eyebrow>
+          <Heading explain="images">Images</Heading>
           <span className="text-[18px] font-semibold text-ink-black">{data ? (data.has_images ? (data.vision ? 'Shown to the model' : 'Described in text') : 'None attached') : '…'}</span>
           <span className="text-[12px] text-smoke">{data?.has_images && !data.vision ? 'This backend cannot see pictures; the report will say so.' : ''}</span>
         </Card>
@@ -679,8 +706,8 @@ function ReviewStep({ experiment, onRun, running, error }: { experiment: Experim
           </ul>
         </Card>
       ) : null}
-      <p className="text-[13px] leading-[1.5] text-graphite">
-        Once it runs, the objective, hypothesis, variants and audience are frozen. Every filter you apply afterwards is computed from the stored answers and labelled exploratory.
+      <p className="inline-flex flex-wrap items-center gap-1 text-[13px] leading-[1.5] text-graphite">
+        Once it runs, the plan is frozen and every later filter is labelled exploratory. <Explain topic="frozen" />
       </p>
       {error ? <ErrorState className="py-0" message={error} /> : null}
       <div className="flex items-center justify-end gap-3">

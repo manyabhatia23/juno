@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Phone, X } from 'lucide-react';
+import { Briefcase, CalendarDays, Camera, ChevronDown, Coins, Compass, Frown, GraduationCap, Heart, Mail, MapPin, MessageSquare, Mic, Music, Newspaper, Phone, PieChart, Play, ShieldAlert, ShieldCheck, Sparkles, Tag, Target, ThumbsDown, ThumbsUp, Users, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
 import {
   Badge,
   Card,
   EmptyState,
   ErrorState,
   Eyebrow,
+  Explain,
+  FilterMenu,
   FilterPill,
   PageShell,
   PageTitle,
@@ -38,6 +40,7 @@ import {
   useUpdateAudience,
 } from '../lib/queries';
 import { api } from '../lib/api';
+import type { Topic } from '../lib/explanations';
 import { AgoraDesk } from '../world/AgoraDesk';
 import { AgoraSquare } from '../world/AgoraSquare';
 import { PersonaFacts } from '../world/PersonaFacts';
@@ -125,42 +128,159 @@ function roleBadge(row: { role: string; status: string }): ReactNode {
   return <StatusBadge status={row.status as never} />;
 }
 
-// --------------------------------------------------------------------- bars
+// -------------------------------------------------------------------- chips
 
-// A ranked list with a quiet proportional bar. Ink only, with the single blue
-// accent reserved for the one row the reader picked, so the chart never
-// invents a second colour.
-function Bars({ items, total, empty = 'Nothing recorded yet.' }: { items: Counted[]; total: number; empty?: string }) {
+// Counts as "2 · 50%" for small groups, where the count matters more than
+// the share, and as a bare share once the group is large enough to read.
+function countLabel(count: number, total: number): string {
+  if (total <= 0) return String(count);
+  const pct = `${Math.round((count / total) * 100)}%`;
+  return total <= 30 ? `${count} · ${pct}` : pct;
+}
+
+// A cloud of chips instead of a ranked list: every label is a pill, the ones
+// most of the group share are solid ink, the rest outlined, and the count sits
+// in the chip. Ink only, so the sheet never invents a second colour.
+function Cloud({ items, total, empty = 'Nothing recorded yet.', icon }: { items: Counted[]; total: number; empty?: string; icon?: (label: string) => LucideIcon | null }) {
   if (!items.length) return <span className="text-[13px] text-smoke">{empty}</span>;
-  const max = Math.max(...items.map((i) => i.count), 1);
   return (
-    <ul className="flex flex-col gap-1.5">
-      {items.map((item) => (
-        <li key={item.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5">
-          <span className="truncate text-[13px] leading-[1.3] text-ink-black" title={item.label}>
-            {item.label.charAt(0).toUpperCase() + item.label.slice(1)}
-          </span>
-          <span className="text-[12px] tabular-nums text-smoke">
-            {item.count}
-            {total > 0 ? ` · ${Math.round((item.count / total) * 100)}%` : ''}
-          </span>
-          <span className="col-span-2 h-1 w-full rounded-full bg-ash-mist">
-            <span className="block h-1 rounded-full bg-ink-black" style={{ width: `${(item.count / max) * 100}%` }} />
-          </span>
-        </li>
-      ))}
+    <ul className="flex flex-wrap gap-1.5">
+      {items.map((item) => {
+        const share = total > 0 ? item.count / total : 0;
+        const strong = share >= 0.5;
+        const Icon = icon?.(item.label) ?? null;
+        return (
+          <li
+            key={item.label}
+            title={`${item.count} of ${total}`}
+            className={cn(
+              'inline-flex max-w-full items-center gap-1.5 rounded-[50px] px-3 py-1.5 text-[13px] leading-none tracking-[-0.01em]',
+              strong ? 'bg-ink-black text-paper-white' : 'bg-paper-white text-ink-black shadow-hairline',
+            )}
+          >
+            {Icon ? <Icon size={13} aria-hidden className="shrink-0 opacity-80" /> : null}
+            <span className="truncate">{item.label.charAt(0).toUpperCase() + item.label.slice(1)}</span>
+            {total > 1 ? <span className={cn('tabular-nums text-[11px]', strong ? 'text-paper-white/70' : 'text-smoke')}>{countLabel(item.count, total)}</span> : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+// One stacked bar for a split such as age bands or gender: segments in ink
+// tints, labels underneath, so a split reads in one glance instead of a list.
+const TINTS = ['bg-ink-black', 'bg-ink-black/70', 'bg-ink-black/45', 'bg-ink-black/25', 'bg-ink-black/15'];
+function Split({ items, total, empty = 'Not stated.' }: { items: Counted[]; total: number; empty?: string }) {
+  if (!items.length || total === 0) return <span className="text-[13px] text-smoke">{empty}</span>;
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-0.5">
-        <Eyebrow>{title}</Eyebrow>
-        {hint ? <span className="text-[12px] leading-[1.4] text-smoke">{hint}</span> : null}
+      <div className="flex h-2.5 w-full gap-px overflow-hidden rounded-full bg-ash-mist">
+        {items.map((item, i) => (
+          <span key={item.label} className={cn('block h-full', TINTS[i % TINTS.length])} style={{ width: `${(item.count / total) * 100}%` }} title={`${item.label}: ${item.count}`} />
+        ))}
+      </div>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1">
+        {items.map((item, i) => (
+          <li key={item.label} className="inline-flex items-center gap-1.5 text-[13px] text-ink-black">
+            <span className={cn('inline-block h-2 w-2 rounded-full', TINTS[i % TINTS.length])} aria-hidden />
+            {item.label.charAt(0).toUpperCase() + item.label.slice(1)}
+            <span className="tabular-nums text-[12px] text-smoke">{countLabel(item.count, total)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Price sensitivity as a three-stop scale with the group's weight on each stop.
+function Scale({ high, medium, low, total }: { high: number; medium: number; low: number; total: number }) {
+  const stops = [
+    { label: 'Hunts deals', count: high },
+    { label: 'In between', count: medium },
+    { label: 'Pays for premium', count: low },
+  ];
+  if (total === 0) return <span className="text-[13px] text-smoke">Not stated.</span>;
+  return (
+    <div className="grid grid-cols-3 gap-1.5">
+      {stops.map((stop) => {
+        const share = stop.count / total;
+        return (
+          <div key={stop.label} className={cn('flex flex-col items-center gap-1 rounded-[12px] px-2 py-2 text-center', share >= 0.5 ? 'bg-ink-black text-paper-white' : share > 0 ? 'bg-paper-white text-ink-black shadow-hairline' : 'bg-paper-white/60 text-smoke')}>
+            <span className="text-[18px] font-semibold tabular-nums leading-none">{Math.round(share * 100)}%</span>
+            <span className="text-[11px] leading-[1.2]">{stop.label}</span>
+            <span className={cn('text-[10px] tabular-nums leading-none', share >= 0.5 ? 'text-paper-white/70' : 'text-smoke')}>{stop.count} of {total}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function IconSection({ icon: Icon, title, hint, explain, children, className }: { icon: LucideIcon; title: string; hint?: string; explain?: Topic; children: ReactNode; className?: string }) {
+  return (
+    <div className={cn('flex flex-col gap-2.5 rounded-[16px] bg-ash-mist p-4', className)}>
+      <div className="flex items-center gap-2">
+        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-paper-white text-ink-black shadow-hairline">
+          <Icon size={14} aria-hidden />
+        </span>
+        <div className="flex min-w-0 flex-col">
+          <span className="inline-flex items-center gap-1"><Eyebrow>{title}</Eyebrow>{explain ? <Explain topic={explain} /> : null}</span>
+          {hint ? <span className="text-[11px] leading-[1.3] text-smoke">{hint}</span> : null}
+        </div>
       </div>
       {children}
+    </div>
+  );
+}
+
+function Stat({ icon: Icon, label, value, note, explain }: { icon: LucideIcon; label: string; value: ReactNode; note?: string; explain?: Topic }) {
+  return (
+    <div className="flex items-start justify-between gap-2 rounded-[16px] bg-ash-mist px-4 py-3">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="inline-flex items-center gap-1"><Eyebrow>{label}</Eyebrow>{explain ? <Explain topic={explain} /> : null}</span>
+        <span className="text-[22px] font-semibold tabular-nums leading-[1.1] text-ink-black sm:text-[24px]">{value}</span>
+        {note ? <span className="text-[11px] leading-[1.3] text-smoke">{note}</span> : null}
+      </div>
+      <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper-white text-ink-black shadow-hairline sm:inline-flex">
+        <Icon size={15} aria-hidden />
+      </span>
+    </div>
+  );
+}
+
+// Which icon a media channel gets, from the words people used for it.
+function channelIcon(label: string): LucideIcon {
+  const l = label.toLowerCase();
+  if (/reddit|forum|thread/.test(l)) return MessageSquare;
+  if (/youtube|video|review/.test(l)) return Play;
+  if (/instagram|pinterest|photo/.test(l)) return Camera;
+  if (/tiktok|spotify|music/.test(l)) return Music;
+  if (/substack|newsletter|email/.test(l)) return Mail;
+  if (/podcast|radio/.test(l)) return Mic;
+  return Newspaper;
+}
+
+// The faces of the people in a group, so a segment or an audience is people,
+// not a list. Up to ten portraits, then "and N more".
+function Faces({ query, size, portrait = 40 }: { query: CustomerQuery; size: number; portrait?: number }) {
+  const members = useCustomers({ ...query, limit: 10, sort: 'name' });
+  const rows = members.data?.items ?? [];
+  if (!rows.length) return null;
+  const more = size - rows.length;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex -space-x-2.5">
+        {rows.map((row) => (
+          <span key={row.id} title={`${row.name}${row.age ? `, ${row.age}` : ''}${row.occupation ? `, ${row.occupation}` : ''}`} className="inline-flex rounded-full ring-2 ring-paper-white">
+            <PersonaPortrait persona={row} size={portrait} />
+          </span>
+        ))}
+      </div>
+      <span className="text-[12px] leading-[1.3] text-smoke">
+        {rows.slice(0, 3).map((r) => r.name.split(' ')[0]).join(', ')}
+        {rows.length + Math.max(more, 0) > 3 ? ` and ${rows.length - 3 + Math.max(more, 0)} more` : ''}
+      </span>
     </div>
   );
 }
@@ -210,24 +330,21 @@ function ArchetypeCard({ archetype, total, selected, onSelect }: { archetype: Ar
   );
 }
 
-function ArchetypeSheet({ archetype, onSeePeople, onSaveAudience, saving }: { archetype: Archetype; onSeePeople: () => void; onSaveAudience: () => void; saving: boolean }) {
+function ArchetypeSheet({ archetype, total, onSeePeople, onSaveAudience, saving }: { archetype: Archetype; total: number; onSeePeople: () => void; onSaveAudience: () => void; saving: boolean }) {
   const p = archetype.profile;
   const n = p.size;
-  const sensitivity: Counted[] = [
-    { label: 'High: hunts deals, waits for sales', count: p.buying.price_sensitivity.high },
-    { label: 'Medium', count: p.buying.price_sensitivity.medium },
-    { label: 'Low: buys on impulse or for the premium', count: p.buying.price_sensitivity.low },
-  ].filter((i) => i.count > 0);
-  const calibration: Counted[] = Object.entries(p.calibration).map(([label, count]) => ({ label, count: count ?? 0 }));
+  const share = total > 0 ? n / total : 0;
+  const calibration: Counted[] = Object.entries(p.calibration)
+    .map(([label, count]) => ({ label, count: count ?? 0 }))
+    .filter((i) => i.count > 0);
+  const priceTotal = p.buying.price_sensitivity.high + p.buying.price_sensitivity.medium + p.buying.price_sensitivity.low;
   return (
-    <Card radius={26} className="flex flex-col gap-6">
+    <Card radius={26} className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-2">
           <PageTitle as="h2" className="text-[26px]">{archetype.name}</PageTitle>
-          {archetype.jtbd ? <span className="text-[14px] leading-[1.45] text-graphite">Job to be done: {archetype.jtbd}</span> : null}
-          {archetype.share !== null ? (
-            <span className="text-[12px] leading-[1.4] text-smoke">{archetype.share_note}</span>
-          ) : null}
+          {archetype.jtbd ? <span className="max-w-[720px] text-[14px] leading-[1.45] text-graphite">{archetype.jtbd}</span> : null}
+          {n > 0 ? <Faces query={{ segment_id: [archetype.id] }} size={n} /> : null}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <PillButton variant="ghost" onClick={onSeePeople}>See these people</PillButton>
@@ -240,31 +357,34 @@ function ArchetypeSheet({ archetype, onSeePeople, onSaveAudience, saving }: { ar
         <span className="text-[14px] text-smoke">No synthetic people belong to this segment yet.</span>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="flex flex-col gap-1"><Eyebrow>People</Eyebrow><span className="text-[26px] font-semibold tabular-nums text-ink-black">{n}</span></div>
-            <div className="flex flex-col gap-1"><Eyebrow>Median age</Eyebrow><span className="text-[26px] font-semibold tabular-nums text-ink-black">{p.demographics.age.median ?? 'n/a'}</span><span className="text-[12px] text-smoke">{p.demographics.age.n} of {n} state an age</span></div>
-            <div className="flex flex-col gap-1"><Eyebrow>Median income</Eyebrow><span className="text-[26px] font-semibold tabular-nums text-ink-black">{formatMoney(p.demographics.income.median)}</span><span className="text-[12px] text-smoke">{p.demographics.income.n} of {n} state one</span></div>
-            <div className="flex flex-col gap-1"><Eyebrow>Calibration</Eyebrow><span className="text-[26px] font-semibold tabular-nums text-ink-black">{p.calibration.passed ?? 0}</span><span className="text-[12px] text-smoke">passed a gate</span></div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+            <Stat icon={Users} label="People" value={n} note={`${archetype.in_panel} in the panel · ${archetype.respondents} respondents`} explain="synthetic_people" />
+            <Stat icon={PieChart} label="Of the audience" value={`${Math.round(share * 100)}%`} note={archetype.share !== null ? `research expected about ${Math.round(archetype.share * 100)}%` : 'synthetic, not market share'} explain="audience_share" />
+            <Stat icon={CalendarDays} label="Median age" value={p.demographics.age.median ?? 'n/a'} note={p.demographics.age.min !== null && p.demographics.age.max !== null ? `${p.demographics.age.min} to ${p.demographics.age.max} · ${p.demographics.age.n} of ${n} state one` : undefined} />
+            <Stat icon={Wallet} label="Median income" value={formatMoney(p.demographics.income.median)} note={`${p.demographics.income.n} of ${n} state one`} />
+            <Stat icon={ShieldCheck} label="Calibrated" value={p.calibration.passed ?? 0} note={calibration.length ? calibration.map((c) => `${c.count} ${c.label}`).join(' · ') : 'no gate run'} explain="calibration_gate" />
           </div>
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            <Section title="Age bands"><Bars items={p.demographics.age.bands} total={p.demographics.age.n} /></Section>
-            <Section title="Gender"><Bars items={p.demographics.gender} total={n} /></Section>
-            <Section title="Where they live" hint="The broadest place each profile names."><Bars items={p.demographics.regions} total={n} /></Section>
-            <Section title="Education"><Bars items={p.demographics.education} total={n} /></Section>
-            <Section title="Occupations"><Bars items={p.demographics.occupations} total={n} /></Section>
-            <Section title="Traits"><Bars items={p.psychographics.traits} total={n} /></Section>
-            <Section title="Motivations" hint="Words most people use when they say what drives them."><Bars items={p.psychographics.motivations} total={n} /></Section>
-            <Section title="Barriers" hint="Words most people use when they say what holds them back."><Bars items={p.psychographics.barriers} total={n} /></Section>
-            <Section title="Price sensitivity" hint={p.buying.price_sensitivity.note}><Bars items={sensitivity} total={n} /></Section>
-            <Section title="How they decide"><Bars items={p.buying.decision_styles} total={n} /></Section>
-            <Section title="What triggers a purchase"><Bars items={p.buying.triggers} total={n} /></Section>
-            <Section title="Media diet"><Bars items={p.media.channels} total={n} /></Section>
-            <Section title="Brands they already like"><Bars items={p.media.favorite_brands} total={n} /></Section>
-            <Section title="Likes"><Bars items={p.preferences.likes} total={n} /></Section>
-            <Section title="Dislikes"><Bars items={p.preferences.dislikes} total={n} /></Section>
-            <Section title="Goals"><Bars items={p.psychographics.goals} total={n} /></Section>
-            <Section title="Pains"><Bars items={p.psychographics.pains} total={n} /></Section>
-            <Section title="Calibration"><Bars items={calibration} total={n} /></Section>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            <IconSection icon={CalendarDays} title="Age"><Split items={p.demographics.age.bands} total={p.demographics.age.n} /></IconSection>
+            <IconSection icon={Users} title="Gender"><Split items={p.demographics.gender} total={n} /></IconSection>
+            <IconSection icon={MapPin} title="Where they live"><Cloud items={p.demographics.regions} total={n} /></IconSection>
+            <IconSection icon={GraduationCap} title="Education"><Cloud items={p.demographics.education} total={n} /></IconSection>
+            <IconSection icon={Briefcase} title="Occupations" className="lg:col-span-2"><Cloud items={p.demographics.occupations} total={n} /></IconSection>
+            <IconSection icon={Sparkles} title="Traits" className="md:col-span-2 lg:col-span-3"><Cloud items={p.psychographics.traits} total={n} /></IconSection>
+            <IconSection icon={Heart} title="What drives them" explain="behaviour_categories"><Cloud items={p.psychographics.motivations} total={n} /></IconSection>
+            <IconSection icon={ShieldAlert} title="What holds them back" explain="behaviour_categories"><Cloud items={p.psychographics.barriers} total={n} /></IconSection>
+            <IconSection icon={Zap} title="What triggers a purchase" explain="behaviour_categories"><Cloud items={p.buying.triggers} total={n} /></IconSection>
+            <IconSection icon={Coins} title="Price sensitivity" explain="price_sensitivity">
+              <Scale high={p.buying.price_sensitivity.high} medium={p.buying.price_sensitivity.medium} low={p.buying.price_sensitivity.low} total={priceTotal} />
+            </IconSection>
+            <IconSection icon={Compass} title="How they decide" className="lg:col-span-2"><Cloud items={p.buying.decision_styles} total={n} /></IconSection>
+            <IconSection icon={Play} title="Media diet" className="md:col-span-2 lg:col-span-3"><Cloud items={p.media.channels} total={n} icon={channelIcon} /></IconSection>
+            <IconSection icon={Tag} title="Brands they already like"><Cloud items={p.media.favorite_brands} total={n} /></IconSection>
+            <IconSection icon={ThumbsUp} title="Likes"><Cloud items={p.preferences.likes} total={n} /></IconSection>
+            <IconSection icon={ThumbsDown} title="Dislikes"><Cloud items={p.preferences.dislikes} total={n} /></IconSection>
+            <IconSection icon={Target} title="Goals" className="lg:col-span-2"><Cloud items={p.psychographics.goals} total={n} /></IconSection>
+            <IconSection icon={Frown} title="Pains"><Cloud items={p.psychographics.pains} total={n} /></IconSection>
           </div>
         </>
       )}
@@ -315,9 +435,10 @@ function ArchetypesView({ onSeePeople }: { onSeePeople: (segmentId: string) => v
   }
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-[13px] leading-[1.45] text-graphite">
-        Each archetype is a segment from the research, described by the synthetic people built into it. Shares are of the synthetic audience Juno built, not of the real market.
-      </p>
+      <span className="inline-flex items-center gap-1 px-1">
+        <Eyebrow>Segments from the research, as the synthetic people fill them</Eyebrow>
+        <Explain topic="archetypes" />
+      </span>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {archetypes.data.map((a) => (
           <ArchetypeCard key={a.id} archetype={a} total={total} selected={a.id === selectedId} onSelect={() => select(a.id)} />
@@ -325,7 +446,7 @@ function ArchetypesView({ onSeePeople }: { onSeePeople: (segmentId: string) => v
       </div>
       {saved ? <span className="text-[13px] text-graphite">{saved}</span> : null}
       {selected ? (
-        <ArchetypeSheet archetype={selected} onSeePeople={() => onSeePeople(selected.id)} onSaveAudience={() => void saveAudience(selected)} saving={saving} />
+        <ArchetypeSheet archetype={selected} total={total} onSeePeople={() => onSeePeople(selected.id)} onSaveAudience={() => void saveAudience(selected)} saving={saving} />
       ) : null}
     </div>
   );
@@ -337,6 +458,7 @@ function ArchetypesView({ onSeePeople }: { onSeePeople: (segmentId: string) => v
 // "Interview" link and a call button. Respondents who are not in the panel
 // open the same quick look, where "Add to interactive panel" lives. Rejected
 // people get no affordance at all, so the gate story is never contradicted.
+// The card is a face, a name and a line; everything else is in the drawer.
 function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) {
   const navigate = useNavigate();
   const meta = metaLine(row);
@@ -344,32 +466,28 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
   // Only people in the interactive panel (active) or still in draft can be
   // interviewed; respondents wait until they are added to the panel.
   const interactive = row.status === 'active' || row.status === 'draft';
-  const profile = usePersona(row.id).data?.profile;
   const took = row.participation_total;
 
   const body = (
-    <>
-      <div className="flex items-start justify-between gap-3">
-        <PersonaPortrait persona={{ ...row, profile }} size={56} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">{row.name}</span>
-          {meta ? <span className="text-[14px] leading-[1.3] tracking-[-0.28px] text-smoke">{meta}</span> : null}
-          {row.segment_name ? <span className="text-[12px] leading-[1.3] text-smoke">{row.segment_name}</span> : null}
+    <div className="flex items-start gap-3">
+      <PersonaPortrait persona={row} size={56} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex items-start justify-between gap-2">
+          <span className="truncate text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">{row.name}</span>
+          {roleBadge(row)}
         </div>
-        {roleBadge(row)}
+        {meta ? <span className="text-[13px] leading-[1.3] tracking-[-0.26px] text-graphite">{meta}</span> : null}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-[1.3] text-smoke">
+          {row.segment_name ? <span className="truncate">{row.segment_name}</span> : null}
+          {took > 0 ? <span className="shrink-0">· took part in {took}</span> : null}
+        </div>
       </div>
-      <PersonaFacts profile={profile} />
-      {took > 0 ? (
-        <span className="text-[12px] text-smoke">
-          Took part in {took} {took === 1 ? 'activity' : 'activities'}
-        </span>
-      ) : null}
-    </>
+    </div>
   );
 
   if (rejected) {
     return (
-      <Card radius={22} className="flex flex-col gap-4 opacity-60">
+      <Card radius={22} className="flex flex-col gap-3 opacity-60">
         {body}
       </Card>
     );
@@ -388,10 +506,10 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
           onOpen();
         }
       }}
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-3"
     >
       {body}
-      <div className="mt-auto flex items-center justify-between pt-2">
+      <div className="mt-auto flex items-center justify-between">
         {interactive ? (
           <button
             type="button"
@@ -434,21 +552,6 @@ function CardGridSkeleton() {
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {Array.from({ length: 6 }).map((_, i) => (
         <Skeleton key={i} className="h-52 w-full" radius={22} />
-      ))}
-    </div>
-  );
-}
-
-function Chips({ label, options, picked, onToggle }: { label: string; options: { key: string; label: string; count?: number }[]; picked: string[]; onToggle: (key: string) => void }) {
-  if (!options.length) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Eyebrow className="mr-1">{label}</Eyebrow>
-      {options.map((o) => (
-        <FilterPill key={o.key} selected={picked.includes(o.key)} onClick={() => onToggle(o.key)}>
-          {o.label}
-          {typeof o.count === 'number' ? <span className="ml-1.5 tabular-nums opacity-60">{o.count}</span> : null}
-        </FilterPill>
       ))}
     </div>
   );
@@ -505,10 +608,33 @@ export function HistoryList({ history, compact = false }: { history: PersonaHist
   );
 }
 
-// The quick look: a right-hand drawer with the profile at a glance, what the
-// person took part in, and the actions. Panel membership is the one switch
-// here: a respondent joins the square, chats, calls and round tables, and
-// a promoted respondent can step back out.
+// The quick look: a right-hand drawer in three tabs. Overview is who the
+// person is; Consumer behaviour is how they buy, in their profile's own
+// words; Research history is what they took part in. Panel membership is
+// the one switch here: a respondent joins the square, chats, calls and round
+// tables, and a promoted respondent can step back out.
+type DrawerTab = 'overview' | 'behaviour' | 'history';
+const DRAWER_TABS: ReadonlyArray<{ key: DrawerTab; label: string }> = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'behaviour', label: 'Consumer behaviour' },
+  { key: 'history', label: 'Research history' },
+];
+
+function ProfileNote({ icon: Icon, title, value }: { icon: LucideIcon; title: string; value: string | null }) {
+  if (!value) return null;
+  return (
+    <div className="flex gap-3 rounded-[14px] bg-ash-mist p-3">
+      <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-paper-white text-ink-black shadow-hairline">
+        <Icon size={14} aria-hidden />
+      </span>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <Eyebrow>{title}</Eyebrow>
+        <span className="text-[13px] leading-[1.45] text-graphite">{value}</span>
+      </div>
+    </div>
+  );
+}
+
 function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const navigate = useNavigate();
   const persona = usePersona(id);
@@ -516,6 +642,7 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const audiences = useAudiences();
   const setPanel = useSetPanel();
   const update = useUpdateAudience();
+  const [tab, setTab] = useState<DrawerTab>('overview');
   const [addTo, setAddTo] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const p = persona.data;
@@ -545,14 +672,16 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 
   const text = (key: string): string | null => {
     const v = profile[key];
+    if (Array.isArray(v)) return v.map(String).join(', ') || null;
     return typeof v === 'string' && v.trim() ? v : null;
   };
+  const took = history.data?.events.length ?? 0;
 
   // Rendered at the body so no animated ancestor can pin the overlay.
   return createPortal(
     <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label={p ? `About ${p.name}` : 'About this person'}>
       <button type="button" aria-label="Close" className="absolute inset-0 bg-ink-black/20" onClick={onClose} />
-      <aside className="relative flex h-full w-full max-w-[520px] flex-col gap-5 overflow-y-auto bg-paper-white p-6 shadow-glow">
+      <aside className="relative flex h-full w-full max-w-[520px] flex-col gap-4 overflow-y-auto bg-paper-white p-5 shadow-glow sm:p-6">
         <div className="flex items-start justify-between gap-3">
           {p ? (
             <div className="flex items-start gap-3">
@@ -560,10 +689,11 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="text-[18px] font-semibold leading-[1.2] tracking-[-0.36px] text-ink-black">{p.name}</span>
                 <span className="text-[13px] leading-[1.3] text-smoke">{[p.occupation, p.age, p.segment_name].filter(Boolean).join(', ')}</span>
-                <div className="flex flex-wrap gap-1.5 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {roleBadge({ role: p.role ?? 'panel', status: p.status })}
                   <Badge variant="neutral">Synthetic</Badge>
                   <Badge variant="neutral">v{p.version}</Badge>
+                  <Explain topic="synthetic_people" />
                 </div>
               </div>
             </div>
@@ -593,62 +723,81 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                   </PillButton>
                 ) : null
               ) : (
-                <PillButton variant="ghost" disabled={setPanel.isPending} onClick={() => setPanel.mutate({ id: p.id, panel: true })}>
-                  Add to interactive panel
-                </PillButton>
+                <span className="inline-flex items-center gap-1">
+                  <PillButton variant="ghost" disabled={setPanel.isPending} onClick={() => setPanel.mutate({ id: p.id, panel: true })}>
+                    Add to interactive panel
+                  </PillButton>
+                  <Explain topic="panel" />
+                </span>
               )
             ) : null}
           </div>
         ) : null}
         {setPanel.isError ? <ErrorState className="py-0" message={setPanel.error.message} /> : null}
-        {p && p.status === 'sample' ? (
-          <span className="text-[12px] leading-[1.4] text-smoke">
-            Built for experiments, so not in the square and not open to interviews or calls yet. Adding them to the panel makes them available for chats, calls and round tables; finished experiments keep their frozen copy either way.
-          </span>
-        ) : null}
 
-        {p ? (
-          <>
+        <div className="flex gap-1 border-b border-ash-mist" role="tablist" aria-label="About this person">
+          {DRAWER_TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={cn(
+                '-mb-px border-b-2 px-2 pb-2 pt-1 text-[13px] font-medium tracking-[-0.26px] transition-colors',
+                tab === t.key ? 'border-ink-black text-ink-black' : 'border-transparent text-smoke hover:text-ink-black',
+              )}
+            >
+              {t.label}
+              {t.key === 'history' && took > 0 ? <span className="ml-1 tabular-nums opacity-60">{took}</span> : null}
+            </button>
+          ))}
+        </div>
+
+        {p && tab === 'overview' ? (
+          <div className="flex flex-col gap-4">
             {text('quote') ? <p className="font-display text-[22px] leading-[1.25] text-ink-black">"{text('quote')}"</p> : null}
             <PersonaFacts profile={profile} />
-            <div className="grid grid-cols-1 gap-3">
-              {(['context', 'motivation', 'barrier', 'buying_behavior', 'decision_style', 'media_diet'] as const).map((key) => {
-                const value = profile[key];
-                const shown = Array.isArray(value) ? value.map(String).join(', ') : typeof value === 'string' ? value : null;
-                if (!shown) return null;
-                return (
-                  <div key={key} className="flex flex-col gap-0.5">
-                    <Eyebrow>{key === 'buying_behavior' ? 'Buying behaviour' : key === 'decision_style' ? 'How they decide' : key === 'media_diet' ? 'Media diet' : key.charAt(0).toUpperCase() + key.slice(1)}</Eyebrow>
-                    <span className="text-[13px] leading-[1.45] text-graphite">{shown}</span>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="flex flex-col gap-1 text-[12px] text-smoke">
+            <ProfileNote icon={MapPin} title="Context" value={text('context')} />
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-smoke">
               <span>Origin: {p.origin ? (p.origin.startsWith('sample:') ? 'built for an audience sample' : p.origin) : 'built from the research'}</span>
               {p.calibration && 'passed' in p.calibration ? <span>Calibration: {p.calibration.passed ? 'passed' : 'did not pass'}</span> : null}
             </div>
-          </>
+          </div>
         ) : null}
 
-        <div className="flex flex-col gap-2 border-t border-ash-mist pt-4">
-          <Eyebrow>Took part in</Eyebrow>
-          <HistoryList history={history.data} />
-        </div>
+        {p && tab === 'behaviour' ? (
+          <div className="flex flex-col gap-2.5">
+            <ProfileNote icon={Heart} title="What drives them" value={text('motivation')} />
+            <ProfileNote icon={ShieldAlert} title="What holds them back" value={text('barrier')} />
+            <ProfileNote icon={Wallet} title="Buying behaviour" value={text('buying_behavior')} />
+            <ProfileNote icon={Compass} title="How they decide" value={text('decision_style')} />
+            <ProfileNote icon={Zap} title="What triggers a purchase" value={text('purchase_trigger')} />
+            <ProfileNote icon={Play} title="Media diet" value={text('media_diet')} />
+            {!text('motivation') && !text('barrier') && !text('buying_behavior') && !text('decision_style') ? (
+              <span className="text-[13px] text-smoke">This profile has no buying notes yet.</span>
+            ) : null}
+          </div>
+        ) : null}
 
-        {saved.length ? (
-          <div className="flex flex-col gap-2 border-t border-ash-mist pt-4">
-            <Eyebrow>Add to a saved audience</Eyebrow>
-            <div className="flex items-center gap-2">
-              <SelectInput value={addTo} onChange={(e) => setAddTo(e.target.value)} className="min-w-0 flex-1">
-                <option value="">Choose an audience</option>
-                {saved.map((a) => (
-                  <option key={a.id} value={a.id}>{a.label} ({a.count})</option>
-                ))}
-              </SelectInput>
-              <PillButton variant="ghost" disabled={!addTo || update.isPending} onClick={addToAudience}>Add</PillButton>
-            </div>
-            {note ? <span className="text-[12px] text-graphite">{note}</span> : null}
+        {tab === 'history' ? (
+          <div className="flex flex-col gap-4">
+            <HistoryList history={history.data} />
+            {saved.length ? (
+              <div className="flex flex-col gap-2 border-t border-ash-mist pt-4">
+                <Eyebrow>Add to a saved audience</Eyebrow>
+                <div className="flex items-center gap-2">
+                  <SelectInput value={addTo} onChange={(e) => setAddTo(e.target.value)} className="min-w-0 flex-1">
+                    <option value="">Choose an audience</option>
+                    {saved.map((a) => (
+                      <option key={a.id} value={a.id}>{a.label} ({a.count})</option>
+                    ))}
+                  </SelectInput>
+                  <PillButton variant="ghost" disabled={!addTo || update.isPending} onClick={addToAudience}>Add</PillButton>
+                </div>
+                {note ? <span className="text-[12px] text-graphite">{note}</span> : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </aside>
@@ -711,39 +860,46 @@ function PeopleView() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, job, place, brand or pastime" className="min-w-[240px] flex-1" aria-label="Search people" />
-        <SelectInput value={sort} onChange={(e) => update({ sort: e.target.value, page: null })} className="w-[180px]" aria-label="Sort people">
-          {SORTS.map((s) => (
-            <option key={s.key} value={s.key}>{s.label}</option>
-          ))}
-        </SelectInput>
-      </div>
-      <div className="flex flex-col gap-2.5">
-        <div className="flex flex-wrap gap-2">
-          {WHO.map((w) => (
-            <FilterPill key={w.key} selected={who === w.key} onClick={() => update({ who: w.key === 'all' ? null : w.key, page: null })}>
-              {w.label}
-            </FilterPill>
-          ))}
-        </div>
-        <Chips label="Segment" options={data?.facets.segments ?? []} picked={segments} onToggle={(k) => toggle('segment', segments, k)} />
-        <Chips label="Age" options={data?.facets.age_bands ?? []} picked={ageBands} onToggle={(k) => toggle('age', ageBands, k)} />
-        <Chips
-          label="Price sensitivity"
-          options={(data?.facets.price_sensitivity ?? []).map((f) => ({ ...f, label: f.key === 'high' ? 'High' : f.key === 'low' ? 'Low' : 'Medium' }))}
+      <div className="flex flex-wrap items-center gap-2">
+        <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, job, place, brand or pastime" className="min-w-[220px] flex-1" aria-label="Search people" />
+        <FilterMenu
+          label="Status"
+          single
+          options={WHO.filter((w) => w.key !== 'all').map((w) => ({ key: w.key, label: w.label }))}
+          picked={who === 'all' ? [] : [who]}
+          onToggle={(k) => update({ who: who === k ? null : k, page: null })}
+          onClear={() => update({ who: null, page: null })}
+        />
+        <FilterMenu label="Segment" options={data?.facets.segments ?? []} picked={segments} onToggle={(k) => toggle('segment', segments, k)} onClear={() => update({ segment: null, page: null })} />
+        <FilterMenu label="Age" options={data?.facets.age_bands ?? []} picked={ageBands} onToggle={(k) => toggle('age', ageBands, k)} onClear={() => update({ age: null, page: null })} />
+        <FilterMenu
+          label="Price"
+          options={(data?.facets.price_sensitivity ?? []).map((f) => ({ ...f, label: f.key === 'high' ? 'High: hunts deals' : f.key === 'low' ? 'Low: pays for premium' : 'Medium' }))}
           picked={prices}
           onToggle={(k) => toggle('price', prices, k)}
+          onClear={() => update({ price: null, page: null })}
         />
-        <Chips
+        <FilterMenu
           label="Took part"
+          single
           options={[
             { key: 'any', label: 'In something', count: data?.facets.took_part },
             { key: 'none', label: 'Nothing yet', count: data ? data.total - data.facets.took_part : undefined },
           ]}
           picked={tookPart ? [tookPart] : []}
           onToggle={(k) => update({ took: tookPart === k ? null : k, page: null })}
+          onClear={() => update({ took: null, page: null })}
         />
+        {filtered ? (
+          <button type="button" onClick={() => update({ q: null, who: null, segment: null, age: null, price: null, took: null, page: null })} className="text-[13px] font-medium text-signal-blue">
+            Clear all
+          </button>
+        ) : null}
+        <SelectInput value={sort} onChange={(e) => update({ sort: e.target.value, page: null })} className="ml-auto w-[170px] py-2 text-[13px]" aria-label="Sort people">
+          {SORTS.map((o) => (
+            <option key={o.key} value={o.key}>{o.label}</option>
+          ))}
+        </SelectInput>
       </div>
       {data ? (
         <span className="text-[13px] text-smoke">
@@ -868,36 +1024,46 @@ function AudienceCard({ audience, onEdit }: { audience: Audience; onEdit: () => 
   const [confirm, setConfirm] = useState(false);
   const saved = audience.kind === 'saved';
   const finished = audience.used_by.filter((e) => e.snapshot);
+  const composition: Counted[] = (audience.composition ?? []).map((c) => ({ label: c.name, count: c.count }));
   return (
     <Card radius={22} className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">{audience.label}</span>
-          {audience.description ? <span className="text-[13px] leading-[1.4] text-smoke">{audience.description}</span> : null}
-          <span className="text-[12px] text-smoke">
-            {audience.count} people{audience.present < audience.count ? ` (${audience.present} still present)` : ''} · calibration {audience.calibration}
-            {audience.updated_at ? ` · updated ${formatWhen(audience.updated_at)}` : ''}
-          </span>
+          {audience.description ? <span className="line-clamp-2 text-[13px] leading-[1.4] text-smoke">{audience.description}</span> : null}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <Badge variant={saved ? 'blue-tint' : 'neutral'}>{saved ? 'Saved set' : 'Built sample'}</Badge>
           {audience.status !== 'ready' ? <Badge variant={audience.status === 'failed' ? 'outline' : 'neutral'}>{audience.status}</Badge> : null}
         </div>
       </div>
+      <div className="grid grid-cols-3 gap-2">
+        <div className="flex flex-col rounded-[12px] bg-ash-mist px-3 py-2">
+          <Eyebrow>People</Eyebrow>
+          <span className="text-[20px] font-semibold tabular-nums leading-[1.1] text-ink-black">{audience.present}</span>
+          {audience.present < audience.count ? <span className="text-[11px] text-smoke">of {audience.count} saved</span> : null}
+        </div>
+        <div className="flex flex-col rounded-[12px] bg-ash-mist px-3 py-2">
+          <Eyebrow>In the panel</Eyebrow>
+          <span className="text-[20px] font-semibold tabular-nums leading-[1.1] text-ink-black">{audience.in_panel ?? 0}</span>
+        </div>
+        <div className="flex flex-col rounded-[12px] bg-ash-mist px-3 py-2">
+          <Eyebrow>Experiments</Eyebrow>
+          <span className="text-[20px] font-semibold tabular-nums leading-[1.1] text-ink-black">{audience.used_by.length}</span>
+          {finished.length ? <span className="text-[11px] text-smoke">{finished.length} finished</span> : null}
+        </div>
+      </div>
+      {composition.length ? <Split items={composition} total={composition.reduce((s, c) => s + c.count, 0)} /> : null}
+      {audience.present > 0 ? <Faces query={{ audience_id: audience.id }} size={audience.present} portrait={32} /> : null}
       {audience.used_by.length ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <Eyebrow>Used by</Eyebrow>
           {audience.used_by.map((e) => (
             <button key={e.id} type="button" className="rounded-[6px] bg-ash-mist px-2 py-0.5 text-[12px] font-medium text-graphite hover:text-signal-blue" onClick={() => navigate(`/vera/experiments/${e.id}`)}>
               {e.name} · {e.status}
             </button>
           ))}
+          {finished.length ? <Explain topic="frozen_copy" /> : null}
         </div>
-      ) : null}
-      {finished.length ? (
-        <span className="text-[12px] leading-[1.4] text-smoke">
-          Editing this set changes nothing for the {finished.length} finished run{finished.length === 1 ? '' : 's'}: each kept its own frozen copy of who took part.
-        </span>
       ) : null}
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
         <PillButton variant="ghost" onClick={onEdit} disabled={audience.status === 'building'}>Edit</PillButton>
@@ -911,6 +1077,7 @@ function AudienceCard({ audience, onEdit }: { audience: Audience; onEdit: () => 
         ) : (
           <PillButton variant="ghost" onClick={() => setConfirm(true)}>Delete</PillButton>
         )}
+        <span className="ml-auto text-[11px] text-smoke">calibration {audience.calibration}{audience.updated_at ? ` · ${formatWhen(audience.updated_at)}` : ''}</span>
       </div>
       {remove.isError ? <ErrorState className="py-0" message={remove.error.message} /> : null}
       {duplicate.isError ? <ErrorState className="py-0" message={duplicate.error.message} /> : null}
@@ -932,9 +1099,10 @@ function AudiencesView() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-[640px] text-[13px] leading-[1.45] text-graphite">
-          Built samples come from the generator; saved sets are picked by hand. Both can be reused across experiments and stay editable, because every run keeps its own frozen copy of who took part.
-        </p>
+        <span className="inline-flex items-center gap-1 px-1">
+          <Eyebrow>Built samples and saved sets that experiments draw from</Eyebrow>
+          <Explain topic="audiences" />
+        </span>
         <PillButton variant="primary" onClick={() => setEditing('new')}>New saved audience</PillButton>
       </div>
       {editing ? <AudienceEditor audience={editing === 'new' ? null : editing} onDone={() => setEditing(null)} /> : null}

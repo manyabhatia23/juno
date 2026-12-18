@@ -3,71 +3,59 @@
 <p align="center"><strong>Hear what your customers think before you spend a dollar.</strong></p>
 
 <p align="center">
-  <img src="docs/juno-tour.gif" alt="A tour of Juno: the atrium, the rooms, Athena's deck and the Agora" width="900">
-</p>
-
-<p align="center">
-  <a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">Watch the one-minute tour</a>
-  &nbsp;·&nbsp;
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white">
   <img alt="React + TypeScript" src="https://img.shields.io/badge/React-TypeScript-3178C6?logo=react&logoColor=white">
   <img alt="Built with Claude" src="https://img.shields.io/badge/AI-Claude-D97757">
+  <img alt="901 tests" src="https://img.shields.io/badge/tests-901%20passing-2e7d32">
 </p>
 
-Juno is an AI marketing team that does the early research and planning an agency would do for a brand. Enter any company and choose a market, and a team of six AI agents researches it, builds a client-ready strategy deck, creates customer personas you can talk to, and turns the strategy into content.
+## Meet Juno
 
-It works for any company. It has been run on brands as different as Rhode and McDonald's.
+Juno is an AI marketing team. Give it any company and a market, and six agents research the brand, write a client-ready strategy deck, build synthetic customers you can interview, turn the strategy into content, and test ideas on those customers with real statistics before anything is spent on them. It has been run on brands as different as Rhode and McDonald's.
 
-## The team
+<p align="center"><img src="docs/juno-dashboard.png" alt="A finished experiment in Vera's Observatory: the verdict, one tile per metric, the chart with its filters and the three readings" width="900"></p>
 
-Each agent has its own room in the app.
+<p align="center">
+  <img src="docs/juno-tour.gif" alt="A tour of Juno: the atrium, the rooms, the deck, the customers and an experiment" width="900"><br>
+  <a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">Watch the full tour (1:43)</a>
+</p>
 
-| Agent | Room | What she does |
-|---|---|---|
-| **Juno** | Home | Runs the team. The Notice Board shows what's ready, and The Group Chat is where you give the team work. |
-| **Athena** | Research | Researches the brand and writes the strategy deck: the argument, a positioning map, SWOT, PESTLE, Porter's Five Forces and a calendar of dates to plan around. |
-| **Agora** | Customers | Builds customer personas from the research. They walk around a town square, look up when you hover, and you can chat or call them one on one. Below the square, the Customers hub shows every synthetic person on three levels: archetypes (each segment with an aggregate profile computed from its members), people (a searchable, filterable explorer with each person's history across studies, round tables, quick tests and experiments) and audiences (built samples and saved sets that experiments draw from). |
-| **Nora** | Content | Turns the strategy into carousel posts, reel storyboards and a shortlist of real creators, with a budget split by creator tier. |
-| **Vera** | Testing | Quick A/B tests that rank two to five ideas, and full experiments: an objective and hypothesis, variants with images, a synthetic audience of at least 30, isolated sessions, and statistics computed in code with a dashboard that separates what the respondents said, whether it could be chance, and whether it matters. |
-| **Cleo** | Reports | Collects every deck, persona report and test result in one place. |
+## Meet the Agents
 
-In The Group Chat you can @mention an agent to ask for a change. She updates her page and you get a ping when the work is done.
+Each agent has her own room in the app. In The Group Chat you @mention one to give her work, and she pings you when it is done.
 
-## The Customers hub
+**Juno** runs the team. The Notice Board on the home page shows what is ready, and the team strip shows what each agent has gathered, drafted or tested.
 
-Agora's room is where customer intelligence lives between experiments. Above, the square: the active personas you can walk over to, interview or call. Below it, every synthetic person the project has ever built, on three levels.
+<p align="center"><img src="docs/room-juno.png" alt="Juno's atrium: the Notice Board, the team strip and The Group Chat" width="900"></p>
 
-**Archetypes.** Each segment from the brief, with an aggregate sheet computed in code from the people built into it: age bands, gender, where they live, education, occupations, traits, motivations, barriers, price sensitivity, how they decide, what triggers a purchase and media diet. Every share is a share of the synthetic audience Juno built, never of the market. From a sheet you can jump to its people or save them as an audience.
+**Athena** researches the brand and writes the strategy deck: the argument, a positioning map, SWOT, PESTLE, Porter's Five Forces and a calendar of dates to plan around. Every number on a slide points at a source.
 
-<p align="center"><img src="docs/customers-archetypes.png" alt="The Archetypes tab: three segments and the aggregate sheet of one of them" width="900"></p>
+<p align="center"><img src="docs/room-athena.png" alt="A slide from Athena's deck, with its source line" width="900"></p>
 
-**People.** A searchable, filterable explorer built for thousands: search by name, job, place, brand or pastime, filter by panel status, segment, age band, price sensitivity and whether the person has taken part in anything, sort, and page through 48 at a time. Each card says whether the person is in the interactive panel. Opening one shows the full profile, its origin and calibration, and a history of every study, round table, quick test and experiment the person answered in. History is for reading only; it never enters a prompt.
+**Agora** builds customer personas from the research. They walk around a town square, and you can chat or call them one on one. Below the square, the Customers hub keeps every synthetic person the project has built: archetype sheets computed from their members, with motivations, barriers and purchase triggers read into behavioural categories; a searchable explorer where each person opens on Overview, Consumer behaviour and Research history; and the audiences that experiments draw from, with their make-up by segment.
 
-<p align="center"><img src="docs/customers-people.png" alt="The People tab with search, filters and cards" width="900"></p>
-<p align="center"><img src="docs/customers-person.png" alt="A person opened from the explorer, with profile, origin, calibration and history" width="900"></p>
+<p align="center"><img src="docs/room-agora.png" alt="The square: four personas you can walk over to and interview" width="900"></p>
+<p align="center"><img src="docs/customers-archetype.png" alt="An archetype sheet: the people in the segment, five figures, age and gender splits, and what drives them, holds them back and triggers a purchase as behavioural categories" width="900"></p>
+<p align="center"><img src="docs/customers-hub.png" alt="The Customers hub: search, filters folded into menus and a card for every synthetic person" width="900"></p>
 
-**Audiences.** Built samples come from the generator; saved sets are picked by hand. Both can be named, described, edited, duplicated, deleted and reused across experiments. A run never locks an audience, because each run keeps its own frozen copy of who took part.
+**Nora** turns the strategy into carousel posts, reel storyboards and a shortlist of real creators, with a budget split by creator tier.
 
-<p align="center"><img src="docs/customers-audiences.png" alt="The Audiences tab with a saved set" width="900"></p>
+<p align="center"><img src="docs/room-nora.png" alt="Nora's ideas for the feed: reels and carousels sketched from the research" width="900"></p>
 
-**Experiments draw from the hub.** The audience step of Vera's wizard offers three routes: build a synthetic sample (everyone fresh, reuse then top up, or existing people only, with the call count and cost shown before anything runs), pick a saved audience, or use the active personas. At run time the experiment freezes each respondent's profile version, calibration record and segment into its own snapshot, and the result page links back to the people who answered. Respondents built for a sample stay out of the square, interviews and calls until you add them to the interactive panel from Customers; a promoted respondent can step back out.
+**Vera** tests ideas. Quick A/B tests rank two to five ideas in a minute. Full experiments are pre-registered: an objective and hypothesis, variants with images, a synthetic audience of thirty or more, isolated sessions, and a dashboard of KPIs, confidence intervals, segment heat maps and profitability. Every metric and setting carries an eye icon that explains it in business language, and a sample experiment on demonstration data shows the whole dashboard before you run one of your own.
 
-<p align="center"><img src="docs/experiment-audience.png" alt="The audience step of the experiment wizard" width="900"></p>
+<table align="center"><tr>
+<td><img src="docs/room-vera-wizard.png" alt="Step one of the experiment wizard: objective cards, the primary metric, alpha and the smallest difference that matters" width="450"></td>
+<td><img src="docs/room-vera-explain.png" alt="The sample dashboard with the answer distribution and an eye icon opened" width="450"></td>
+</tr></table>
 
-## How it keeps the research honest
+**Cleo** binds the finished work: the deck as PowerPoint with editable charts, the brief and every framework as Word documents, persona reports and experiment reports, each with a preview.
 
-- **Every number has a source.** Each figure on a slide must point to a real evidence row. Code removes any number without one before the deck is shown.
-- **Sources are graded.** Company filings, press releases, established news and trade press rank highest. Forum posts are used for what customers say, not for statistics. Coupon sites, content farms and gossip sites are kept out of the deck.
-- **Quotes are checked.** A quote has to appear word for word in the source it cites, or it is dropped.
-- **Personas have to pass a test first.** Before a persona goes into the square it is checked for staying in character and for pushing back on a deliberately bad idea. Personas that just agree are rejected.
-- **The brand looks like itself.** Colours, fonts and the logo are read from the company's own website, and product images only come from the brand's own site.
-- **Dates are worked out in code.** Holidays and cultural moments for the plan are calculated, not guessed.
-- **Respondents stay out of the square until you let them in.** People built for an experiment sample are respondents, not panel members. They appear in Customers with their origin, but the square, chats, calls and round tables only see them once you add them to the interactive panel. A promoted respondent can step back out.
-- **Every run freezes its own audience.** When an experiment runs, a copy of each respondent's profile version, calibration record and segment is stored with the run. Later edits to a saved audience, reworks or promotions never change what a finished run says, and a person's earlier answers are never fed into a later prompt.
-- **Segment profiles describe what was built, not the market.** The aggregate sheet of an archetype counts the synthetic people in it; its share is the share of the synthetic audience Juno built, and price sensitivity is a reading of each profile's own words, labelled as such.
-- **Experiments are pre-registered.** The objective, primary metric, alpha and practical threshold are frozen when a run starts. Every filter or metric change afterwards is recomputed from the stored answers and labelled exploratory, a highest-scoring variant is never called a winner unless the statistics support it, and an inconclusive result stays inconclusive.
+<p align="center"><img src="docs/room-cleo.png" alt="Cleo's Archive: every deck, document and report with a preview" width="900"></p>
 
-## Architecture
+## System Architecture & Methodology
+
+**Stack.** A Python 3.11+ engine (FastAPI, SQLite, SciPy) with a React 18 + TypeScript app on top (Vite, Tailwind, Recharts). The agents are powered by Claude: Sonnet for writing and analysis, Haiku for persona answers and quick decisions. Every model response is cached, so rerunning an unchanged step costs nothing.
 
 ```mermaid
 flowchart LR
@@ -82,65 +70,46 @@ flowchart LR
         E[(Evidence store<br/>graded by source)]
         A[Athena<br/>brief, then plan, search, write]
         P[Agora<br/>persona factory and<br/>calibration gate]
+        H[(Customer database<br/>people with roles, versions<br/>and history; segments;<br/>saved audiences)]
         N[Nora<br/>posts, reels, creators]
-        V[Vera<br/>idea testing]
-        C[Cleo<br/>reports]
+        V[Vera<br/>quick tests and experiments:<br/>wizard, isolated sessions,<br/>frozen audience snapshot]
+        T{{Statistics engine<br/>tests, intervals, effect sizes,<br/>power, profitability}}
+        C[Cleo<br/>reports and exports]
         G{{Checks in code<br/>sources, quotes,<br/>quality gate}}
     end
 
     subgraph App["React app"]
-        R[Six rooms,<br/>The Group Chat,<br/>deck and square]
+        R[Six rooms, The Group Chat,<br/>deck, square and Customers hub,<br/>experiment dashboard]
     end
 
     W & S & F --> E
     B --> R
-    E --> A --> P --> N --> V --> C
+    E --> A --> P --> H
+    H --> N
+    H --> V --> T --> C
+    N --> V
     A & N & V --> G
     G --> R
-    P --> R
+    H --> R
+    T --> R
     C --> R
 ```
 
-**How a run works.** Starting a company in the app runs `foundation`: web research across six angles, a cited brief, and the frameworks. Next comes `storyline`, where Athena plans the deck, searches for the facts the plan is missing, then writes the slides. The other agents build on that research, and every stage is saved, so the app shows results as they arrive.
+**How a run works.** Starting a company runs `foundation`: web research across six angles, a cited brief and the frameworks. Then `storyline`: Athena plans the deck, searches for the facts the plan is missing and writes the slides. The other agents build on that research, and every stage is saved, so the app shows results as they arrive. The model does the thinking; code does the checking.
 
-**The model does the thinking, code does the checking.** The model writes briefs, slides, personas and posts. Code does everything that must be exact: matching numbers to sources, checking quotes, grading sources, ranking test results, laying out slides and calculating dates.
+**Evidence verification.** Each figure on a slide must point to an evidence row, and code removes any number without one. Sources are graded: filings, press releases and trade press rank highest, forum posts count for what customers say and not for statistics, and coupon sites and content farms stay out. A quote has to appear word for word in its source or it is dropped. Brand colours, fonts and logo are read from the company's own site, and dates are calculated, not guessed.
 
-**Main parts**
+**Synthetic customers.** Personas are built from the brief and pass a calibration check before entering the square: they have to stay in character and push back on a deliberately bad idea. Every person lives in one customer database per company with a role, an origin, a profile version and a history of what they took part in. Respondents built for an experiment stay out of interviews and calls until you promote them.
 
-```
-src/agora/
-  pipeline/     The agents' work: deep_brief.py (multi-perspective research),
-                storyline.py (Athena's deck), factory.py and calibration.py
-                (personas), posts.py, collabs.py, collab_plan.py (Nora),
-                ab_test.py, objectives.py, sample.py, experiment.py,
-                experiment_report.py and stats.py (Vera), audience.py
-                (the Customers hub: segment aggregates, explorer query and
-                participation history, all computed in code), persona_report.py
-                (Cleo), ask.py (The Group Chat), gates.py (quality gate)
-  connectors/   Where evidence comes from: web search, Reddit, YouTube,
-                Bluesky, Mastodon, Instagram, GitHub, Hacker News, files,
-                client exports
-  sources/      Source grading and short citations ("Form 8-K, McDonald's
-                Corp (sec.gov)")
-  store/        One SQLite database per company
-  llm/          One adapter for the Anthropic API or the Claude Code CLI,
-                with response caching, plus a fake model for tests
-  prompts/      The agents' instructions, as Markdown templates
-  brand.py      Reads a brand's colours, fonts and logo from its site
-  moments.py    The dates marketers plan around
-  server.py     FastAPI server for the app
-  cli.py        The `agora` command
-ui/src/
-  world/        The rooms, the deck, the square, The Group Chat, posts and
-                creators
-  pages/        One page per room
-```
+**Statistical methodology.** An experiment is pre-registered: objective, primary metric, direction, alpha and the smallest difference that matters are frozen when the run starts. Each respondent judges each variant in an isolated session. The test follows the design: McNemar's and Cochran's Q, or paired t and Wilcoxon, when everyone judged every variant; Fisher's exact, a two-proportion z, Welch's t or Mann-Whitney when people were split. Pairwise p-values are Holm-corrected, intervals are Wilson or t-based, effect sizes are Cohen's h, d or dz for the parametric tests and rank-based ones for the rest, and profitability multiplies each variant's rate by the value of an outcome less its cost per thousand, with an interval that follows the rate's. Every filter applied after the run is recomputed from the stored answers and labelled exploratory. A highest-scoring variant is never called a winner unless the statistics support it. All of this is computed in code, never by the model.
 
-**Models.** Writing and analysis use Claude Sonnet. Persona answers and quick decisions use Claude Haiku to keep costs down. Every response is cached, so rerunning an unchanged step costs nothing.
+**Reproducibility.** A run freezes its own copy of each respondent's profile, calibration record and segment, so later edits to an audience never change a finished result. Seeds fix the shuffle and assignment, the written report is generated from the stored answers, and the sample experiment ships as a fixture so the dashboard can be inspected without a model call. 901 tests run against a fake model and never spend credits.
 
-**Tests.** 763 tests run against a fake model, so they never spend API credits.
+**Limitations.** The personas are simulated customers. They are useful for testing ideas and finding the questions to ask real people, not a substitute for asking them. Experiment statistics say whether the synthetic sample could have produced a difference by chance, not whether real customers would behave the same way, and nothing is validated against real data unless a validation study says so. The cost comparison with panel research is about money and time, not evidence quality.
 
-## Getting started
+**Main parts.** `src/agora/pipeline/` holds the agents' work (research, deck, personas and calibration, posts and creators, quick tests, experiments, statistics, the Customers hub and the sample experiment); `connectors/` the evidence sources; `store/` one SQLite database per company; `llm/` the model adapter with caching and a fake model for tests; `server.py` the API and `cli.py` the `agora` command. `ui/src/` has one page per room, the rooms and the deck in `world/`, and the eye-icon explanations in `lib/explanations.ts`.
+
+## Getting Started
 
 You need Python 3.11 or newer, [Bun](https://bun.sh) to build the app, and either an Anthropic API key or the Claude Code CLI.
 
@@ -150,60 +119,23 @@ uv pip install -e ".[dev,ui,api]"
 cd ui && bun install && bun run build && cd ..
 ```
 
-Add your API key to a `.env` file in the repository root:
+Add your key to a `.env` file in the repository root (`ELEVENLABS_API_KEY` is optional and gives personas more natural voices on calls):
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-Optional: `ELEVENLABS_API_KEY=...` gives personas more natural voices on calls. Run `agora doctor` to check which models and keys will be used. The key itself is never printed.
-
-Start the app:
+Run `agora doctor` to check which models and keys will be used, then start the app:
 
 ```bash
 agora ui
 ```
 
-Open http://127.0.0.1:8787 and start a company from the home page. Each company you start is saved under `~/agora-projects`.
+Open http://127.0.0.1:8787 and start a company from the home page. Each company is saved under `~/agora-projects`. Starting a company runs real web searches and model calls; opening finished work, the sample experiment and chatting with existing personas cost little or nothing.
 
-**Research uses API credits.** Starting a company runs real web searches and model calls. Opening finished work, and chatting with personas that already exist, costs little or nothing.
+Everything in the app can also be run from the terminal: see [docs/cli.md](docs/cli.md).
 
-## Command line
-
-Everything in the app can also be run from the terminal. Run `agora --help` to see every command.
-
-```bash
-# Research a brand: web search, brief, SWOT, PESTLE, brand audit, competitors
-agora foundation -p ~/agora-projects/rhode-skin --company "Rhode" \
-    --goal "grow in the US" --market "United States"
-
-# Athena's deck: plan, search for missing facts, write
-agora storyline -p ~/agora-projects/rhode-skin --horizon immediate
-
-# Find evidence for the positioning map and redraw it
-agora map-research -p ~/agora-projects/rhode-skin
-
-# Build personas, then talk to one
-agora personas generate -p ~/agora-projects/rhode-skin
-agora chat -p ~/agora-projects/rhode-skin <persona_id>
-
-# Vera: rank message variants with the personas
-agora abtest -p ~/agora-projects/rhode-skin --variant "First idea" --variant "Second idea"
-
-# Vera: build an audience sample, then run an experiment designed in the app.
-# Both print the number of model calls and the estimated cost before they start.
-agora experiment sample -p ~/agora-projects/rhode-skin --size 30 --calibration none
-# --reuse prefer fills from compatible people already in the project and builds only
-# the shortfall; --reuse only generates nobody and costs no model calls.
-agora experiment sample -p ~/agora-projects/rhode-skin --size 30 --reuse prefer
-agora experiment run -p ~/agora-projects/rhode-skin --experiment-id <experiment_id>
-```
-
-## Limitations
-
-The personas are simulated customers. They're useful for testing ideas and spotting questions to ask, but they don't replace talking to real people. AI personas tend to soften strong opinions and drift towards agreeing. The calibration test catches the worst cases, and every study report states these limits. Experiment results are simulated outcomes with real statistics on top: the tests say whether the synthetic sample could have produced a difference by chance, not whether real customers would behave the same way. Nothing is validated against real data unless a validation study says so, and the cost comparison against panel research is about money and time, not evidence quality.
-
-## Credits
+## Acknowledgements & Licence
 
 Parts of the research method are adapted from open-source work, with full licence texts in `THIRD_PARTY_LICENSES.md`:
 
@@ -212,7 +144,5 @@ Parts of the research method are adapted from open-source work, with full licenc
 - **Marketing skill libraries** ([coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills), MIT; [OpenClaudia/openclaudia-skills](https://github.com/OpenClaudia/openclaudia-skills), MIT; [aaron-he-zhu/aaron-marketing-skills](https://github.com/aaron-he-zhu/aaron-marketing-skills), Apache-2.0). Deliverable templates and quality gate rules are adapted from them.
 
 Each adapted prompt in `src/agora/prompts/` notes its source.
-
-## Licence
 
 Copyright © 2026 Manya. All rights reserved. The code is published for reading and reference; please ask before reusing it.

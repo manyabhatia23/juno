@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom';
+import { ArrowRight, FlaskConical } from 'lucide-react';
 import {
   Badge,
   Card,
@@ -90,16 +91,43 @@ export default function Experiments() {
           <div className="flex flex-col gap-2">
             <PageTitle>Experiments</PageTitle>
             <p className="max-w-[640px] text-[16px] leading-[1.5] tracking-[-0.32px] text-smoke">
-              A full test: state the objective and hypothesis, build the variants, pick a synthetic
-              audience, and let every respondent judge each variant on its own. The numbers are
-              computed in code and read three ways: what they said, whether it could be chance,
-              and whether it matters.
+              State the objective, build the variants, pick a synthetic audience, and let every
+              respondent judge each variant on its own. The numbers are computed in code and read
+              three ways: what they said, whether it could be chance, and whether it matters.
             </p>
           </div>
           <PillButton variant="primary" onClick={() => navigate('/vera/experiments/new')}>
             New experiment
           </PillButton>
         </div>
+        <Card
+          radius={22}
+          interactive
+          glow={false}
+          role="link"
+          tabIndex={0}
+          onClick={() => navigate('/vera/experiments/sample')}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              navigate('/vera/experiments/sample');
+            }
+          }}
+          className="flex flex-wrap items-center justify-between gap-4 bg-ash-mist"
+        >
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-paper-white text-ink-black shadow-hairline">
+              <FlaskConical size={18} aria-hidden />
+            </span>
+            <div className="flex flex-col">
+              <span className="text-[15px] font-semibold tracking-[-0.3px] text-ink-black">View sample experiment</span>
+              <span className="text-[13px] text-graphite">A finished run on demonstration data: the same dashboard, filters and statistics, nothing saved, no credits.</span>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1 text-[13px] font-medium text-signal-blue">
+            Open <ArrowRight size={14} aria-hidden />
+          </span>
+        </Card>
         {rows.length === 0 ? (
           <EmptyState
             title="No experiments yet"

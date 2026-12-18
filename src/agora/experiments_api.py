@@ -27,6 +27,7 @@ from agora.pipeline.experiment import (
 from agora.pipeline.experiment_report import TRADITIONAL_DEFAULTS, analyse
 from agora.pipeline.objectives import build_experiment, validate_experiment
 from agora.pipeline.sample import REUSE_MODES, compatible_samples, estimate_sample, plan_reuse
+from agora.pipeline.sample_experiment import SAMPLE_ID, analyse_sample, sample_experiment
 from agora.pipeline.stats import ALTERNATIVES, DESIGNS
 from agora.store.db import connect
 from agora.store.experiments import ExperimentStore, ResponseStore
@@ -85,6 +86,7 @@ def experiment_payload(experiment: Experiment, *, full: bool = True) -> dict[str
         "created_at": experiment.created_at,
         "updated_at": experiment.updated_at,
         "problems": validate_experiment(experiment),
+        "meta": experiment.meta,
     }
     if full:
         payload["result"] = experiment.result
@@ -151,6 +153,28 @@ def register_experiment_routes(app: FastAPI, jobs: Any) -> None:
     def experiment_catalogue() -> dict[str, Any]:
         """Objectives, measures and limits for the wizard."""
         return catalogue()
+
+    @app.get(f"/api/experiments/{SAMPLE_ID}")
+    def get_sample_experiment() -> dict[str, Any]:
+        """A finished experiment from a packaged fixture: a worked example, never stored."""
+        return experiment_payload(sample_experiment(app.state.config))
+
+    @app.post(f"/api/experiments/{SAMPLE_ID}/analyse")
+    def sample_experiment_analyse(body: AnalyseBody) -> dict[str, Any]:
+        """Filter the sample experiment with the same engine; nothing is written."""
+        try:
+            return analyse_sample(
+                app.state.config,
+                variants=body.variants,
+                segment_ids=body.segment_ids,
+                persona_ids=body.persona_ids,
+                metric=body.metric,
+                alpha=body.alpha,
+                threshold=body.threshold,
+                assumptions=body.assumptions,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
 
     @app.get("/api/experiments")
     def list_experiments() -> list[dict[str, Any]]:

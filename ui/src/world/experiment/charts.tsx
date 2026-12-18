@@ -93,7 +93,7 @@ export function BarsWithCi({
   if (!data.length) return <ChartEmpty />;
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} margin={{ top: 12, right: 12, left: -12, bottom: 0 }}>
+      <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} stroke={ASH} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: SMOKE }} />
         <YAxis
