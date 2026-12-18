@@ -13,15 +13,18 @@
 
 Juno is an AI marketing team. Give it any company and a market, and six agents research the brand, write a client-ready strategy deck, build synthetic customers you can interview, turn the strategy into content, and test ideas on those customers with real statistics before anything is spent on them. It has been run on brands as different as Rhode and McDonald's.
 
-<p align="center"><img src="docs/juno-home.png" alt="Juno's home: the Notice Board, the team strip and The Group Chat" width="900"></p>
-
-<p align="center"><a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">Watch the full tour (1:47)</a></p>
+<p align="center">
+  <img src="docs/juno-tour.gif" alt="A tour of Juno: the home, Athena's deck, the square, the Customers hub, Nora's feed, an experiment dashboard and Cleo's archive" width="900"><br>
+  <a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">Watch the full tour (1:47)</a>
+</p>
 
 ## Meet the Agents
 
 Each agent has her own room in the app. In The Group Chat you @mention one to give her work, and she pings you when it is done.
 
 **Juno** runs the team. The Notice Board on the home page shows what is ready, and the team strip shows what each agent has gathered, drafted or tested.
+
+<p align="center"><img src="docs/juno-home.png" alt="Juno's home: the Notice Board, the team strip and The Group Chat" width="900"></p>
 
 **Athena** researches the brand and writes the strategy deck: the argument, a positioning map, SWOT, PESTLE, Porter's Five Forces and a calendar of dates to plan around. Every number on a slide points at a source.
 
@@ -30,7 +33,7 @@ Each agent has her own room in the app. In The Group Chat you @mention one to gi
 **Agora** builds customer personas from the research. They walk around a town square, and you can chat or call them one on one. Below the square, the Customers hub keeps every synthetic person the project has built: archetype sheets computed from their members, with motivations, barriers and purchase triggers read into behavioural categories; a searchable explorer where each person opens on Overview, Consumer behaviour and Research history; and the audiences that experiments draw from, with their make-up by segment.
 
 <p align="center"><img src="docs/room-agora.png" alt="The square: four personas you can walk over to and interview" width="900"></p>
-<p align="center"><img src="docs/customers-archetype.png" alt="An archetype sheet: the people in the segment, five figures, and age and gender as split bars" width="900"></p>
+<p align="center"><img src="docs/customers-archetype.png" alt="The Archetypes tab: three segments, and the sheet of one with its people and five figures" width="900"></p>
 <p align="center"><img src="docs/customers-people.png" alt="The People tab of the Customers hub: search, filters folded into menus and a card for every synthetic person" width="900"></p>
 
 **Nora** turns the strategy into carousel posts, reel storyboards and a shortlist of real creators, with a budget split by creator tier.
@@ -50,8 +53,7 @@ Each agent has her own room in the app. In The Group Chat you @mention one to gi
 **Stack.** A Python 3.11+ engine (FastAPI, SQLite, SciPy) with a React 18 + TypeScript app on top (Vite, Tailwind, Recharts). The agents are powered by Claude: Sonnet for writing and analysis, Haiku for persona answers and quick decisions. Every model response is cached, so rerunning an unchanged step costs nothing.
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Inter, Helvetica, Arial, sans-serif', 'fontSize': '14px', 'primaryColor': '#f4efe6', 'primaryTextColor': '#1c1b18', 'primaryBorderColor': '#8d8578', 'lineColor': '#8d8578', 'secondaryColor': '#e8e1d4', 'tertiaryColor': '#ffffff', 'clusterBkg': '#faf7f1', 'clusterBorder': '#c9c0b0', 'titleColor': '#1c1b18', 'edgeLabelBackground': '#faf7f1'}}}%%
-flowchart TB
+flowchart LR
     subgraph Sources
         W[Web search]
         S[Reddit, YouTube,<br/>Bluesky, Mastodon]
