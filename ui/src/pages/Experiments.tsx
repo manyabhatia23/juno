@@ -45,7 +45,7 @@ function ExperimentCard({ experiment, objective }: { experiment: ExperimentSumma
         </span>
         <StatusBadge status={experiment.status} />
       </div>
-      <p className="text-[13px] tracking-[-0.26px] text-graphite">
+      <p className="text-[14px] tracking-[-0.28px] text-graphite">
         {objective} · {variants} variant{variants === 1 ? '' : 's'} ·{' '}
         {experiment.design.kind === 'paired' ? 'everyone sees every variant' : 'one variant each'} ·{' '}
         {respondents} respondents
@@ -54,7 +54,7 @@ function ExperimentCard({ experiment, objective }: { experiment: ExperimentSumma
         {experiment.problems.length && experiment.status === 'draft' ? (
           <Badge variant="outline">{experiment.problems.length} to fix</Badge>
         ) : null}
-        <span className="text-[12px] text-smoke">Updated {formatDate(experiment.updated_at)}</span>
+        <span className="text-[13px] text-smoke">Updated {formatDate(experiment.updated_at)}</span>
       </div>
     </Card>
   );
@@ -121,10 +121,10 @@ export default function Experiments() {
             </span>
             <div className="flex flex-col">
               <span className="text-[15px] font-semibold tracking-[-0.3px] text-ink-black">View sample experiment</span>
-              <span className="text-[13px] text-graphite">A finished run on demonstration data: the same dashboard, filters and statistics, nothing saved, no credits.</span>
+              <span className="text-[14px] text-graphite">A finished run on demonstration data: the same dashboard, filters and statistics, nothing saved, no credits.</span>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 text-[13px] font-medium text-signal-blue">
+          <span className="inline-flex items-center gap-1 text-[14px] font-medium text-signal-blue">
             Open <ArrowRight size={14} aria-hidden />
           </span>
         </Card>

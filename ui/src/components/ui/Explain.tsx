@@ -78,7 +78,7 @@ export function Explain({ topic, extra, className, align = 'left' }: ExplainProp
           )}
         >
           <div className="flex items-start justify-between gap-3">
-            <span className="text-[14px] font-semibold tracking-[-0.28px] text-ink-black">{text.title}</span>
+            <span className="text-[15px] font-semibold tracking-[-0.3px] text-ink-black">{text.title}</span>
             <button
               type="button"
               aria-label="Close"
@@ -91,22 +91,22 @@ export function Explain({ topic, extra, className, align = 'left' }: ExplainProp
               <X size={14} aria-hidden />
             </button>
           </div>
-          <p className="text-[13px] leading-[1.5] text-graphite">{text.meaning}</p>
+          <p className="text-[14px] leading-[1.5] text-graphite">{text.meaning}</p>
           {text.computed ? (
-            <p className="text-[13px] leading-[1.5] text-graphite">
+            <p className="text-[14px] leading-[1.5] text-graphite">
               <span className="font-semibold text-ink-black">How it is worked out. </span>
               {text.computed}
             </p>
           ) : null}
           {text.reading ? (
-            <p className="text-[13px] leading-[1.5] text-graphite">
+            <p className="text-[14px] leading-[1.5] text-graphite">
               <span className="font-semibold text-ink-black">How to read it. </span>
               {text.reading}
             </p>
           ) : null}
-          {extra ? <div className="flex flex-col gap-1.5 border-t border-ash-mist pt-2 text-[13px] leading-[1.5] text-graphite">{extra}</div> : null}
+          {extra ? <div className="flex flex-col gap-1.5 border-t border-ash-mist pt-2 text-[14px] leading-[1.5] text-graphite">{extra}</div> : null}
           {text.method ? (
-            <details className="text-[12px] leading-[1.5] text-smoke">
+            <details className="text-[13px] leading-[1.5] text-smoke">
               <summary className="cursor-pointer font-medium text-graphite">Method</summary>
               <p className="mt-1">{text.method}</p>
             </details>

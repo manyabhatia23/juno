@@ -142,7 +142,7 @@ function countLabel(count: number, total: number): string {
 // most of the group share are solid ink, the rest outlined, and the count sits
 // in the chip. Ink only, so the sheet never invents a second colour.
 function Cloud({ items, total, empty = 'Nothing recorded yet.', icon }: { items: Counted[]; total: number; empty?: string; icon?: (label: string) => LucideIcon | null }) {
-  if (!items.length) return <span className="text-[13px] text-smoke">{empty}</span>;
+  if (!items.length) return <span className="text-[14px] text-smoke">{empty}</span>;
   return (
     <ul className="flex flex-wrap gap-1.5">
       {items.map((item) => {
@@ -154,13 +154,13 @@ function Cloud({ items, total, empty = 'Nothing recorded yet.', icon }: { items:
             key={item.label}
             title={`${item.count} of ${total}`}
             className={cn(
-              'inline-flex max-w-full items-center gap-1.5 rounded-[50px] px-3 py-1.5 text-[13px] leading-none tracking-[-0.01em]',
+              'inline-flex max-w-full items-center gap-1.5 rounded-[50px] px-3 py-1.5 text-[14px] leading-none tracking-[-0.01em]',
               strong ? 'bg-ink-black text-paper-white' : 'bg-paper-white text-ink-black shadow-hairline',
             )}
           >
             {Icon ? <Icon size={13} aria-hidden className="shrink-0 opacity-80" /> : null}
             <span className="truncate">{item.label.charAt(0).toUpperCase() + item.label.slice(1)}</span>
-            {total > 1 ? <span className={cn('tabular-nums text-[11px]', strong ? 'text-paper-white/70' : 'text-smoke')}>{countLabel(item.count, total)}</span> : null}
+            {total > 1 ? <span className={cn('tabular-nums text-[12px]', strong ? 'text-paper-white/70' : 'text-smoke')}>{total <= 30 && share < 0.25 ? item.count : countLabel(item.count, total)}</span> : null}
           </li>
         );
       })}
@@ -172,7 +172,7 @@ function Cloud({ items, total, empty = 'Nothing recorded yet.', icon }: { items:
 // tints, labels underneath, so a split reads in one glance instead of a list.
 const TINTS = ['bg-ink-black', 'bg-ink-black/70', 'bg-ink-black/45', 'bg-ink-black/25', 'bg-ink-black/15'];
 function Split({ items, total, empty = 'Not stated.' }: { items: Counted[]; total: number; empty?: string }) {
-  if (!items.length || total === 0) return <span className="text-[13px] text-smoke">{empty}</span>;
+  if (!items.length || total === 0) return <span className="text-[14px] text-smoke">{empty}</span>;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex h-2.5 w-full gap-px overflow-hidden rounded-full bg-ash-mist">
@@ -182,10 +182,10 @@ function Split({ items, total, empty = 'Not stated.' }: { items: Counted[]; tota
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1">
         {items.map((item, i) => (
-          <li key={item.label} className="inline-flex items-center gap-1.5 text-[13px] text-ink-black">
+          <li key={item.label} className="inline-flex items-center gap-1.5 text-[14px] text-ink-black">
             <span className={cn('inline-block h-2 w-2 rounded-full', TINTS[i % TINTS.length])} aria-hidden />
             {item.label.charAt(0).toUpperCase() + item.label.slice(1)}
-            <span className="tabular-nums text-[12px] text-smoke">{countLabel(item.count, total)}</span>
+            <span className="tabular-nums text-[13px] text-smoke">{countLabel(item.count, total)}</span>
           </li>
         ))}
       </ul>
@@ -200,7 +200,7 @@ function Scale({ high, medium, low, total }: { high: number; medium: number; low
     { label: 'In between', count: medium },
     { label: 'Pays for premium', count: low },
   ];
-  if (total === 0) return <span className="text-[13px] text-smoke">Not stated.</span>;
+  if (total === 0) return <span className="text-[14px] text-smoke">Not stated.</span>;
   return (
     <div className="grid grid-cols-3 gap-1.5">
       {stops.map((stop) => {
@@ -208,8 +208,8 @@ function Scale({ high, medium, low, total }: { high: number; medium: number; low
         return (
           <div key={stop.label} className={cn('flex flex-col items-center gap-1 rounded-[12px] px-2 py-2 text-center', share >= 0.5 ? 'bg-ink-black text-paper-white' : share > 0 ? 'bg-paper-white text-ink-black shadow-hairline' : 'bg-paper-white/60 text-smoke')}>
             <span className="text-[18px] font-semibold tabular-nums leading-none">{Math.round(share * 100)}%</span>
-            <span className="text-[11px] leading-[1.2]">{stop.label}</span>
-            <span className={cn('text-[10px] tabular-nums leading-none', share >= 0.5 ? 'text-paper-white/70' : 'text-smoke')}>{stop.count} of {total}</span>
+            <span className="text-[12px] leading-[1.2]">{stop.label}</span>
+            <span className={cn('text-[12px] tabular-nums leading-none', share >= 0.5 ? 'text-paper-white/70' : 'text-smoke')}>{stop.count} of {total}</span>
           </div>
         );
       })}
@@ -226,7 +226,7 @@ function IconSection({ icon: Icon, title, hint, explain, children, className }: 
         </span>
         <div className="flex min-w-0 flex-col">
           <span className="inline-flex items-center gap-1"><Eyebrow>{title}</Eyebrow>{explain ? <Explain topic={explain} /> : null}</span>
-          {hint ? <span className="text-[11px] leading-[1.3] text-smoke">{hint}</span> : null}
+          {hint ? <span className="text-[12px] leading-[1.3] text-smoke">{hint}</span> : null}
         </div>
       </div>
       {children}
@@ -240,7 +240,7 @@ function Stat({ icon: Icon, label, value, note, explain }: { icon: LucideIcon; l
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="inline-flex items-center gap-1"><Eyebrow>{label}</Eyebrow>{explain ? <Explain topic={explain} /> : null}</span>
         <span className="text-[22px] font-semibold tabular-nums leading-[1.1] text-ink-black sm:text-[24px]">{value}</span>
-        {note ? <span className="text-[11px] leading-[1.3] text-smoke">{note}</span> : null}
+        {note ? <span className="text-[12px] leading-[1.3] text-smoke">{note}</span> : null}
       </div>
       <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper-white text-ink-black shadow-hairline sm:inline-flex">
         <Icon size={15} aria-hidden />
@@ -277,7 +277,7 @@ function Faces({ query, size, portrait = 40 }: { query: CustomerQuery; size: num
           </span>
         ))}
       </div>
-      <span className="text-[12px] leading-[1.3] text-smoke">
+      <span className="text-[13px] leading-[1.3] text-smoke">
         {rows.slice(0, 3).map((r) => r.name.split(' ')[0]).join(', ')}
         {rows.length + Math.max(more, 0) > 3 ? ` and ${rows.length - 3 + Math.max(more, 0)} more` : ''}
       </span>
@@ -308,7 +308,7 @@ function ArchetypeCard({ archetype, total, selected, onSelect }: { archetype: Ar
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">{archetype.name}</span>
-          {archetype.description ? <span className="line-clamp-2 text-[13px] leading-[1.4] text-smoke">{archetype.description}</span> : null}
+          {archetype.description ? <span className="line-clamp-2 text-[14px] leading-[1.4] text-smoke">{archetype.description}</span> : null}
         </div>
         <span className="shrink-0 text-[26px] font-semibold tabular-nums leading-none text-ink-black">{archetype.size}</span>
       </div>
@@ -316,7 +316,7 @@ function ArchetypeCard({ archetype, total, selected, onSelect }: { archetype: Ar
         <span className="h-1.5 w-full rounded-full bg-ash-mist">
           <span className="block h-1.5 rounded-full bg-ink-black" style={{ width: `${share * 100}%` }} />
         </span>
-        <span className="text-[12px] text-smoke">
+        <span className="text-[13px] text-smoke">
           {Math.round(share * 100)}% of the synthetic audience
           {archetype.share !== null ? ` · research says about ${Math.round(archetype.share * 100)}%` : ''}
         </span>
@@ -343,7 +343,7 @@ function ArchetypeSheet({ archetype, total, onSeePeople, onSaveAudience, saving 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-2">
           <PageTitle as="h2" className="text-[26px]">{archetype.name}</PageTitle>
-          {archetype.jtbd ? <span className="max-w-[720px] text-[14px] leading-[1.45] text-graphite">{archetype.jtbd}</span> : null}
+          {archetype.jtbd ? <span className="max-w-[720px] text-[15px] leading-[1.45] text-graphite">{archetype.jtbd}</span> : null}
           {n > 0 ? <Faces query={{ segment_id: [archetype.id] }} size={n} /> : null}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -354,14 +354,14 @@ function ArchetypeSheet({ archetype, total, onSeePeople, onSaveAudience, saving 
         </div>
       </div>
       {n === 0 ? (
-        <span className="text-[14px] text-smoke">No synthetic people belong to this segment yet.</span>
+        <span className="text-[15px] text-smoke">No synthetic people belong to this segment yet.</span>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Stat icon={Users} label="People" value={n} note={`${archetype.in_panel} in the panel · ${archetype.respondents} respondents`} explain="synthetic_people" />
             <Stat icon={PieChart} label="Of the audience" value={`${Math.round(share * 100)}%`} note={archetype.share !== null ? `research expected about ${Math.round(archetype.share * 100)}%` : 'synthetic, not market share'} explain="audience_share" />
-            <Stat icon={CalendarDays} label="Median age" value={p.demographics.age.median ?? 'n/a'} note={p.demographics.age.min !== null && p.demographics.age.max !== null ? `${p.demographics.age.min} to ${p.demographics.age.max} · ${p.demographics.age.n} of ${n} state one` : undefined} />
-            <Stat icon={Wallet} label="Median income" value={formatMoney(p.demographics.income.median)} note={`${p.demographics.income.n} of ${n} state one`} />
+            <Stat icon={CalendarDays} label="Median age" value={p.demographics.age.median ?? 'n/a'} note={p.demographics.age.min !== null && p.demographics.age.max !== null ? `${p.demographics.age.min} to ${p.demographics.age.max}${p.demographics.age.n < n ? ` · ${p.demographics.age.n} of ${n} state one` : ''}` : undefined} />
+            <Stat icon={Wallet} label="Median income" value={formatMoney(p.demographics.income.median)} note={p.demographics.income.n < n ? `${p.demographics.income.n} of ${n} state one` : undefined} />
             <Stat icon={ShieldCheck} label="Calibrated" value={p.calibration.passed ?? 0} note={calibration.length ? calibration.map((c) => `${c.count} ${c.label}`).join(' · ') : 'no gate run'} explain="calibration_gate" />
           </div>
 
@@ -380,11 +380,19 @@ function ArchetypeSheet({ archetype, total, onSeePeople, onSaveAudience, saving 
             </IconSection>
             <IconSection icon={Compass} title="How they decide" className="lg:col-span-2"><Cloud items={p.buying.decision_styles} total={n} /></IconSection>
             <IconSection icon={Play} title="Media diet" className="md:col-span-2 lg:col-span-3"><Cloud items={p.media.channels} total={n} icon={channelIcon} /></IconSection>
-            <IconSection icon={Tag} title="Brands they already like"><Cloud items={p.media.favorite_brands} total={n} /></IconSection>
-            <IconSection icon={ThumbsUp} title="Likes"><Cloud items={p.preferences.likes} total={n} /></IconSection>
-            <IconSection icon={ThumbsDown} title="Dislikes"><Cloud items={p.preferences.dislikes} total={n} /></IconSection>
-            <IconSection icon={Target} title="Goals" className="lg:col-span-2"><Cloud items={p.psychographics.goals} total={n} /></IconSection>
-            <IconSection icon={Frown} title="Pains"><Cloud items={p.psychographics.pains} total={n} /></IconSection>
+            <details className="group md:col-span-2 lg:col-span-3">
+              <summary className="cursor-pointer list-none text-[14px] font-medium tracking-[-0.28px] text-signal-blue">
+                <span className="group-open:hidden">Also on file: brands they like, likes, dislikes, goals and pains →</span>
+                <span className="hidden group-open:inline">Hide brands, likes, dislikes, goals and pains</span>
+              </summary>
+              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                <IconSection icon={Tag} title="Brands they already like"><Cloud items={p.media.favorite_brands} total={n} /></IconSection>
+                <IconSection icon={ThumbsUp} title="Likes"><Cloud items={p.preferences.likes} total={n} /></IconSection>
+                <IconSection icon={ThumbsDown} title="Dislikes"><Cloud items={p.preferences.dislikes} total={n} /></IconSection>
+                <IconSection icon={Target} title="Goals" className="lg:col-span-2"><Cloud items={p.psychographics.goals} total={n} /></IconSection>
+                <IconSection icon={Frown} title="Pains"><Cloud items={p.psychographics.pains} total={n} /></IconSection>
+              </div>
+            </details>
           </div>
         </>
       )}
@@ -444,7 +452,7 @@ function ArchetypesView({ onSeePeople }: { onSeePeople: (segmentId: string) => v
           <ArchetypeCard key={a.id} archetype={a} total={total} selected={a.id === selectedId} onSelect={() => select(a.id)} />
         ))}
       </div>
-      {saved ? <span className="text-[13px] text-graphite">{saved}</span> : null}
+      {saved ? <span className="text-[14px] text-graphite">{saved}</span> : null}
       {selected ? (
         <ArchetypeSheet archetype={selected} total={total} onSeePeople={() => onSeePeople(selected.id)} onSaveAudience={() => void saveAudience(selected)} saving={saving} />
       ) : null}
@@ -476,8 +484,8 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
           <span className="truncate text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">{row.name}</span>
           {roleBadge(row)}
         </div>
-        {meta ? <span className="text-[13px] leading-[1.3] tracking-[-0.26px] text-graphite">{meta}</span> : null}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-[1.3] text-smoke">
+        {meta ? <span className="text-[14px] leading-[1.3] tracking-[-0.28px] text-graphite">{meta}</span> : null}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] leading-[1.3] text-smoke">
           {row.segment_name ? <span className="truncate">{row.segment_name}</span> : null}
           {took > 0 ? <span className="shrink-0">· took part in {took}</span> : null}
         </div>
@@ -513,7 +521,7 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
         {interactive ? (
           <button
             type="button"
-            className="text-[14px] font-medium tracking-[-0.28px] text-signal-blue"
+            className="text-[15px] font-medium tracking-[-0.3px] text-signal-blue"
             onClick={(event) => {
               event.stopPropagation();
               navigate(`/personas/${row.id}`);
@@ -523,7 +531,7 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
             Interview {'→'}
           </button>
         ) : (
-          <span className="text-[14px] font-medium tracking-[-0.28px] text-signal-blue">Quick look {'→'}</span>
+          <span className="text-[15px] font-medium tracking-[-0.3px] text-signal-blue">Quick look {'→'}</span>
         )}
         {row.in_panel ? (
           <button
@@ -540,7 +548,7 @@ function PersonaCard({ row, onOpen }: { row: CustomerRow; onOpen: () => void }) 
             <Phone size={15} aria-hidden="true" />
           </button>
         ) : (
-          <span className="text-[12px] text-smoke">{interactive ? 'Not in the square' : 'Not in the panel yet'}</span>
+          <span className="text-[13px] text-smoke">{interactive ? 'Not in the square' : 'Not in the panel yet'}</span>
         )}
       </div>
     </Card>
@@ -563,7 +571,7 @@ export function HistoryList({ history, compact = false }: { history: PersonaHist
   const navigate = useNavigate();
   if (!history) return <Skeleton className="h-16 w-full" radius={22} />;
   if (!history.events.length && !history.audiences.length) {
-    return <span className="text-[13px] text-smoke">Has not taken part in anything yet.</span>;
+    return <span className="text-[14px] text-smoke">Has not taken part in anything yet.</span>;
   }
   const label = (e: HistoryEvent) => (e.kind === 'experiment' ? 'Experiment' : e.kind === 'study' ? 'Study' : e.kind === 'panel' ? 'Panel' : 'Quick test');
   return (
@@ -574,16 +582,16 @@ export function HistoryList({ history, compact = false }: { history: PersonaHist
             <li key={`${e.kind}-${e.id}`} className="flex flex-col gap-1 rounded-[14px] bg-ash-mist p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col">
-                  <button type="button" className="truncate text-left text-[14px] font-medium text-ink-black hover:text-signal-blue" onClick={() => navigate(e.link)} title={e.title}>
+                  <button type="button" className="truncate text-left text-[15px] font-medium text-ink-black hover:text-signal-blue" onClick={() => navigate(e.link)} title={e.title}>
                     {e.title}
                   </button>
-                  <span className="text-[12px] text-smoke">{label(e)} · {e.subtitle}{e.at ? ` · ${formatWhen(e.at)}` : ''}</span>
+                  <span className="text-[13px] text-smoke">{label(e)} · {e.subtitle}{e.at ? ` · ${formatWhen(e.at)}` : ''}</span>
                 </div>
               </div>
               {!compact && e.answers?.length ? (
                 <ul className="flex flex-col gap-1 pt-1">
                   {e.answers.map((a) => (
-                    <li key={a.variant} className="text-[12px] leading-[1.4] text-graphite">
+                    <li key={a.variant} className="text-[13px] leading-[1.4] text-graphite">
                       <span className="font-medium text-ink-black">{a.variant_name}</span>
                       {a.primary_metric && a.value !== null ? ` · ${a.primary_metric}: ${a.value}` : ''}
                       {a.reason ? ` · "${a.reason}"` : ''}
@@ -603,7 +611,7 @@ export function HistoryList({ history, compact = false }: { history: PersonaHist
           ))}
         </div>
       ) : null}
-      <span className="text-[11px] leading-[1.4] text-smoke">{history.note}</span>
+      <span className="text-[12px] leading-[1.4] text-smoke">{history.note}</span>
     </div>
   );
 }
@@ -629,7 +637,7 @@ function ProfileNote({ icon: Icon, title, value }: { icon: LucideIcon; title: st
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">
         <Eyebrow>{title}</Eyebrow>
-        <span className="text-[13px] leading-[1.45] text-graphite">{value}</span>
+        <span className="text-[14px] leading-[1.45] text-graphite">{value}</span>
       </div>
     </div>
   );
@@ -688,7 +696,7 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               <PersonaPortrait persona={p} size={64} />
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="text-[18px] font-semibold leading-[1.2] tracking-[-0.36px] text-ink-black">{p.name}</span>
-                <span className="text-[13px] leading-[1.3] text-smoke">{[p.occupation, p.age, p.segment_name].filter(Boolean).join(', ')}</span>
+                <span className="text-[14px] leading-[1.3] text-smoke">{[p.occupation, p.age, p.segment_name].filter(Boolean).join(', ')}</span>
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {roleBadge({ role: p.role ?? 'panel', status: p.status })}
                   <Badge variant="neutral">Synthetic</Badge>
@@ -744,7 +752,7 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               className={cn(
-                '-mb-px border-b-2 px-2 pb-2 pt-1 text-[13px] font-medium tracking-[-0.26px] transition-colors',
+                '-mb-px border-b-2 px-2 pb-2 pt-1 text-[14px] font-medium tracking-[-0.28px] transition-colors',
                 tab === t.key ? 'border-ink-black text-ink-black' : 'border-transparent text-smoke hover:text-ink-black',
               )}
             >
@@ -759,7 +767,7 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             {text('quote') ? <p className="font-display text-[22px] leading-[1.25] text-ink-black">"{text('quote')}"</p> : null}
             <PersonaFacts profile={profile} />
             <ProfileNote icon={MapPin} title="Context" value={text('context')} />
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-smoke">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-smoke">
               <span>Origin: {p.origin ? (p.origin.startsWith('sample:') ? 'built for an audience sample' : p.origin) : 'built from the research'}</span>
               {p.calibration && 'passed' in p.calibration ? <span>Calibration: {p.calibration.passed ? 'passed' : 'did not pass'}</span> : null}
             </div>
@@ -775,7 +783,7 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             <ProfileNote icon={Zap} title="What triggers a purchase" value={text('purchase_trigger')} />
             <ProfileNote icon={Play} title="Media diet" value={text('media_diet')} />
             {!text('motivation') && !text('barrier') && !text('buying_behavior') && !text('decision_style') ? (
-              <span className="text-[13px] text-smoke">This profile has no buying notes yet.</span>
+              <span className="text-[14px] text-smoke">This profile has no buying notes yet.</span>
             ) : null}
           </div>
         ) : null}
@@ -795,7 +803,7 @@ function PersonDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                   </SelectInput>
                   <PillButton variant="ghost" disabled={!addTo || update.isPending} onClick={addToAudience}>Add</PillButton>
                 </div>
-                {note ? <span className="text-[12px] text-graphite">{note}</span> : null}
+                {note ? <span className="text-[13px] text-graphite">{note}</span> : null}
               </div>
             ) : null}
           </div>
@@ -891,18 +899,18 @@ function PeopleView() {
           onClear={() => update({ took: null, page: null })}
         />
         {filtered ? (
-          <button type="button" onClick={() => update({ q: null, who: null, segment: null, age: null, price: null, took: null, page: null })} className="text-[13px] font-medium text-signal-blue">
+          <button type="button" onClick={() => update({ q: null, who: null, segment: null, age: null, price: null, took: null, page: null })} className="text-[14px] font-medium text-signal-blue">
             Clear all
           </button>
         ) : null}
-        <SelectInput value={sort} onChange={(e) => update({ sort: e.target.value, page: null })} className="ml-auto w-[170px] py-2 text-[13px]" aria-label="Sort people">
+        <SelectInput value={sort} onChange={(e) => update({ sort: e.target.value, page: null })} className="ml-auto w-[170px] py-2 text-[14px]" aria-label="Sort people">
           {SORTS.map((o) => (
             <option key={o.key} value={o.key}>{o.label}</option>
           ))}
         </SelectInput>
       </div>
       {data ? (
-        <span className="text-[13px] text-smoke">
+        <span className="text-[14px] text-smoke">
           {data.total} {data.total === 1 ? 'person' : 'people'}
           {filtered ? ' match' : ''} · {data.facets.in_panel} in the panel · {data.facets.took_part} took part in something
         </span>
@@ -928,7 +936,7 @@ function PeopleView() {
           {pages > 1 ? (
             <div className="flex items-center justify-between gap-3">
               <PillButton variant="ghost" disabled={page === 0} onClick={() => update({ page: page === 1 ? null : String(page - 1) })}>Previous</PillButton>
-              <span className="text-[13px] tabular-nums text-smoke">
+              <span className="text-[14px] tabular-nums text-smoke">
                 {page * PAGE + 1} to {Math.min((page + 1) * PAGE, data.total)} of {data.total}
               </span>
               <PillButton variant="ghost" disabled={page + 1 >= pages} onClick={() => update({ page: String(page + 1) })}>Next</PillButton>
@@ -979,15 +987,15 @@ function AudienceEditor({ audience, onDone }: { audience: Audience | null; onDon
         <div className="flex flex-col gap-2">
           <Eyebrow>Members · {ids.length}</Eyebrow>
           {ids.length === 0 ? (
-            <span className="text-[13px] text-smoke">Nobody yet. Search on the right, or add people from the People tab.</span>
+            <span className="text-[14px] text-smoke">Nobody yet. Search on the right, or add people from the People tab.</span>
           ) : (
             <ul className="flex max-h-[320px] flex-col gap-1 overflow-y-auto">
               {ids.map((id) => {
                 const row = names[id];
                 return (
-                  <li key={id} className="flex items-center justify-between gap-2 rounded-[10px] bg-ash-mist px-3 py-1.5 text-[13px]">
+                  <li key={id} className="flex items-center justify-between gap-2 rounded-[10px] bg-ash-mist px-3 py-1.5 text-[14px]">
                     <span className="truncate text-ink-black">{row ? `${row.name}${row.segment_name ? ` · ${row.segment_name}` : ''}` : id}</span>
-                    <button type="button" className="text-[12px] text-smoke hover:text-ink-black" onClick={() => setIds(ids.filter((x) => x !== id))}>Remove</button>
+                    <button type="button" className="text-[13px] text-smoke hover:text-ink-black" onClick={() => setIds(ids.filter((x) => x !== id))}>Remove</button>
                   </li>
                 );
               })}
@@ -999,13 +1007,13 @@ function AudienceEditor({ audience, onDone }: { audience: Audience | null; onDon
           <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search people to add" aria-label="Search people to add" />
           <ul className="flex max-h-[280px] flex-col gap-1 overflow-y-auto">
             {(results.data?.items ?? []).filter((r) => !ids.includes(r.id)).map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-2 rounded-[10px] px-3 py-1.5 text-[13px] shadow-hairline">
+              <li key={r.id} className="flex items-center justify-between gap-2 rounded-[10px] px-3 py-1.5 text-[14px] shadow-hairline">
                 <span className="truncate text-ink-black">{r.name}{r.segment_name ? ` · ${r.segment_name}` : ''}{r.occupation ? ` · ${r.occupation}` : ''}</span>
-                <button type="button" className="text-[12px] font-medium text-signal-blue" onClick={() => setIds([...ids, r.id])}>Add</button>
+                <button type="button" className="text-[13px] font-medium text-signal-blue" onClick={() => setIds([...ids, r.id])}>Add</button>
               </li>
             ))}
           </ul>
-          {results.data && results.data.total > 12 ? <span className="text-[12px] text-smoke">Showing 12 of {results.data.total}. Narrow the search to find others.</span> : null}
+          {results.data && results.data.total > 12 ? <span className="text-[13px] text-smoke">Showing 12 of {results.data.total}. Narrow the search to find others.</span> : null}
         </div>
       </div>
       {error ? <ErrorState className="py-0" message={error.message} /> : null}
@@ -1030,7 +1038,7 @@ function AudienceCard({ audience, onEdit }: { audience: Audience; onEdit: () => 
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[16px] font-semibold leading-[1.2] tracking-[-0.32px] text-ink-black">{audience.label}</span>
-          {audience.description ? <span className="line-clamp-2 text-[13px] leading-[1.4] text-smoke">{audience.description}</span> : null}
+          {audience.description ? <span className="line-clamp-2 text-[14px] leading-[1.4] text-smoke">{audience.description}</span> : null}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <Badge variant={saved ? 'blue-tint' : 'neutral'}>{saved ? 'Saved set' : 'Built sample'}</Badge>
@@ -1041,7 +1049,7 @@ function AudienceCard({ audience, onEdit }: { audience: Audience; onEdit: () => 
         <div className="flex flex-col rounded-[12px] bg-ash-mist px-3 py-2">
           <Eyebrow>People</Eyebrow>
           <span className="text-[20px] font-semibold tabular-nums leading-[1.1] text-ink-black">{audience.present}</span>
-          {audience.present < audience.count ? <span className="text-[11px] text-smoke">of {audience.count} saved</span> : null}
+          {audience.present < audience.count ? <span className="text-[12px] text-smoke">of {audience.count} saved</span> : null}
         </div>
         <div className="flex flex-col rounded-[12px] bg-ash-mist px-3 py-2">
           <Eyebrow>In the panel</Eyebrow>
@@ -1050,7 +1058,7 @@ function AudienceCard({ audience, onEdit }: { audience: Audience; onEdit: () => 
         <div className="flex flex-col rounded-[12px] bg-ash-mist px-3 py-2">
           <Eyebrow>Experiments</Eyebrow>
           <span className="text-[20px] font-semibold tabular-nums leading-[1.1] text-ink-black">{audience.used_by.length}</span>
-          {finished.length ? <span className="text-[11px] text-smoke">{finished.length} finished</span> : null}
+          {finished.length ? <span className="text-[12px] text-smoke">{finished.length} finished</span> : null}
         </div>
       </div>
       {composition.length ? <Split items={composition} total={composition.reduce((s, c) => s + c.count, 0)} /> : null}
@@ -1058,7 +1066,7 @@ function AudienceCard({ audience, onEdit }: { audience: Audience; onEdit: () => 
       {audience.used_by.length ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {audience.used_by.map((e) => (
-            <button key={e.id} type="button" className="rounded-[6px] bg-ash-mist px-2 py-0.5 text-[12px] font-medium text-graphite hover:text-signal-blue" onClick={() => navigate(`/vera/experiments/${e.id}`)}>
+            <button key={e.id} type="button" className="rounded-[6px] bg-ash-mist px-2 py-0.5 text-[13px] font-medium text-graphite hover:text-signal-blue" onClick={() => navigate(`/vera/experiments/${e.id}`)}>
               {e.name} · {e.status}
             </button>
           ))}
@@ -1070,14 +1078,14 @@ function AudienceCard({ audience, onEdit }: { audience: Audience; onEdit: () => 
         <PillButton variant="ghost" onClick={() => duplicate.mutate(audience.id)} disabled={duplicate.isPending}>Duplicate</PillButton>
         {confirm ? (
           <>
-            <span className="text-[12px] text-graphite">Delete this audience? The people stay.</span>
+            <span className="text-[13px] text-graphite">Delete this audience? The people stay.</span>
             <PillButton variant="primary" onClick={() => remove.mutate(audience.id, { onSettled: () => setConfirm(false) })} disabled={remove.isPending}>Yes, delete</PillButton>
             <PillButton variant="ghost" onClick={() => setConfirm(false)}>Keep</PillButton>
           </>
         ) : (
           <PillButton variant="ghost" onClick={() => setConfirm(true)}>Delete</PillButton>
         )}
-        <span className="ml-auto text-[11px] text-smoke">calibration {audience.calibration}{audience.updated_at ? ` · ${formatWhen(audience.updated_at)}` : ''}</span>
+        <span className="ml-auto text-[12px] text-smoke">calibration {audience.calibration}{audience.updated_at ? ` · ${formatWhen(audience.updated_at)}` : ''}</span>
       </div>
       {remove.isError ? <ErrorState className="py-0" message={remove.error.message} /> : null}
       {duplicate.isError ? <ErrorState className="py-0" message={duplicate.error.message} /> : null}
@@ -1126,8 +1134,8 @@ function AudiencesView() {
               {frozen.map((e) => (
                 <li key={e.id} className="flex items-center justify-between gap-3 rounded-[14px] bg-ash-mist p-3">
                   <div className="flex min-w-0 flex-col">
-                    <span className="truncate text-[14px] font-medium text-ink-black">{e.name}</span>
-                    <span className="text-[12px] text-smoke">
+                    <span className="truncate text-[15px] font-medium text-ink-black">{e.name}</span>
+                    <span className="text-[13px] text-smoke">
                       {e.execution?.audience?.persona_ids.length ?? e.execution?.respondents ?? 0} people{e.execution?.audience?.label ? ` from ${e.execution.audience.label}` : ''} · read-only copy of who took part
                     </span>
                   </div>

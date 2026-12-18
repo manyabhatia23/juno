@@ -64,7 +64,7 @@ export function FilterMenu({ label, options, picked, onToggle, onClear, single =
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          'inline-flex max-w-[260px] items-center gap-1.5 rounded-[50px] px-4 py-2 text-[13px] font-medium leading-none tracking-[-0.01em] transition-colors duration-150',
+          'inline-flex max-w-[260px] items-center gap-1.5 rounded-[50px] px-4 py-2 text-[14px] font-medium leading-none tracking-[-0.01em] transition-colors duration-150',
           active ? 'bg-ink-black text-paper-white' : 'bg-paper-white text-graphite shadow-hairline hover:text-ink-black',
         )}
       >
@@ -86,9 +86,9 @@ export function FilterMenu({ label, options, picked, onToggle, onClear, single =
           )}
         >
           <div className="flex items-center justify-between px-2 pb-1 pt-1">
-            <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-smoke">{label}</span>
+            <span className="text-[13px] font-semibold uppercase tracking-[0.06em] text-smoke">{label}</span>
             {active && onClear ? (
-              <button type="button" onClick={onClear} className="inline-flex items-center gap-1 text-[12px] font-medium text-signal-blue">
+              <button type="button" onClick={onClear} className="inline-flex items-center gap-1 text-[13px] font-medium text-signal-blue">
                 <X size={12} aria-hidden /> Clear
               </button>
             ) : null}
@@ -106,7 +106,7 @@ export function FilterMenu({ label, options, picked, onToggle, onClear, single =
                   if (single) setOpen(false);
                 }}
                 className={cn(
-                  'flex items-center justify-between gap-3 rounded-[10px] px-2.5 py-2 text-left text-[13px] leading-[1.3] transition-colors hover:bg-ash-mist',
+                  'flex items-center justify-between gap-3 rounded-[10px] px-2.5 py-2 text-left text-[14px] leading-[1.3] transition-colors hover:bg-ash-mist',
                   on ? 'font-medium text-ink-black' : 'text-graphite',
                 )}
               >
@@ -116,7 +116,7 @@ export function FilterMenu({ label, options, picked, onToggle, onClear, single =
                   </span>
                   {o.label}
                 </span>
-                {typeof o.count === 'number' ? <span className="text-[12px] tabular-nums text-smoke">{o.count}</span> : null}
+                {typeof o.count === 'number' ? <span className="text-[13px] tabular-nums text-smoke">{o.count}</span> : null}
               </button>
             );
           })}

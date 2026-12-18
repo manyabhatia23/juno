@@ -6,27 +6,22 @@
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white">
   <img alt="React + TypeScript" src="https://img.shields.io/badge/React-TypeScript-3178C6?logo=react&logoColor=white">
   <img alt="Built with Claude" src="https://img.shields.io/badge/AI-Claude-D97757">
-  <img alt="901 tests" src="https://img.shields.io/badge/tests-901%20passing-2e7d32">
+  <img alt="903 tests" src="https://img.shields.io/badge/tests-903%20passing-2e7d32">
 </p>
 
 ## Meet Juno
 
 Juno is an AI marketing team. Give it any company and a market, and six agents research the brand, write a client-ready strategy deck, build synthetic customers you can interview, turn the strategy into content, and test ideas on those customers with real statistics before anything is spent on them. It has been run on brands as different as Rhode and McDonald's.
 
-<p align="center"><img src="docs/juno-dashboard.png" alt="A finished experiment in Vera's Observatory: the verdict, one tile per metric, the chart with its filters and the three readings" width="900"></p>
+<p align="center"><img src="docs/juno-home.png" alt="Juno's home: the Notice Board, the team strip and The Group Chat" width="900"></p>
 
-<p align="center">
-  <img src="docs/juno-tour.gif" alt="A tour of Juno: the atrium, the rooms, the deck, the customers and an experiment" width="900"><br>
-  <a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">Watch the full tour (1:47)</a>
-</p>
+<p align="center"><a href="https://github.com/manyabhatia23/juno/releases/tag/promo-v1">Watch the full tour (1:47)</a></p>
 
 ## Meet the Agents
 
 Each agent has her own room in the app. In The Group Chat you @mention one to give her work, and she pings you when it is done.
 
 **Juno** runs the team. The Notice Board on the home page shows what is ready, and the team strip shows what each agent has gathered, drafted or tested.
-
-<p align="center"><img src="docs/room-juno.png" alt="Juno's atrium: the Notice Board, the team strip and The Group Chat" width="900"></p>
 
 **Athena** researches the brand and writes the strategy deck: the argument, a positioning map, SWOT, PESTLE, Porter's Five Forces and a calendar of dates to plan around. Every number on a slide points at a source.
 
@@ -35,8 +30,8 @@ Each agent has her own room in the app. In The Group Chat you @mention one to gi
 **Agora** builds customer personas from the research. They walk around a town square, and you can chat or call them one on one. Below the square, the Customers hub keeps every synthetic person the project has built: archetype sheets computed from their members, with motivations, barriers and purchase triggers read into behavioural categories; a searchable explorer where each person opens on Overview, Consumer behaviour and Research history; and the audiences that experiments draw from, with their make-up by segment.
 
 <p align="center"><img src="docs/room-agora.png" alt="The square: four personas you can walk over to and interview" width="900"></p>
-<p align="center"><img src="docs/customers-archetype.png" alt="An archetype sheet: the people in the segment, five figures, age and gender splits, and what drives them, holds them back and triggers a purchase as behavioural categories" width="900"></p>
-<p align="center"><img src="docs/customers-hub.png" alt="The Customers hub: search, filters folded into menus and a card for every synthetic person" width="900"></p>
+<p align="center"><img src="docs/customers-archetype.png" alt="An archetype sheet: the people in the segment, five figures, and age and gender as split bars" width="900"></p>
+<p align="center"><img src="docs/customers-people.png" alt="The People tab of the Customers hub: search, filters folded into menus and a card for every synthetic person" width="900"></p>
 
 **Nora** turns the strategy into carousel posts, reel storyboards and a shortlist of real creators, with a budget split by creator tier.
 
@@ -44,10 +39,7 @@ Each agent has her own room in the app. In The Group Chat you @mention one to gi
 
 **Vera** tests ideas. Quick A/B tests rank two to five ideas in a minute. Full experiments are pre-registered: an objective and hypothesis, variants with images, a synthetic audience of thirty or more, isolated sessions, and a dashboard of KPIs, confidence intervals, segment heat maps and profitability. Every metric and setting carries an eye icon that explains it in business language, and a sample experiment on demonstration data shows the whole dashboard before you run one of your own.
 
-<table align="center"><tr>
-<td><img src="docs/room-vera-wizard.png" alt="Step one of the experiment wizard: objective cards, the primary metric, alpha and the smallest difference that matters" width="450"></td>
-<td><img src="docs/room-vera-explain.png" alt="The sample dashboard with the answer distribution and an eye icon opened" width="450"></td>
-</tr></table>
+<p align="center"><img src="docs/room-vera.png" alt="The sample experiment in Vera's Observatory: the verdict, one tile per metric and the chart with its filters and readings" width="900"></p>
 
 **Cleo** binds the finished work: the deck as PowerPoint with editable charts, the brief and every framework as Word documents, persona reports and experiment reports, each with a preview.
 
@@ -58,7 +50,8 @@ Each agent has her own room in the app. In The Group Chat you @mention one to gi
 **Stack.** A Python 3.11+ engine (FastAPI, SQLite, SciPy) with a React 18 + TypeScript app on top (Vite, Tailwind, Recharts). The agents are powered by Claude: Sonnet for writing and analysis, Haiku for persona answers and quick decisions. Every model response is cached, so rerunning an unchanged step costs nothing.
 
 ```mermaid
-flowchart LR
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Inter, Helvetica, Arial, sans-serif', 'fontSize': '14px', 'primaryColor': '#f4efe6', 'primaryTextColor': '#1c1b18', 'primaryBorderColor': '#8d8578', 'lineColor': '#8d8578', 'secondaryColor': '#e8e1d4', 'tertiaryColor': '#ffffff', 'clusterBkg': '#faf7f1', 'clusterBorder': '#c9c0b0', 'titleColor': '#1c1b18', 'edgeLabelBackground': '#faf7f1'}}}%%
+flowchart TB
     subgraph Sources
         W[Web search]
         S[Reddit, YouTube,<br/>Bluesky, Mastodon]
@@ -103,7 +96,7 @@ flowchart LR
 
 **Statistical methodology.** An experiment is pre-registered: objective, primary metric, direction, alpha and the smallest difference that matters are frozen when the run starts. Each respondent judges each variant in an isolated session. The test follows the design: McNemar's and Cochran's Q, or paired t and Wilcoxon, when everyone judged every variant; Fisher's exact, a two-proportion z, Welch's t or Mann-Whitney when people were split. Pairwise p-values are Holm-corrected, intervals are Wilson or t-based, effect sizes are Cohen's h, d or dz for the parametric tests and rank-based ones for the rest, and profitability multiplies each variant's rate by the value of an outcome less its cost per thousand, with an interval that follows the rate's. Every filter applied after the run is recomputed from the stored answers and labelled exploratory. A highest-scoring variant is never called a winner unless the statistics support it. All of this is computed in code, never by the model.
 
-**Reproducibility.** A run freezes its own copy of each respondent's profile, calibration record and segment, so later edits to an audience never change a finished result. Seeds fix the shuffle and assignment, the written report is generated from the stored answers, and the sample experiment ships as a fixture so the dashboard can be inspected without a model call. 901 tests run against a fake model and never spend credits.
+**Reproducibility.** A run freezes its own copy of each respondent's profile, calibration record and segment, so later edits to an audience never change a finished result. Seeds fix the shuffle and assignment, the written report is generated from the stored answers, and the sample experiment ships as a fixture so the dashboard can be inspected without a model call. 903 tests run against a fake model and never spend credits.
 
 **Limitations.** The personas are simulated customers. They are useful for testing ideas and finding the questions to ask real people, not a substitute for asking them. Experiment statistics say whether the synthetic sample could have produced a difference by chance, not whether real customers would behave the same way, and nothing is validated against real data unless a validation study says so. The cost comparison with panel research is about money and time, not evidence quality.
 

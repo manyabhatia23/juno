@@ -91,7 +91,7 @@ function Disclosure({ title, children, defaultOpen = false, aside }: { title: st
       <div className="flex items-center justify-between gap-2">
         <button type="button" className="flex items-center gap-2 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
           <ChevronDown size={16} className={cn('text-smoke transition-transform', open && 'rotate-180')} aria-hidden />
-          <span className="text-[14px] font-semibold tracking-[-0.28px] text-ink-black">{title}</span>
+          <span className="text-[15px] font-semibold tracking-[-0.3px] text-ink-black">{title}</span>
         </button>
         {aside}
       </div>
@@ -158,7 +158,7 @@ function KpiTile({ metric, control, names, selected, onSelect }: { metric: Metri
         ) : top && top.letter === control && comparison ? (
           <Badge variant="neutral">Control leads</Badge>
         ) : null}
-        <span className="text-[12px] leading-[1.4] text-smoke">
+        <span className="text-[13px] leading-[1.4] text-smoke">
           {top ? `${variantLabel(top.letter, names)} highest` : 'No usable answers'}
           {top && controlRow && top.letter !== control ? ` · ${variantLabel(control, names)} ${formatEstimate(controlRow.estimate, binary)}` : ''}
         </span>
@@ -175,7 +175,7 @@ function PairwiseTable({ metric, names }: { metric: MetricAnalysis; names: Recor
   if (!comparison) return null;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-left text-[13px] tracking-[-0.26px]">
+      <table className="w-full min-w-[640px] text-left text-[14px] tracking-[-0.28px]">
         <thead>
           <tr className="text-smoke">
             <th className="py-2 pr-3 font-medium">Comparison</th>
@@ -221,7 +221,7 @@ function Readings({ metric, names }: { metric: MetricAnalysis; names: Record<str
     <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
       <span className="inline-flex items-center gap-1"><Eyebrow>{label}</Eyebrow><Explain topic={topic} /></span>
       <span className="text-[15px] font-semibold leading-[1.35] text-ink-black">{value}</span>
-      <span className="text-[12px] leading-[1.4] text-smoke">{note}</span>
+      <span className="text-[13px] leading-[1.4] text-smoke">{note}</span>
     </div>
   );
   return (
@@ -266,12 +266,12 @@ function Respondents({ analysis, metric, names, picked, onPick, linkable }: { an
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <TextInput className="max-w-[280px]" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a respondent" />
-        <span className="text-[12px] text-smoke">
+        <span className="text-[13px] text-smoke">
           {picked.length ? `${picked.length} ticked: the dashboard is filtered to them.` : 'Tick people to filter the dashboard. Click a name for their reasons.'}
         </span>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-[13px] tracking-[-0.26px]">
+        <table className="w-full min-w-[640px] text-left text-[14px] tracking-[-0.28px]">
           <thead>
             <tr className="text-smoke">
               <th className="py-2 pr-2 font-medium" />
@@ -297,7 +297,7 @@ function Respondents({ analysis, metric, names, picked, onPick, linkable }: { an
                     <button type="button" className="text-left font-medium hover:text-signal-blue" onClick={() => setOpen(expanded ? null : row.persona_id)} aria-expanded={expanded}>
                       {row.name}
                     </button>
-                    <span className="block text-[12px] text-smoke">{[row.age ? `${row.age}` : null, row.occupation].filter(Boolean).join(', ')}</span>
+                    <span className="block text-[13px] text-smoke">{[row.age ? `${row.age}` : null, row.occupation].filter(Boolean).join(', ')}</span>
                   </td>
                   <td className="py-2 pr-3 text-graphite">{row.segment ?? '-'}</td>
                   <td className="py-2 pr-3 text-graphite">{row.order.join(' then ')}</td>
@@ -317,22 +317,22 @@ function Respondents({ analysis, metric, names, picked, onPick, linkable }: { an
                           if (!slot) return null;
                           return (
                             <div key={l} className="flex flex-col gap-1 rounded-[12px] bg-paper-white p-3">
-                              <span className="text-[13px] font-semibold">{variantLabel(l, names)}</span>
-                              <span className="text-[12px] text-graphite">
+                              <span className="text-[14px] font-semibold">{variantLabel(l, names)}</span>
+                              <span className="text-[13px] text-graphite">
                                 {Object.entries(slot.measures)
                                   .map(([k, v]) => `${analysis.metrics[k]?.label ?? k}: ${formatEstimate(v.reduce((s, x) => s + x, 0) / v.length, analysis.metrics[k]?.type === 'binary')}`)
                                   .join(' · ')}
                                 {slot.errors ? ` · ${slot.errors} failed session${slot.errors === 1 ? '' : 's'}` : ''}
                               </span>
                               {slot.reasons.map((reason, i) => (
-                                <p key={i} className="text-[13px] leading-[1.45] text-ink-black">“{reason}”</p>
+                                <p key={i} className="text-[14px] leading-[1.45] text-ink-black">“{reason}”</p>
                               ))}
                             </div>
                           );
                         })}
                       </div>
                       {linkable ? (
-                        <Link to={`/personas/${row.persona_id}`} className="mt-2 inline-block text-[12px] text-signal-blue">
+                        <Link to={`/personas/${row.persona_id}`} className="mt-2 inline-block text-[13px] text-signal-blue">
                           Open {row.name}
                         </Link>
                       ) : null}
@@ -431,7 +431,7 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
             {analysis.exploratory ? <Badge variant="outline">Exploratory view</Badge> : <Badge variant="neutral">Registered view</Badge>}
             <Explain topic="exploratory" />
           </span>
-          <span className="text-[12px] text-smoke">
+          <span className="text-[13px] text-smoke">
             {objectiveLabel} · {analysis.respondents_in_view}{analysis.respondents_in_view !== analysis.respondents_total ? ` of ${analysis.respondents_total}` : ''} respondents · {analysis.plan.design === 'paired' ? 'everyone judged every variant' : 'one variant each'}
           </span>
           <Explain
@@ -453,9 +453,9 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
           />
         </div>
         <p className="text-[19px] font-semibold leading-[1.35] tracking-[-0.38px] text-ink-black">{decisionSummary(analysis.decision, names)}</p>
-        <p className="text-[14px] leading-[1.5] text-graphite">{analysis.decision.reason}</p>
+        <p className="text-[15px] leading-[1.5] text-graphite">{analysis.decision.reason}</p>
         {analysis.exploratory ? (
-          <p className="text-[12px] leading-[1.45] text-smoke">
+          <p className="text-[13px] leading-[1.45] text-smoke">
             Exploratory because {analysis.exploratory_reasons.join('; ')}. The registered plan was {analysis.metrics[analysis.plan.primary_metric]?.label ?? analysis.plan.primary_metric} at alpha {analysis.plan.alpha}.
           </p>
         ) : null}
@@ -487,10 +487,10 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
           {current.label}
         </SectionTitle>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] bg-ash-mist px-3 py-2">
-          <span className="inline-flex items-center gap-1 text-[12px] text-smoke">Filters <Explain topic="filters" /></span>
+          <span className="inline-flex items-center gap-1 text-[13px] text-smoke">Filters <Explain topic="filters" /></span>
           <div className="flex flex-wrap items-center gap-1.5">
             {registered.plan.variants.map((l) => (
-              <FilterPill key={l} selected={variants.includes(l)} onClick={() => toggleVariant(l)} className="px-3 py-1 text-[12px]">
+              <FilterPill key={l} selected={variants.includes(l)} onClick={() => toggleVariant(l)} className="px-3 py-1 text-[13px]">
                 {variantLabel(l, names)}
               </FilterPill>
             ))}
@@ -498,15 +498,15 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
           {allSegments.length > 1 ? (
             <div className="flex flex-wrap items-center gap-1.5">
               {allSegments.map((s) => (
-                <FilterPill key={s.segment_id} selected={segments.includes(s.segment_id)} onClick={() => toggleSegment(s.segment_id)} className="px-3 py-1 text-[12px]">
+                <FilterPill key={s.segment_id} selected={segments.includes(s.segment_id)} onClick={() => toggleSegment(s.segment_id)} className="px-3 py-1 text-[13px]">
                   {s.segment}
                 </FilterPill>
               ))}
             </div>
           ) : null}
-          <label className="inline-flex items-center gap-1.5 text-[12px] text-smoke">
+          <label className="inline-flex items-center gap-1.5 text-[13px] text-smoke">
             Alpha
-            <SelectInput className="w-[172px] py-1 text-[12px]" value={String(alpha)} onChange={(e) => setAlpha(Number(e.target.value))} aria-label="Alpha">
+            <SelectInput className="w-[172px] py-1 text-[13px]" value={String(alpha)} onChange={(e) => setAlpha(Number(e.target.value))} aria-label="Alpha">
               {ALPHAS.map((a) => (
                 <option key={a} value={String(a)}>
                   {a}{a === registered.plan.alpha ? ' (registered)' : ''}
@@ -516,13 +516,13 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
             <Explain topic="alpha" />
           </label>
           {personas.length ? (
-            <FilterPill selected onClick={() => setPersonas([])} className="px-3 py-1 text-[12px]">
+            <FilterPill selected onClick={() => setPersonas([])} className="px-3 py-1 text-[13px]">
               {personas.length} respondent{personas.length === 1 ? '' : 's'} ticked · clear
             </FilterPill>
           ) : null}
-          {query.isFetching ? <span className="text-[12px] text-smoke">Recomputing...</span> : null}
+          {query.isFetching ? <span className="text-[13px] text-smoke">Recomputing...</span> : null}
           {!isRegistered ? (
-            <button type="button" onClick={reset} className="ml-auto text-[12px] font-medium text-signal-blue">
+            <button type="button" onClick={reset} className="ml-auto text-[13px] font-medium text-signal-blue">
               Back to the registered view
             </button>
           ) : null}
@@ -551,7 +551,7 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
           }
         >
           <PairwiseTable metric={current} names={names} />
-          <p className="text-[12px] leading-[1.5] text-smoke">
+          <p className="text-[13px] leading-[1.5] text-smoke">
             {current.comparison ? `${testName(current.comparison.selection.pairwise)}${current.comparison.selection.correction ? `, ${testName(current.comparison.selection.correction)} across ${current.comparison.pairwise.length} comparisons` : ''}. ` : ''}
             {analysis.hypothesis_result.statement}
           </p>
@@ -564,7 +564,7 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
           <ProfitBars profitability={analysis.profitability} names={names} />
           <Disclosure title="Per-variant arithmetic">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] text-left text-[13px] tracking-[-0.26px]">
+              <table className="w-full min-w-[520px] text-left text-[14px] tracking-[-0.28px]">
                 <thead>
                   <tr className="text-smoke">
                     <th className="py-2 pr-3 font-medium">Rank</th>
@@ -589,7 +589,7 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
                 </tbody>
               </table>
             </div>
-            <p className="text-[12px] leading-[1.5] text-smoke">{analysis.profitability.note}</p>
+            <p className="text-[13px] leading-[1.5] text-smoke">{analysis.profitability.note}</p>
           </Disclosure>
         </Card>
       ) : null}
@@ -600,22 +600,22 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
           <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
             <Eyebrow>Juno</Eyebrow>
             <span className="text-[26px] font-semibold tabular-nums text-ink-black">{cb.juno.usd === null ? 'n/a' : formatMoney(cb.juno.usd, 2)}</span>
-            <span className="text-[12px] text-graphite">{cb.juno.respondents} synthetic respondents · {cb.juno.time}</span>
-            <span className="text-[11px] text-smoke">List prices as of {cb.juno.prices_as_of}</span>
+            <span className="text-[13px] text-graphite">{cb.juno.respondents} synthetic respondents · {cb.juno.time}</span>
+            <span className="text-[12px] text-smoke">List prices as of {cb.juno.prices_as_of}</span>
           </div>
           <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
             <Eyebrow>Online panel, do it yourself</Eyebrow>
             <span className="text-[26px] font-semibold tabular-nums text-ink-black">{formatMoney(cb.traditional.panel_only_usd)}</span>
-            <span className="text-[12px] text-graphite">{cb.traditional.respondents} real respondents at {formatMoney(assume.cost_per_complete_usd, 2)} each · about {cb.traditional.fielding_days} fielding days</span>
+            <span className="text-[13px] text-graphite">{cb.traditional.respondents} real respondents at {formatMoney(assume.cost_per_complete_usd, 2)} each · about {cb.traditional.fielding_days} fielding days</span>
           </div>
           <div className="flex flex-col gap-1 rounded-[14px] bg-ash-mist px-4 py-3">
             <Eyebrow>Full-service concept test</Eyebrow>
             <span className="text-[26px] font-semibold tabular-nums text-ink-black">{formatMoney(cb.traditional.full_service_low_usd)} to {formatMoney(cb.traditional.full_service_high_usd)}</span>
-            <span className="text-[12px] text-graphite">Agency-run, real respondents, weeks of fieldwork</span>
+            <span className="text-[13px] text-graphite">Agency-run, real respondents, weeks of fieldwork</span>
           </div>
         </div>
         <Disclosure title="Assumptions and sources">
-          <p className="text-[13px] leading-[1.5] text-graphite">{cb.note}</p>
+          <p className="text-[14px] leading-[1.5] text-graphite">{cb.note}</p>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {(
               [
@@ -637,7 +637,7 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
               </label>
             ))}
           </div>
-          <ul className="flex flex-col gap-1 text-[12px] text-smoke">
+          <ul className="flex flex-col gap-1 text-[13px] text-smoke">
             {cb.traditional.sources.map((s) => (
               <li key={`${s.figure}-${s.note}`}>
                 {s.note}{' '}
@@ -665,7 +665,7 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
           }
           aside={
             !sample && analysis.execution?.audience ? (
-              <Link to="/personas?view=people&took=any" className="text-[13px] font-medium text-signal-blue">
+              <Link to="/personas?view=people&took=any" className="text-[14px] font-medium text-signal-blue">
                 Open them in Customers
               </Link>
             ) : null
@@ -676,7 +676,7 @@ function Dashboard({ experimentId, registered, sample }: { experimentId: string;
         <Respondents analysis={analysis} metric={current} names={names} picked={personas} onPick={setPersonas} linkable={!sample} />
       </Card>
 
-      <p className="px-1 text-[12px] leading-[1.5] text-smoke">{analysis.validation.note}</p>
+      <p className="px-1 text-[13px] leading-[1.5] text-smoke">{analysis.validation.note}</p>
     </div>
   );
 }
@@ -720,7 +720,7 @@ export default function ExperimentDetail() {
                 <StatusBadge status={data.status} />
               )}
             </div>
-            <Link to="/vera/experiments" className="text-[13px] text-signal-blue">
+            <Link to="/vera/experiments" className="text-[14px] text-signal-blue">
               All experiments
             </Link>
           </div>
@@ -745,7 +745,7 @@ export default function ExperimentDetail() {
         {data.status === 'running' ? (
           <Card radius={26} className="flex flex-col gap-3">
             <p className="text-[16px] font-semibold text-ink-black">Your respondents are judging the variants...</p>
-            <p className="text-[14px] text-graphite">
+            <p className="text-[15px] text-graphite">
               {data.execution?.calls_planned ?? 0} isolated sessions across {data.execution?.respondents ?? 0} respondents. This page refreshes itself.
             </p>
             <Skeleton className="h-40 w-full" radius={22} />

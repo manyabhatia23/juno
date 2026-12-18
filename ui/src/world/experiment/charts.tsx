@@ -34,9 +34,9 @@ export function variantLabel(letter: string, names: Record<string, string>): str
 function TooltipBox({ title, lines }: { title: string; lines: string[] }) {
   return (
     <div className="rounded-[14px] bg-paper-white px-3 py-2 shadow-glow">
-      <div className="text-[12px] tracking-[-0.24px] text-smoke">{title}</div>
+      <div className="text-[13px] tracking-[-0.26px] text-smoke">{title}</div>
       {lines.map((line) => (
-        <div key={line} className="text-[13px] font-medium tracking-[-0.26px] text-ink-black">
+        <div key={line} className="text-[14px] font-medium tracking-[-0.28px] text-ink-black">
           {line}
         </div>
       ))}
@@ -60,7 +60,7 @@ export function BarsWithCi({
   metric,
   names,
   highlight,
-  height = 240,
+  height = 280,
 }: {
   metric: MetricAnalysis;
   names: Record<string, string>;
@@ -95,13 +95,13 @@ export function BarsWithCi({
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} stroke={ASH} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: SMOKE }} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 13, fill: SMOKE }} />
         <YAxis
           domain={domain}
           tickLine={false}
           axisLine={false}
           width={44}
-          tick={{ fontSize: 12, fill: SMOKE }}
+          tick={{ fontSize: 13, fill: SMOKE }}
           tickFormatter={(value: number) => formatEstimate(value, binary, 1)}
         />
         <Tooltip
@@ -165,7 +165,7 @@ export function PairedSlope({
   );
   if (!rows.length) return <ChartEmpty />;
   const width = 560;
-  const height = 240;
+  const height = 280;
   const pad = { top: 16, bottom: 28, left: 56, right: 56 };
   const y = (value: number) =>
     pad.top + (height - pad.top - pad.bottom) * (1 - (value - scale[0]) / (scale[1] - scale[0] || 1));
@@ -178,7 +178,7 @@ export function PairedSlope({
         {[scale[0], (scale[0] + scale[1]) / 2, scale[1]].map((tick) => (
           <g key={tick}>
             <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke={ASH} />
-            <text x={pad.left - 8} y={y(tick) + 4} textAnchor="end" fontSize={11} fill={SMOKE}>
+            <text x={pad.left - 8} y={y(tick) + 4} textAnchor="end" fontSize={12} fill={SMOKE}>
               {tick}
             </text>
           </g>
@@ -199,14 +199,14 @@ export function PairedSlope({
             </g>
           );
         })}
-        <text x={pad.left} y={height - 8} textAnchor="middle" fontSize={12} fill={SMOKE}>
+        <text x={pad.left} y={height - 8} textAnchor="middle" fontSize={13} fill={SMOKE}>
           {variantLabel(left, names)}
         </text>
-        <text x={width - pad.right} y={height - 8} textAnchor="middle" fontSize={12} fill={SMOKE}>
+        <text x={width - pad.right} y={height - 8} textAnchor="middle" fontSize={13} fill={SMOKE}>
           {variantLabel(right, names)}
         </text>
       </svg>
-      <p className="text-[12px] tracking-[-0.24px] text-smoke">
+      <p className="text-[13px] tracking-[-0.26px] text-smoke">
         Each line is one respondent. {up} scored {right} higher, {down} scored {left} higher, {same} gave the same score.
       </p>
     </div>
@@ -219,7 +219,7 @@ export function DistributionBars({
   metric,
   names,
   highlight,
-  height = 220,
+  height = 260,
 }: {
   metric: MetricAnalysis;
   names: Record<string, string>;
@@ -242,8 +242,8 @@ export function DistributionBars({
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={data} margin={{ top: 12, right: 12, left: -12, bottom: 0 }} barGap={2}>
         <CartesianGrid vertical={false} stroke={ASH} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: SMOKE }} />
-        <YAxis tickLine={false} axisLine={false} width={40} allowDecimals={false} tick={{ fontSize: 12, fill: SMOKE }} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 13, fill: SMOKE }} />
+        <YAxis tickLine={false} axisLine={false} width={40} allowDecimals={false} tick={{ fontSize: 13, fill: SMOKE }} />
         <Tooltip
           cursor={{ fill: ASH }}
           content={({ active, payload, label }: TooltipProps<number, string>) => {
@@ -298,7 +298,7 @@ export function SegmentHeatmap({
   };
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[420px] border-separate border-spacing-1 text-[13px] tracking-[-0.26px]">
+      <table className="w-full min-w-[420px] border-separate border-spacing-1 text-[14px] tracking-[-0.28px]">
         <thead>
           <tr className="text-smoke">
             <th className="px-2 py-1 text-left font-medium">Segment</th>
@@ -331,7 +331,7 @@ export function SegmentHeatmap({
                     title={`${row.segment}, ${variantLabel(letter, names)}: ${formatEstimate(cell?.estimate, binary)} (n = ${cell?.n ?? 0})`}
                   >
                     {formatEstimate(cell?.estimate, binary)}
-                    <span className="ml-1 text-[11px] text-smoke">n={cell?.n ?? 0}</span>
+                    <span className="ml-1 text-[12px] text-smoke">n={cell?.n ?? 0}</span>
                   </td>
                 );
               })}
@@ -339,7 +339,7 @@ export function SegmentHeatmap({
           ))}
         </tbody>
       </table>
-      <p className="mt-1 text-[12px] text-smoke">Darker is higher. Segment reads are exploratory: small groups swing easily.</p>
+      <p className="mt-1 text-[13px] text-smoke">Darker is higher. Segment reads are exploratory: small groups swing easily.</p>
     </div>
   );
 }
@@ -349,7 +349,7 @@ export function SegmentHeatmap({
 export function ProfitBars({
   profitability,
   names,
-  height = 220,
+  height = 260,
 }: {
   profitability: Profitability;
   names: Record<string, string>;
@@ -375,8 +375,8 @@ export function ProfitBars({
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} stroke={ASH} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: SMOKE }} />
-        <YAxis tickLine={false} axisLine={false} width={56} tick={{ fontSize: 12, fill: SMOKE }} tickFormatter={(v: number) => formatMoney(v)} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 13, fill: SMOKE }} />
+        <YAxis tickLine={false} axisLine={false} width={56} tick={{ fontSize: 13, fill: SMOKE }} tickFormatter={(v: number) => formatMoney(v)} />
         <Tooltip
           cursor={{ fill: ASH }}
           content={({ active, payload }: TooltipProps<number, string>) => {
@@ -407,7 +407,7 @@ export function ProfitBars({
 
 function ChartEmpty() {
   return (
-    <div className="flex h-40 items-center justify-center rounded-[14px] bg-ash-mist text-[13px] text-smoke">
+    <div className="flex h-40 items-center justify-center rounded-[14px] bg-ash-mist text-[14px] text-smoke">
       Nothing to chart for this view.
     </div>
   );

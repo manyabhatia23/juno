@@ -173,7 +173,7 @@ function Field({ label, hint, explain, children }: { label: string; hint?: strin
     <label className="flex flex-col gap-1.5">
       <span className="inline-flex items-center gap-1"><Eyebrow>{label}</Eyebrow>{explain ? <Explain topic={explain} /> : null}</span>
       {children}
-      {hint ? <span className="text-[12px] leading-[1.4] text-smoke">{hint}</span> : null}
+      {hint ? <span className="text-[13px] leading-[1.4] text-smoke">{hint}</span> : null}
     </label>
   );
 }
@@ -263,12 +263,12 @@ function ObjectiveStep({
                   <Icon size={16} aria-hidden />
                 </span>
                 <span className="text-[15px] font-semibold">{o.label}</span>
-                <span className={cn('text-[12px] leading-[1.4]', on ? 'text-paper-white/80' : 'text-graphite')}>{o.description}</span>
+                <span className={cn('text-[13px] leading-[1.4]', on ? 'text-paper-white/80' : 'text-graphite')}>{o.description}</span>
               </button>
             );
           })}
         </div>
-        {objective.caveat ? <p className="text-[12px] leading-[1.45] text-smoke">{objective.caveat}</p> : null}
+        {objective.caveat ? <p className="text-[13px] leading-[1.45] text-smoke">{objective.caveat}</p> : null}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Field label="Primary metric" explain="primary_metric">
@@ -397,7 +397,7 @@ function VariantsStep({
             Each person judges one variant
           </FilterPill>
         </div>
-        <p className="text-[12px] leading-[1.45] text-smoke">
+        <p className="text-[13px] leading-[1.45] text-smoke">
           {draft.kind === 'paired' ? 'Own session per variant, shuffled order, fewer people needed.' : 'Even split across variants, like a classic split test, bigger sample needed.'}
         </p>
       </div>
@@ -411,7 +411,7 @@ function VariantsStep({
               <div className="flex items-center justify-between">
                 <span className="text-[15px] font-semibold text-ink-black">Variant {letter}</span>
                 {draft.variants.length > catalogue.min_variants ? (
-                  <button type="button" className="text-[12px] text-smoke hover:text-ink-black" onClick={() => set({ variants: draft.variants.filter((_, i) => i !== index) })}>
+                  <button type="button" className="text-[13px] text-smoke hover:text-ink-black" onClick={() => set({ variants: draft.variants.filter((_, i) => i !== index) })}>
                     Remove
                   </button>
                 ) : null}
@@ -437,9 +437,9 @@ function VariantsStep({
                       className="h-[120px] w-[160px] rounded-[12px] object-cover shadow-hairline"
                     />
                   ) : (
-                    <div className="flex h-[120px] w-[160px] items-center justify-center rounded-[12px] bg-ash-mist text-[12px] text-smoke">No image</div>
+                    <div className="flex h-[120px] w-[160px] items-center justify-center rounded-[12px] bg-ash-mist text-[13px] text-smoke">No image</div>
                   )}
-                  <label className="text-[12px] text-signal-blue">
+                  <label className="text-[13px] text-signal-blue">
                     <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => onFile(index, e)} disabled={!experiment || upload.isPending} />
                     <span className={cn('cursor-pointer', !experiment && 'cursor-not-allowed opacity-50')}>{experiment ? (stored ? 'Replace image' : 'Upload image') : 'Save the objective first to add images'}</span>
                   </label>
@@ -535,7 +535,7 @@ function AudienceStep({
             Use the active personas
           </FilterPill>
         </div>
-        <p className="text-[12px] leading-[1.45] text-smoke">
+        <p className="text-[13px] leading-[1.45] text-smoke">
           {building
             ? `At least ${catalogue.min_respondents} respondents built from the research, spread across the segments.`
             : picking
@@ -547,7 +547,7 @@ function AudienceStep({
         <div className="flex flex-col gap-3">
           {savedSets.length === 0 ? (
             <Card radius={22} glow={false} className="flex flex-wrap items-center justify-between gap-3 bg-ash-mist">
-              <span className="text-[14px] text-graphite">No saved audiences yet. Build one from a segment or by hand in Customers.</span>
+              <span className="text-[15px] text-graphite">No saved audiences yet. Build one from a segment or by hand in Customers.</span>
               <PillButton variant="ghost" onClick={() => navigate('/personas?view=audiences')}>Open Customers</PillButton>
             </Card>
           ) : (
@@ -568,7 +568,7 @@ function AudienceStep({
                   >
                     <div className="flex min-w-0 flex-col">
                       <span className="text-[15px] font-medium text-ink-black">{a.label}</span>
-                      <span className="text-[12px] text-smoke">
+                      <span className="text-[13px] text-smoke">
                         {a.present} people · calibration {a.calibration}
                         {a.used_by.length ? ` · used by ${a.used_by.length} experiment${a.used_by.length === 1 ? '' : 's'}` : ''}
                         {!enough ? ` · needs at least ${catalogue.min_respondents}` : ''}
@@ -610,7 +610,7 @@ function AudienceStep({
                   </FilterPill>
                 ))}
               </div>
-              <span className="text-[12px] leading-[1.4] text-smoke">Light and full cost credits.</span>
+              <span className="text-[13px] leading-[1.4] text-smoke">Light and full cost credits.</span>
             </div>
           </div>
           <Field label="Angle (optional)" explain="angle" hint="e.g. gifting season">
@@ -625,7 +625,7 @@ function AudienceStep({
                 </FilterPill>
               ))}
             </div>
-            <span className="text-[12px] leading-[1.4] text-smoke">
+            <span className="text-[13px] leading-[1.4] text-smoke">
               {draft.reuse === 'none'
                 ? 'A new set of people, checked against everyone already here.'
                 : reuseInfo
@@ -647,15 +647,15 @@ function AudienceStep({
           ) : null}
           <Card radius={22} glow={false} className="flex flex-col gap-3 bg-ash-mist">
             {chosen ? (
-              <p className="text-[14px] text-ink-black">
+              <p className="text-[15px] text-ink-black">
                 <span className="font-semibold">Chosen sample:</span> {chosen.label || chosen.id}, {chosen.count} of {chosen.size} people,{' '}
                 {chosen.status === 'ready' ? 'ready.' : chosen.status === 'building' ? 'still building...' : 'failed to build.'}
               </p>
             ) : (
-              <p className="text-[14px] text-graphite">No sample chosen yet. Build one or pick a compatible one above.</p>
+              <p className="text-[15px] text-graphite">No sample chosen yet. Build one or pick a compatible one above.</p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] text-graphite">
+              <span className="text-[14px] text-graphite">
                 {draft.reuse === 'only'
                   ? `Using ${estimate.data?.reused ?? '…'} existing people costs no model calls.`
                   : `Building ${estimate.data ? estimate.data.size - estimate.data.reused : draft.size} respondents takes about ${estimate.data?.calls ?? '…'} model calls, roughly ${estimate.data?.usd === null || estimate.data?.usd === undefined ? 'an unknown amount' : formatMoney(estimate.data.usd, 2)} at list prices${estimate.data ? ` as of ${estimate.data.as_of}` : ''}.`}
@@ -683,35 +683,35 @@ function ReviewStep({ experiment, onRun, running, error }: { experiment: Experim
         <Card radius={22} className="flex flex-col gap-1">
           <Heading explain="sessions">Sessions</Heading>
           <span className="text-[30px] font-semibold tabular-nums text-ink-black">{data?.calls ?? '…'}</span>
-          <span className="text-[12px] text-smoke">{data?.respondents ?? '…'} respondents × {experiment.design.variants.length} variants{experiment.design.repeats > 1 ? ` × ${experiment.design.repeats} repeats` : ''}</span>
+          <span className="text-[13px] text-smoke">{data?.respondents ?? '…'} respondents × {experiment.design.variants.length} variants{experiment.design.repeats > 1 ? ` × ${experiment.design.repeats} repeats` : ''}</span>
         </Card>
         <Card radius={22} className="flex flex-col gap-1">
           <Eyebrow>Estimated cost</Eyebrow>
           <span className="text-[30px] font-semibold tabular-nums text-ink-black">{data ? (data.usd === null ? 'n/a' : formatMoney(data.usd, 2)) : '…'}</span>
-          <span className="text-[12px] text-smoke">{data ? `List prices as of ${data.as_of}` : ''}</span>
+          <span className="text-[13px] text-smoke">{data ? `List prices as of ${data.as_of}` : ''}</span>
         </Card>
         <Card radius={22} className="flex flex-col gap-1">
           <Heading explain="images">Images</Heading>
           <span className="text-[18px] font-semibold text-ink-black">{data ? (data.has_images ? (data.vision ? 'Shown to the model' : 'Described in text') : 'None attached') : '…'}</span>
-          <span className="text-[12px] text-smoke">{data?.has_images && !data.vision ? 'This backend cannot see pictures; the report will say so.' : ''}</span>
+          <span className="text-[13px] text-smoke">{data?.has_images && !data.vision ? 'This backend cannot see pictures; the report will say so.' : ''}</span>
         </Card>
       </div>
       {data?.problems.length ? (
         <Card radius={22} glow={false} className="bg-ash-mist">
           <Eyebrow>Before you can run</Eyebrow>
-          <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-[14px] text-ink-black">
+          <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-[15px] text-ink-black">
             {data.problems.map((p) => (
               <li key={p}>{p}</li>
             ))}
           </ul>
         </Card>
       ) : null}
-      <p className="inline-flex flex-wrap items-center gap-1 text-[13px] leading-[1.5] text-graphite">
+      <p className="inline-flex flex-wrap items-center gap-1 text-[14px] leading-[1.5] text-graphite">
         Once it runs, the plan is frozen and every later filter is labelled exploratory. <Explain topic="frozen" />
       </p>
       {error ? <ErrorState className="py-0" message={error} /> : null}
       <div className="flex items-center justify-end gap-3">
-        <span className="text-[12px] text-smoke">Uses AI credits.</span>
+        <span className="text-[13px] text-smoke">Uses AI credits.</span>
         <PillButton variant="primary" disabled={!data?.ready || running} onClick={onRun}>
           {running ? 'Starting...' : 'Run the experiment'}
         </PillButton>
@@ -816,9 +816,9 @@ export default function ExperimentWizard() {
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-ash-mist pt-4">
               <div className="flex flex-col gap-1">
                 {existing.data?.problems.length ? (
-                  <span className="text-[12px] text-smoke">{existing.data.problems.length} thing{existing.data.problems.length === 1 ? '' : 's'} to fix before running: {existing.data.problems[0]}</span>
+                  <span className="text-[13px] text-smoke">{existing.data.problems.length} thing{existing.data.problems.length === 1 ? '' : 's'} to fix before running: {existing.data.problems[0]}</span>
                 ) : null}
-                {saveError ? <span className="text-[13px] text-ink-black">{saveError}</span> : null}
+                {saveError ? <span className="text-[14px] text-ink-black">{saveError}</span> : null}
               </div>
               <div className="flex gap-2">
                 {step > 0 ? (
